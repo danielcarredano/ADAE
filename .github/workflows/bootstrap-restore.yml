@@ -31,6 +31,9 @@ jobs:
     env:
       ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/adae_test
     steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Check out transfer repository
         uses: actions/checkout@v4
         with:
