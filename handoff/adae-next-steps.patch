@@ -1,0 +1,3619 @@
+--- a/src/ada_ledger/__init__.py
++++ b/src/ada_ledger/__init__.py
+@@ -1,16 +1,25 @@
+ """Agent Delegation Attestation Engine: trust and evidence adapters."""
+ 
+-from .binding import CrossLayerBindingError, VerifiedCrossLayerBinding, verify_cross_layer_binding
+-
++from .aws_kms import KmsEd25519Signer, KmsKeyConfigurationError
++from .binding import (
++    CrossLayerBindingError,
++    VerifiedCrossLayerBinding,
++    verify_cross_layer_binding,
++)
++from .canonical_json import (
++    CanonicalizationError,
++    canonicalize_json,
++    canonicalize_json_text,
++    parse_json_strict,
++    sha256_json,
++    sha256_json_text,
++)
+ from .delegation import (
+     DelegationChainError,
+     delegation_digest,
+     sign_delegation,
+     verify_delegation_chain,
+ )
+-
+-from .revocation_graph import RevocationGraphError, RevocationImpact, compute_revocation_cascade
+-
+ from .http_signatures import (
+     ADAE_HTTP_COVERED_COMPONENTS,
+     ADAE_HTTP_SIGNATURE_LABEL,
+@@ -30,25 +39,41 @@
+     parse_spiffe_id,
+     verify_jwt_svid,
+ )
+-from .canonical_json import (
+-    CanonicalizationError,
+-    canonicalize_json,
+-    canonicalize_json_text,
+-    parse_json_strict,
+-    sha256_json,
+-    sha256_json_text,
+-)
+-from .aws_kms import KmsEd25519Signer, KmsKeyConfigurationError
+ from .postgres import LedgerConflict, LedgerRejected, PostgresLedger, ReplayDetected
++from .responsibility import (
++    ResponsibilityBindingError,
++    VerifiedResponsibilityRecord,
++    sign_responsibility_record,
++    verify_responsibility_record,
++)
++from .revocation_graph import (
++    RevocationGraphError,
++    RevocationImpact,
++    compute_revocation_cascade,
++)
++from .transparency import (
++    TransparencyError,
++    VerifiedWitnessCheckpoint,
++    build_consistency_proof,
++    build_inclusion_proof,
++    checkpoint_digest,
++    create_witness_checkpoint,
++    leaf_hash,
++    merkle_root,
++    verify_checkpoint_transition,
++    verify_consistency_proof,
++    verify_inclusion_proof,
++    verify_witness_checkpoint,
++)
+ from .trust import (
++    SupabaseAccessTokenVerifier,
+     TrustAnchorError,
+     TrustAnchorJwsError,
+     TrustAnchorLifecycle,
+     TrustAnchorProofError,
+-    SupabaseAccessTokenVerifier,
+     approval_digest,
+-    ed25519_public_key_from_jwk,
+     create_revocation_jws,
++    ed25519_public_key_from_jwk,
+     jwk_thumbprint,
+     trust_anchor_subject_digest,
+     verify_ed25519_proof,
+@@ -56,54 +81,70 @@
+ )
+ 
+ __all__ = [
+-    "CrossLayerBindingError",
+-    "VerifiedCrossLayerBinding",
+-    "verify_cross_layer_binding",
+-    "RevocationGraphError",
+-    "RevocationImpact",
+-    "compute_revocation_cascade",
+-    "DelegationChainError",
+-    "delegation_digest",
+-    "sign_delegation",
+-    "verify_delegation_chain",
+     "ADAE_HTTP_COVERED_COMPONENTS",
+     "ADAE_HTTP_SIGNATURE_LABEL",
+     "ADAE_HTTP_SIGNATURE_TAG",
++    "CanonicalizationError",
++    "CrossLayerBindingError",
++    "DelegationChainError",
+     "HttpSignatureError",
+     "HttpSignatureResult",
+-    "sign_http_message",
+-    "verify_http_message",
+     "InteropCredentialError",
+-    "OAuth8693Actor",
+-    "OAuth8693Context",
+-    "SpiffeId",
+-    "VerifiedSpiffeJwtSvid",
+-    "extract_oauth8693_context",
+-    "parse_spiffe_id",
+-    "verify_jwt_svid",
+-    "CanonicalizationError",
+-    "canonicalize_json",
+-    "canonicalize_json_text",
+-    "parse_json_strict",
+-    "sha256_json",
+-    "sha256_json_text",
+     "KmsEd25519Signer",
+     "KmsKeyConfigurationError",
+     "LedgerConflict",
+     "LedgerRejected",
++    "OAuth8693Actor",
++    "OAuth8693Context",
+     "PostgresLedger",
+     "ReplayDetected",
++    "ResponsibilityBindingError",
++    "RevocationGraphError",
++    "RevocationImpact",
++    "SpiffeId",
++    "SupabaseAccessTokenVerifier",
++    "TransparencyError",
+     "TrustAnchorError",
+     "TrustAnchorJwsError",
+     "TrustAnchorLifecycle",
+     "TrustAnchorProofError",
+-    "SupabaseAccessTokenVerifier",
++    "VerifiedCrossLayerBinding",
++    "VerifiedResponsibilityRecord",
++    "VerifiedSpiffeJwtSvid",
++    "VerifiedWitnessCheckpoint",
+     "approval_digest",
+-    "ed25519_public_key_from_jwk",
++    "build_consistency_proof",
++    "build_inclusion_proof",
++    "canonicalize_json",
++    "canonicalize_json_text",
++    "checkpoint_digest",
++    "compute_revocation_cascade",
+     "create_revocation_jws",
++    "create_witness_checkpoint",
++    "delegation_digest",
++    "ed25519_public_key_from_jwk",
++    "extract_oauth8693_context",
+     "jwk_thumbprint",
++    "leaf_hash",
++    "merkle_root",
++    "parse_json_strict",
++    "parse_spiffe_id",
++    "sha256_json",
++    "sha256_json_text",
++    "sign_delegation",
++    "sign_http_message",
++    "sign_responsibility_record",
+     "trust_anchor_subject_digest",
++    "verify_checkpoint_transition",
++    "verify_consistency_proof",
++    "verify_cross_layer_binding",
++    "verify_delegation_chain",
+     "verify_ed25519_proof",
++    "verify_http_message",
++    "verify_inclusion_proof",
++    "verify_jwt_svid",
++    "verify_responsibility_record",
+     "verify_revocation_jws",
++    "verify_witness_checkpoint",
+ ]
+ 
+--- a/src/ada_ledger/aws_kms.py
++++ b/src/ada_ledger/aws_kms.py
+@@ -49,7 +49,9 @@
+ 
+         try:
+             from cryptography.hazmat.primitives import serialization
+-            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
++            from cryptography.hazmat.primitives.asymmetric.ed25519 import (
++                Ed25519PublicKey,
++            )
+         except ImportError as exc:  # pragma: no cover
+             raise RuntimeError("Install the AWS KMS extra: pip install '.[aws-kms]'") from exc
+ 
+--- a/src/ada_ledger/binding.py
++++ b/src/ada_ledger/binding.py
+@@ -2,7 +2,7 @@
+ 
+ from collections.abc import Iterable, Mapping, Sequence
+ from dataclasses import dataclass
+-from datetime import datetime, timezone
++from datetime import UTC, datetime
+ from typing import Any
+ 
+ from .canonical_json import sha256_json
+@@ -62,7 +62,7 @@
+     """
+     if not isinstance(verified_svid, VerifiedSpiffeJwtSvid):
+         raise CrossLayerBindingError("verified JWT-SVID object is required")
+-    current = now or datetime.now(timezone.utc)
++    current = now or datetime.now(UTC)
+     if current.tzinfo is None or verified_svid.expires_at.tzinfo is None:
+         raise ValueError("now and JWT-SVID expiry must be timezone-aware")
+     if current >= verified_svid.expires_at:
+--- a/src/ada_ledger/delegation.py
++++ b/src/ada_ledger/delegation.py
+@@ -3,7 +3,7 @@
+ import base64
+ import re
+ from collections.abc import Mapping, Sequence
+-from datetime import datetime, timezone
++from datetime import UTC, datetime
+ from typing import Any
+ 
+ from .canonical_json import canonicalize_json, sha256_json
+@@ -107,7 +107,7 @@
+     if any(not isinstance(value, str) or not value for value in
+            (expected_root_issuer, expected_audience, required_action, required_resource)):
+         raise ValueError("root issuer, audience, action, and resource must be non-empty strings")
+-    current = now or datetime.now(timezone.utc)
++    current = now or datetime.now(UTC)
+     if current.tzinfo is None:
+         raise ValueError("now must be timezone-aware")
+     now_epoch = int(current.timestamp())
+--- a/src/ada_ledger/http_signatures.py
++++ b/src/ada_ledger/http_signatures.py
+@@ -1,15 +1,16 @@
+ from __future__ import annotations
+ 
+-from dataclasses import dataclass
+-from datetime import datetime, timedelta, timezone
+ import hashlib
+ import re
+-from typing import Any, Mapping
++from collections.abc import Mapping
++from dataclasses import dataclass
++from datetime import UTC, datetime, timedelta
++from typing import Any
+ 
+ from http_message_signatures import (
+-    HTTPSignatureKeyResolver,
+     HTTPMessageSigner,
+     HTTPMessageVerifier,
++    HTTPSignatureKeyResolver,
+     algorithms,
+ )
+ 
+@@ -82,8 +83,8 @@
+         raise HttpSignatureError("nonce must be 22..128 base64url characters")
+     if created.tzinfo is None or expires.tzinfo is None:
+         raise ValueError("created and expires must be timezone-aware")
+-    created_utc = created.astimezone(timezone.utc)
+-    expires_utc = expires.astimezone(timezone.utc)
++    created_utc = created.astimezone(UTC)
++    expires_utc = expires.astimezone(UTC)
+     lifetime = (expires_utc - created_utc).total_seconds()
+     if lifetime < 1 or lifetime > 600:
+         raise HttpSignatureError("HTTP signature lifetime must be between 1 and 600 seconds")
+--- a/src/ada_ledger/interop.py
++++ b/src/ada_ledger/interop.py
+@@ -1,11 +1,12 @@
+ from __future__ import annotations
+ 
+ import base64
+-from dataclasses import dataclass
+-from datetime import datetime, timezone
+ import math
+ import re
+-from typing import Any, Mapping
++from collections.abc import Mapping
++from dataclasses import dataclass
++from datetime import UTC, datetime
++from typing import Any
+ from urllib.parse import urlsplit
+ 
+ from .canonical_json import parse_json_strict
+@@ -132,7 +133,7 @@
+     expected_domain = parse_spiffe_id(f"spiffe://{trust_domain}").trust_domain
+     if not isinstance(bundle, Mapping) or not isinstance(bundle.get("keys"), list):
+         raise InteropCredentialError("SPIFFE trust bundle must contain a keys array")
+-    current = now or datetime.now(timezone.utc)
++    current = now or datetime.now(UTC)
+     if current.tzinfo is None:
+         raise ValueError("now must be timezone-aware")
+     compact_parts = token.split(".")
+@@ -246,7 +247,7 @@
+     if claims.get("iat") is not None and claims["iat"] > now_epoch + leeway_seconds:
+         raise InteropCredentialError("JWT-SVID iat is in the future")
+     try:
+-        expires_at = datetime.fromtimestamp(expires, timezone.utc)
++        expires_at = datetime.fromtimestamp(expires, UTC)
+     except (OverflowError, OSError, ValueError) as exc:
+         raise InteropCredentialError("JWT-SVID exp timestamp is outside the supported range") from exc
+     return VerifiedSpiffeJwtSvid(
+--- a/src/ada_ledger/postgres.py
++++ b/src/ada_ledger/postgres.py
+@@ -2,11 +2,16 @@
+ 
+ import hashlib
+ import json
+-from datetime import datetime, timezone
+-from typing import Any, Callable
++from collections.abc import Callable
++from datetime import UTC, datetime
++from typing import Any
+ 
+ from .canonical_json import canonicalize_json, canonicalize_json_text
+-from .http_signatures import ADAE_HTTP_SIGNATURE_TAG, HttpSignatureResult, verify_http_message
++from .http_signatures import (
++    ADAE_HTTP_SIGNATURE_TAG,
++    HttpSignatureResult,
++    verify_http_message,
++)
+ from .interop import VerifiedSpiffeJwtSvid
+ from .trust import ed25519_public_key_from_jwk, jwk_thumbprint
+ 
+@@ -125,7 +130,7 @@
+             raise TypeError("verified_svid must be produced by verify_jwt_svid()")
+         if verified_svid.audience != (svid_audience,):
+             raise LedgerRejected("SPIFFE JWT-SVID must have only the ADAE action API audience")
+-        if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= datetime.now(timezone.utc):
++        if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= datetime.now(UTC):
+             raise LedgerRejected("SPIFFE JWT-SVID is expired")
+         public_keys = await self.resolve_executor_public_keys(
+             tenant_id=tenant_id,
+@@ -206,7 +211,7 @@
+ 
+         try:
+             nonce_expires_at = datetime.fromtimestamp(
+-                verified_signature.expires, tz=timezone.utc
++                verified_signature.expires, tz=UTC
+             )
+         except (OverflowError, OSError, ValueError) as exc:
+             raise ValueError("verified HTTP signature expiry is outside the supported range") from exc
+@@ -252,8 +257,8 @@
+             raise ValueError("tenant_id and a nonce of at least 16 characters are required")
+         if nonce_expires_at.tzinfo is None:
+             raise ValueError("nonce_expires_at must be timezone-aware")
+-        now = datetime.now(timezone.utc)
+-        expiry = nonce_expires_at.astimezone(timezone.utc)
++        now = datetime.now(UTC)
++        expiry = nonce_expires_at.astimezone(UTC)
+         if expiry <= now or (expiry - now).total_seconds() > 600:
+             raise ValueError("nonce expiry must be in the next 10 minutes")
+         if not actions or not delegations:
+--- a/src/ada_ledger/trust.py
++++ b/src/ada_ledger/trust.py
+@@ -5,8 +5,9 @@
+ import json
+ import re
+ import uuid
+-from datetime import datetime, timezone
+-from typing import Any, Mapping
++from collections.abc import Mapping
++from datetime import UTC, datetime
++from typing import Any
+ 
+ 
+ class TrustAnchorError(RuntimeError):
+@@ -92,7 +93,7 @@
+ 
+     value = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
+     if not isinstance(value, dict):
+-        raise ValueError("JWS JSON segment must be an object")
++        raise TypeError("JWS JSON segment must be an object")
+     return value
+ 
+ 
+@@ -176,10 +177,10 @@
+     """Create the compact EdDSA revocation object expected by verify_revocation_jws."""
+     if effective_at.tzinfo is None:
+         raise ValueError("effective_at must be timezone-aware")
+-    current = now or datetime.now(timezone.utc)
++    current = now or datetime.now(UTC)
+     if current.tzinfo is None or ttl_seconds < 30 or ttl_seconds > 600:
+         raise ValueError("now must be timezone-aware and ttl_seconds must be 30..600")
+-    if effective_at.astimezone(timezone.utc) > current.astimezone(timezone.utc):
++    if effective_at.astimezone(UTC) > current.astimezone(UTC):
+         raise ValueError("revocation effective_at cannot be in the future")
+     if subject_type not in _REVOCABLE_SUBJECT_TYPES:
+         raise ValueError("unsupported revocation subject_type")
+@@ -193,7 +194,7 @@
+         "ver": "ada-revocation/1", "iss": authority_subject, "aud": "ada-revocation-v1",
+         "tenant_id": str(tenant_id), "subject_type": subject_type,
+         "subject_digest": subject_digest, "reason_code": reason_code,
+-        "effective_at": int(effective_at.astimezone(timezone.utc).timestamp()),
++        "effective_at": int(effective_at.astimezone(UTC).timestamp()),
+         "iat": issued, "exp": issued + ttl_seconds, "jti": str(uuid.uuid4()),
+     }
+     protected = _b64url_encode(json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+@@ -239,7 +240,7 @@
+     except InvalidSignature as exc:
+         raise TrustAnchorJwsError("revocation JWS signature did not verify") from exc
+ 
+-    current = now or datetime.now(timezone.utc)
++    current = now or datetime.now(UTC)
+     if current.tzinfo is None or effective_at.tzinfo is None:
+         raise ValueError("now and effective_at must be timezone-aware")
+     issued, expires, revocation_time = payload.get("iat"), payload.get("exp"), payload.get("effective_at")
+@@ -258,7 +259,7 @@
+     now_epoch = int(current.timestamp())
+     if issued > now_epoch + 30 or expires <= now_epoch or expires > issued + 600:
+         raise TrustAnchorJwsError("revocation JWS is expired or outside its permitted time window")
+-    if revocation_time != int(effective_at.astimezone(timezone.utc).timestamp()) or revocation_time > now_epoch:
++    if revocation_time != int(effective_at.astimezone(UTC).timestamp()) or revocation_time > now_epoch:
+         raise TrustAnchorJwsError("revocation JWS effective_at claim mismatch or is in the future")
+     if not isinstance(payload.get("jti"), str) or not payload["jti"]:
+         raise TrustAnchorJwsError("revocation JWS requires a unique jti")
+@@ -302,10 +303,9 @@
+         await self._pool.close()
+ 
+     async def _call(self, statement: str, params: tuple[Any, ...]) -> Any:
+-        async with self._pool.connection() as conn:
+-            async with conn.transaction():
+-                cursor = await conn.execute(statement, params)
+-                row = await cursor.fetchone()
++        async with self._pool.connection() as conn, conn.transaction():
++            cursor = await conn.execute(statement, params)
++            row = await cursor.fetchone()
+         return row[0] if row else None
+ 
+     async def propose(
+--- a/tests/test_binding.py
++++ b/tests/test_binding.py
+@@ -1,17 +1,17 @@
+ from __future__ import annotations
+ 
+ import base64
+-from datetime import datetime, timezone
++from datetime import UTC, datetime
+ 
+ import pytest
+ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+ 
+ from ada_ledger.binding import CrossLayerBindingError, verify_cross_layer_binding
+-from ada_ledger.delegation import delegation_digest, sign_delegation
++from ada_ledger.delegation import sign_delegation
+ from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
+ 
+-NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
++NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+ PEER = "spiffe://example.org/ns/prod/gateway"
+ 
+ 
+--- a/tests/test_delegation.py
++++ b/tests/test_delegation.py
+@@ -1,17 +1,20 @@
+ from __future__ import annotations
+ 
+ import base64
+-from datetime import datetime, timezone
++from datetime import UTC, datetime
+ 
+ import pytest
+ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+ 
+ from ada_ledger.delegation import (
+-    DelegationChainError, delegation_digest, sign_delegation, verify_delegation_chain,
++    DelegationChainError,
++    delegation_digest,
++    sign_delegation,
++    verify_delegation_chain,
+ )
+ 
+-NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
++NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+ EXP = 1796043600
+ 
+ 
+@@ -29,7 +32,7 @@
+         "issuer_key_id": issuer_kid, "delegatee": delegatee,
+         "audience": audience or ["payments-api"],
+         "actions": actions or ["payment:read", "payment:create"],
+-        "resources": resources or ["account:123"], "not_before": EXP - 100,
++        "resources": resources or ["account:123"], "not_before": int(NOW.timestamp()) - 100,
+         "expires_at": EXP, "max_hops": 4, "max_calls": calls,
+         "max_spend_minor": spend, "currency": "USD", "delegatee_signing_key": key,
+     }
+--- a/tests/test_http_signatures.py
++++ b/tests/test_http_signatures.py
+@@ -1,6 +1,6 @@
+ from __future__ import annotations
+ 
+-from datetime import datetime, timedelta, timezone
++from datetime import UTC, datetime, timedelta
+ 
+ import pytest
+ import requests
+@@ -48,7 +48,7 @@
+     body = b'{"action":"transfer","amount_minor":"2500"}'
+     request = make_request(body)
+     signer = LocalEd25519Signer("spiffe://example.org/agent-a")
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     nonce = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+     signed = sign_http_message(
+         request,
+@@ -119,15 +119,15 @@
+             body=body + b"tamper",
+             signer=signer,
+             nonce="a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+-            created=datetime.now(timezone.utc),
+-            expires=datetime.now(timezone.utc) + timedelta(minutes=1),
++            created=datetime.now(UTC),
++            expires=datetime.now(UTC) + timedelta(minutes=1),
+         )
+ 
+ 
+ def test_http_signature_requires_short_lived_nonce():
+     request = make_request(b"{}")
+     signer = LocalEd25519Signer("agent-key")
+-    now = datetime.now(timezone.utc)
++    now = datetime.now(UTC)
+     with pytest.raises(HttpSignatureError, match="nonce"):
+         sign_http_message(
+             request, body=b"{}", signer=signer, nonce="short",
+--- a/tests/test_interop.py
++++ b/tests/test_interop.py
+@@ -1,7 +1,7 @@
+ from __future__ import annotations
+ 
+-from datetime import datetime, timedelta, timezone
+ import base64
++from datetime import UTC, datetime, timedelta
+ 
+ import jwt
+ import pytest
+@@ -61,7 +61,7 @@
+         "n": b64uint(public.n),
+         "e": b64uint(public.e),
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     token = jwt.encode(
+         {
+             "sub": "spiffe://example.org/ns/prod/agent",
+@@ -95,7 +95,7 @@
+         "kty": "RSA", "use": "jwt-svid", "kid": "spiffe-key-2", "alg": "RS256",
+         "n": b64uint(public.n), "e": b64uint(public.e),
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     token = jwt.encode(
+         {
+             "sub": "spiffe://other.org/workload",
+@@ -123,7 +123,7 @@
+         "kty": "RSA", "use": "x509-svid", "kid": "spiffe-key-3", "alg": "RS256",
+         "n": b64uint(public.n), "e": b64uint(public.e),
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     token = jwt.encode(
+         {
+             "sub": "spiffe://example.org/workload", "aud": "adae-verifier",
+@@ -148,7 +148,7 @@
+         "kty": "RSA", "use": "jwt-svid", "kid": "spiffe-key-4", "alg": "RS256",
+         "n": b64uint(public.n), "e": b64uint(public.e),
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     token = jwt.encode(
+         {"sub": "spiffe://other.org/workload", "aud": "adae-verifier",
+          "exp": int((now + timedelta(minutes=2)).timestamp())},
+@@ -171,13 +171,13 @@
+         "kty": "RSA", "use": "jwt-svid", "kid": "spiffe-key-5", "alg": "RS256",
+         "n": b64uint(public.n), "e": b64uint(public.e),
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     base_claims = {
+         "sub": "spiffe://example.org/workload", "aud": "adae-verifier",
+         "exp": int((now + timedelta(minutes=2)).timestamp()),
+     }
+     expired = jwt.encode(
+-        {**base_claims, "exp": int((now - timedelta(seconds=1)).timestamp())},
++        {**base_claims, "exp": int((now - timedelta(seconds=60)).timestamp())},
+         private, algorithm="RS256", headers={"kid": "spiffe-key-5"},
+     )
+     with pytest.raises(InteropCredentialError, match="expired"):
+@@ -206,7 +206,7 @@
+         "kty": "RSA", "use": "jwt-svid", "kid": "private-test", "alg": "RS256",
+         "n": b64uint(public.n), "e": b64uint(public.e), "d": "private",
+     }
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     token = jwt.encode(
+         {"sub": "spiffe://example.org/workload", "aud": "adae-verifier",
+          "exp": int((now + timedelta(minutes=2)).timestamp())},
+--- a/tests/test_postgres_adapter.py
++++ b/tests/test_postgres_adapter.py
+@@ -1,14 +1,14 @@
+ from __future__ import annotations
+ 
+-from datetime import datetime, timedelta, timezone
+ import asyncio
+ import base64
++from datetime import UTC, datetime, timedelta
++
++import pytest
+ import requests
+ from cryptography.hazmat.primitives import serialization
+ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+ 
+-import pytest
+-
+ from ada_ledger.canonical_json import canonicalize_json
+ from ada_ledger.http_signatures import sign_http_message
+ from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
+@@ -195,7 +195,7 @@
+         data=body, headers={"Content-Type": "application/json"},
+     ).prepare()
+     signer = LocalEd25519Signer()
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     signed = sign_http_message(
+         message, body=body, signer=signer,
+         nonce="a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+@@ -208,7 +208,7 @@
+     return VerifiedSpiffeJwtSvid(
+         spiffe_id=SpiffeId("example.org", "/agents/agent-a"),
+         audience=audience,
+-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
++        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+         key_id="spiffe-issuer-k1",
+         algorithm="RS256",
+         jwt_id="svid-1",
+@@ -283,7 +283,7 @@
+     result = asyncio.run(ledger.consume_bundle(
+         tenant_id="00000000-0000-0000-0000-000000000001",
+         nonce="n" * 32,
+-        nonce_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
++        nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+         actions=[{"jti": "a1", "action_digest": "d1", "agent_id": "agent-1", "delegation_digest": "del-1"}],
+         delegations=[{"delegation_digest": "del-1", "max_calls": 3}],
+     ))
+@@ -317,7 +317,7 @@
+         asyncio.run(ledger.consume_bundle(
+             tenant_id="00000000-0000-0000-0000-000000000001",
+             nonce="n" * 32,
+-            nonce_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
++            nonce_expires_at=datetime.now(UTC) + timedelta(hours=1),
+             actions=[{"jti": "a1"}],
+             delegations=[{"delegation_digest": "del-1"}],
+         ))
+--- a/tests/test_postgres_concurrency.py
++++ b/tests/test_postgres_concurrency.py
+@@ -5,7 +5,7 @@
+ import threading
+ import uuid
+ from concurrent.futures import ThreadPoolExecutor
+-from datetime import datetime, timedelta, timezone
++from datetime import UTC, datetime, timedelta
+ from pathlib import Path
+ 
+ import pytest
+@@ -59,14 +59,13 @@
+     }]
+     if barrier:
+         barrier.wait(timeout=10)
+-    with psycopg.connect(DSN) as conn:
+-        with conn.transaction():
+-            cur = conn.execute(
+-                "SELECT public.ada_consume_action_bundle_v2(%s,%s,%s,%s::jsonb,%s::jsonb,'[]'::jsonb,'{}'::jsonb)",
+-                (tenant_id, nonce, datetime.now(timezone.utc)+timedelta(minutes=5),
+-                 json.dumps(action), json.dumps(delegations)),
+-            )
+-            return cur.fetchone()[0]
++    with psycopg.connect(DSN) as conn, conn.transaction():
++        cur = conn.execute(
++            "SELECT public.ada_consume_action_bundle_v2(%s,%s,%s,%s::jsonb,%s::jsonb,'[]'::jsonb,'{}'::jsonb)",
++            (tenant_id, nonce, datetime.now(UTC) + timedelta(minutes=5),
++             json.dumps(action), json.dumps(delegations)),
++        )
++        return cur.fetchone()[0]
+ 
+ 
+ def test_concurrent_workers_cannot_exceed_shared_parent_call_budget():
+--- a/tests/test_revocation_graph.py
++++ b/tests/test_revocation_graph.py
+@@ -4,7 +4,6 @@
+ 
+ from ada_ledger.revocation_graph import RevocationGraphError, compute_revocation_cascade
+ 
+-
+ ROOT = "a" * 64
+ CHILD = "b" * 64
+ GRANDCHILD = "c" * 64
+--- a/tests/test_trust_crypto.py
++++ b/tests/test_trust_crypto.py
+@@ -1,8 +1,8 @@
+ from __future__ import annotations
+ 
+-from datetime import datetime, timedelta, timezone
+-from types import SimpleNamespace
+ import uuid
++from datetime import UTC, datetime, timedelta
++from types import SimpleNamespace
+ 
+ import jwt
+ import pytest
+@@ -60,7 +60,7 @@
+ def test_revocation_jws_binds_authority_tenant_target_reason_and_time():
+     authority_private, authority_jwk = make_key("revocation-authority-1")
+     _, target_jwk = make_key("issuer-key-3")
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     effective_at = now - timedelta(seconds=1)
+     subject_digest = trust_anchor_subject_digest(target_jwk)
+     compact = create_revocation_jws(
+@@ -91,7 +91,7 @@
+     authority_private, authority_jwk = make_key("revocation-authority-2")
+     other_private, _ = make_key("other-authority")
+     _, target_jwk = make_key("issuer-key-4")
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     effective_at = now - timedelta(seconds=1)
+     subject_digest = trust_anchor_subject_digest(target_jwk)
+     wrong = create_revocation_jws(
+@@ -100,19 +100,19 @@
+         subject_digest=subject_digest, reason_code="key_compromise",
+         effective_at=effective_at, now=now,
+     )
+-    kwargs = dict(
+-        authority_public_jwk=authority_jwk, authority_key_id=authority_jwk["kid"],
+-        authority_subject="urn:example:revocation-authority", tenant_id="tenant-1",
+-        subject_digest=subject_digest, reason_code="key_compromise",
+-        effective_at=effective_at, now=now,
+-    )
++    kwargs = {
++        "authority_public_jwk": authority_jwk, "authority_key_id": authority_jwk["kid"],
++        "authority_subject": "urn:example:revocation-authority", "tenant_id": "tenant-1",
++        "subject_digest": subject_digest, "reason_code": "key_compromise",
++        "effective_at": effective_at, "now": now,
++    }
+     with pytest.raises(TrustAnchorJwsError, match="signature did not verify"):
+         verify_revocation_jws(wrong, **kwargs)
+     expired = create_revocation_jws(
+         signer=authority_private, authority_key_id=authority_jwk["kid"],
+         authority_subject="urn:example:revocation-authority", tenant_id="tenant-1",
+         subject_digest=subject_digest, reason_code="key_compromise",
+-        effective_at=effective_at, now=now - timedelta(minutes=10), ttl_seconds=30,
++        effective_at=now - timedelta(minutes=10, seconds=1), now=now - timedelta(minutes=10), ttl_seconds=30,
+     )
+     with pytest.raises(TrustAnchorJwsError, match="expired"):
+         verify_revocation_jws(expired, **kwargs)
+@@ -134,7 +134,7 @@
+         issuer=issuer, jwks_url=issuer + "/.well-known/jwks.json",
+         key_resolver=StaticKeyResolver(public),
+     )
+-    now = datetime.now(timezone.utc)
++    now = datetime.now(UTC)
+     subject = str(uuid.uuid4())
+     claims = {
+         "iss": issuer, "aud": "authenticated", "sub": subject,
+@@ -152,7 +152,7 @@
+         issuer=issuer, jwks_url=issuer + "/.well-known/jwks.json",
+         key_resolver=StaticKeyResolver(private.public_key()),
+     )
+-    now = datetime.now(timezone.utc)
++    now = datetime.now(UTC)
+     claims = {
+         "iss": issuer, "aud": "authenticated", "sub": str(uuid.uuid4()),
+         "role": "service_role", "iat": int(now.timestamp()),
+@@ -167,7 +167,7 @@
+ 
+ def test_revocation_jws_supports_delegation_subject_type():
+     authority_private, authority_jwk = make_key("revocation-authority-delegation")
+-    now = datetime.now(timezone.utc).replace(microsecond=0)
++    now = datetime.now(UTC).replace(microsecond=0)
+     effective_at = now - timedelta(seconds=1)
+     subject_digest = "sha256:" + ("a" * 64)
+     compact = create_revocation_jws(
+--- a/README.md
++++ b/README.md
+@@ -104,11 +104,15 @@
+ 
+ A gateway may carry an application principal different from its own network identity only when that exact pair is authorized by the relay policy. The resulting binding digest should be included in the exact request body protected by the existing RFC 9421 HTTP Message Signature path. This module does not implement TLS, extract certificate SANs, or provide an unforgeable Python object boundary; callers must supply the peer identity from the live TLS adapter and the SVID object from the trusted verifier. See `docs/cross-layer-binding-v1.md` and `schemas/cross-layer-binding-v1.schema.json`.
+ 
++## Merkle transparency and witness checkpoints
++
++`src/ada_ledger/transparency.py` provides JCS-bound Merkle leaves, inclusion and consistency proofs, quorum-signed checkpoints, unique witness-key enforcement, and checkpoint chaining/monotonicity checks. See `docs/merkle-transparency-v1.md`. This is a reference implementation; no independent witness services or external checkpoint stores have been deployed, so it is not yet independently anchored provenance.
++
+ ## Responsibility and acceptance binding
+ 
+ The initial responsibility-binding protocol and JSON Schema are published in `docs/responsibility-binding-v1.md` and `schemas/responsibility-binding-v1.schema.json`. The profile binds a delegator's signed statement to an exact delegation digest, terms digest/version, authority basis, permitted and prohibited actions, resources, obligations, and validity interval. The delegatee separately signs acceptance of the exact statement digest.
+ 
+-This is currently a protocol/schema specification, not an implemented reference verifier or legal-liability determination. The next implementation must verify both parties' signatures against trusted principal-to-key bindings, enforce scope as a subset of the delegation, and link the record to hop and executor receipts. Cryptographic acceptance records evidence of statements and acknowledgments; it does not by itself decide legal capacity or enforceability.
++The Python reference signer/verifier now verifies both Ed25519 signatures against trusted principal-to-key bindings, checks the exact signed delegation hop, tenant and authority-basis context, current terms digest/version, and scope attenuation. The verifier returns an evidence result only; callers must still enforce revocation, live policy, budgets, and executor binding. It does not determine legal capacity or enforceability. See `src/ada_ledger/responsibility.py`, `docs/responsibility-binding-v1.md`, and `schemas/responsibility-binding-v1.schema.json`.
+ 
+ ## Interoperability adapters
+ 
+--- a/docs/responsibility-binding-v1.md
++++ b/docs/responsibility-binding-v1.md
+@@ -1,6 +1,6 @@
+ # ADAE Responsibility Binding Profile v1
+ 
+-**Status:** Protocol specification and JSON Schema; reference verifier not yet implemented  
++**Status:** Protocol specification, JSON Schema, and Python reference signer/verifier implemented  
+ **Purpose:** Preserve cryptographically verifiable assertions, acceptance, and execution accountability at each delegation boundary.
+ 
+ ## Record model
+@@ -11,13 +11,13 @@
+ - profile `adae-responsibility-acceptance/1`;
+ - the SHA-256 digest of JCS(statement);
+ - the delegatee principal;
+-- the acceptance timestamp.
++- the acceptance timestamp. The acceptance envelope stores the profile, timestamp, algorithm, key ID, and signature; the digest and principal are reconstructed from the immutable statement during verification.
+ 
+ The acceptance signature therefore acknowledges the exact immutable statement, not a mutable web page or a later version of terms. The schema is in `schemas/responsibility-binding-v1.schema.json`.
+ 
+ ## Required verifier checks
+ 
+-A future reference verifier must:
++The reference verifier in `ada_ledger.responsibility` performs these checks:
+ 1. Verify the delegation chain and ensure the record's delegation digest matches the exact signed delegation envelope.
+ 2. Verify the delegator signature against the trusted key bound to the delegator principal.
+ 3. Verify the delegatee acceptance against the trusted key bound to the delegatee principal.
+@@ -26,6 +26,13 @@
+ 6. Enforce the record validity interval and ensure the accepted terms version is still the one referenced by the immutable digest.
+ 7. Preserve both statements and signatures as append-only evidence.
+ 
++
++## Reference API
++
++- `sign_responsibility_record(...)` creates the delegator signature over JCS(statement) and the delegatee acceptance signature over JCS({profile, statement_digest, delegatee_principal, accepted_at}).
++- `verify_responsibility_record(...)` requires tenant-scoped principal-to-key mappings, the trusted root keys and delegation chain, expected tenant and authority-basis digest, and the current terms digest/version. It verifies the exact signed delegation hop and requires permitted actions/resources to be subsets of that hop.
++- The returned `VerifiedResponsibilityRecord` is a verification result, not an authorization token. Callers must still enforce revocation state, live policy, action budgets, and executor binding before accepting an action.
++
+ ## Legal and operational meaning
+ 
+ The record is evidence of what the parties asserted, which authority basis was referenced, what terms were presented, and whether the delegatee cryptographically acknowledged those exact terms. It does not by itself establish that a person had legal capacity, that the terms are enforceable, or how a court or regulator will allocate liability. Legal effect remains governed by the underlying agreement and applicable law.
+--- /dev/null
++++ b/src/ada_ledger/responsibility.py
+@@ -0,0 +1,349 @@
++from __future__ import annotations
++
++import base64
++import re
++from collections.abc import Mapping, Sequence
++from dataclasses import dataclass
++from datetime import UTC, datetime
++from typing import Any
++
++from .canonical_json import canonicalize_json, sha256_json
++from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
++from .trust import TrustAnchorProofError, ed25519_public_key_from_jwk
++
++
++class ResponsibilityBindingError(ValueError):
++    """A responsibility statement or its dual signatures are invalid."""
++
++
++@dataclass(frozen=True)
++class VerifiedResponsibilityRecord:
++    tenant_id: str
++    record_id: str
++    delegation_digest: str
++    delegator_principal: str
++    delegatee_principal: str
++    authority_basis_digest: str
++    terms_digest: str
++    terms_version: str
++    statement_digest: str
++    accepted_at: int
++    verified_at: int
++    permitted_actions: tuple[str, ...]
++    prohibited_actions: tuple[str, ...]
++    resources: tuple[str, ...]
++    obligations: tuple[str, ...]
++
++
++_STATEMENT_FIELDS = {
++    "profile", "record_id", "tenant_id", "delegation_digest",
++    "delegator_principal", "delegatee_principal", "authority_basis_digest",
++    "terms_digest", "terms_version", "permitted_actions", "prohibited_actions",
++    "resources", "obligations", "valid_from", "valid_until",
++}
++_DIGEST = re.compile(r"^[a-f0-9]{64}$")
++_SHA256_DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
++_B64URL = re.compile(r"^[A-Za-z0-9_-]{86}$")
++
++
++def _encode(raw: bytes) -> str:
++    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
++
++
++def _decode_signature(value: Any) -> bytes:
++    if not isinstance(value, str) or not _B64URL.fullmatch(value):
++        raise ResponsibilityBindingError("signature must be canonical 64-byte base64url")
++    try:
++        raw = base64.urlsafe_b64decode(value + "==")
++    except Exception as exc:
++        raise ResponsibilityBindingError("signature is not valid base64url") from exc
++    if len(raw) != 64 or _encode(raw) != value:
++        raise ResponsibilityBindingError("signature must be canonical 64-byte base64url")
++    return raw
++
++
++def _string(value: Any, field: str) -> str:
++    if not isinstance(value, str) or not value:
++        raise ResponsibilityBindingError(f"{field} must be a non-empty string")
++    return value
++
++
++def _string_list(value: Any, field: str, *, allow_empty: bool) -> tuple[str, ...]:
++    if not isinstance(value, list) or (not allow_empty and not value):
++        raise ResponsibilityBindingError(f"{field} must be a {'possibly empty' if allow_empty else 'non-empty'} string array")
++    if any(not isinstance(item, str) or not item for item in value):
++        raise ResponsibilityBindingError(f"{field} entries must be non-empty strings")
++    if len(value) != len(set(value)):
++        raise ResponsibilityBindingError(f"{field} must not contain duplicates")
++    return tuple(value)
++
++
++def _integer(value: Any, field: str) -> int:
++    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
++        raise ResponsibilityBindingError(f"{field} must be a non-negative integer")
++    return value
++
++
++def _validate_statement(statement: Mapping[str, Any]) -> dict[str, Any]:
++    if not isinstance(statement, Mapping) or set(statement) != _STATEMENT_FIELDS:
++        raise ResponsibilityBindingError("statement has missing or unknown fields")
++    result = dict(statement)
++    if result["profile"] != "adae-responsibility-statement/1":
++        raise ResponsibilityBindingError("unsupported responsibility statement profile")
++    for field in (
++        "record_id", "tenant_id", "delegator_principal", "delegatee_principal",
++        "terms_version",
++    ):
++        _string(result[field], field)
++    if result["delegator_principal"] == result["delegatee_principal"]:
++        raise ResponsibilityBindingError("delegator and delegatee must be different principals")
++    if not isinstance(result["delegation_digest"], str) or not _DIGEST.fullmatch(result["delegation_digest"]):
++        raise ResponsibilityBindingError("delegation_digest must be a lowercase SHA-256 hex digest")
++    for field in ("authority_basis_digest", "terms_digest"):
++        if not isinstance(result[field], str) or not _SHA256_DIGEST.fullmatch(result[field]):
++            raise ResponsibilityBindingError(f"{field} must be a sha256-prefixed digest")
++    permitted = _string_list(result["permitted_actions"], "permitted_actions", allow_empty=False)
++    prohibited = _string_list(result["prohibited_actions"], "prohibited_actions", allow_empty=True)
++    resources = _string_list(result["resources"], "resources", allow_empty=False)
++    obligations = _string_list(result["obligations"], "obligations", allow_empty=True)
++    if set(permitted).intersection(prohibited):
++        raise ResponsibilityBindingError("permitted and prohibited actions must be disjoint")
++    valid_from = _integer(result["valid_from"], "valid_from")
++    valid_until = _integer(result["valid_until"], "valid_until")
++    if valid_from >= valid_until:
++        raise ResponsibilityBindingError("valid_from must be earlier than valid_until")
++    result["permitted_actions"] = list(permitted)
++    result["prohibited_actions"] = list(prohibited)
++    result["resources"] = list(resources)
++    result["obligations"] = list(obligations)
++    return result
++
++
++def _acceptance_payload(statement: Mapping[str, Any], accepted_at: int) -> dict[str, Any]:
++    return {
++        "profile": "adae-responsibility-acceptance/1",
++        "statement_digest": sha256_json(dict(statement)),
++        "delegatee_principal": statement["delegatee_principal"],
++        "accepted_at": accepted_at,
++    }
++
++
++def sign_responsibility_record(
++    statement: Mapping[str, Any],
++    *,
++    delegator_private_key: Any,
++    delegator_key_id: str,
++    delegatee_private_key: Any,
++    delegatee_key_id: str,
++    accepted_at: datetime | int | None = None,
++) -> dict[str, Any]:
++    """Create the dual-signed record; acceptance signs the exact statement digest."""
++    normalized = _validate_statement(statement)
++    for field, value in (("delegator_key_id", delegator_key_id), ("delegatee_key_id", delegatee_key_id)):
++        _string(value, field)
++    if accepted_at is None:
++        accepted_epoch = int(datetime.now(UTC).timestamp())
++    elif isinstance(accepted_at, datetime):
++        if accepted_at.tzinfo is None:
++            raise ValueError("accepted_at must be timezone-aware")
++        accepted_epoch = int(accepted_at.timestamp())
++    else:
++        accepted_epoch = _integer(accepted_at, "accepted_at")
++    if not normalized["valid_from"] <= accepted_epoch < normalized["valid_until"]:
++        raise ResponsibilityBindingError("acceptance time is outside the statement validity interval")
++    try:
++        statement_signature = delegator_private_key.sign(canonicalize_json(normalized))
++        acceptance = _acceptance_payload(normalized, accepted_epoch)
++        acceptance_signature = delegatee_private_key.sign(canonicalize_json(acceptance))
++        if not isinstance(statement_signature, bytes) or len(statement_signature) != 64:
++            raise TypeError("delegator signer did not return an Ed25519 signature")
++        if not isinstance(acceptance_signature, bytes) or len(acceptance_signature) != 64:
++            raise TypeError("delegatee signer did not return an Ed25519 signature")
++    except Exception as exc:
++        raise ResponsibilityBindingError("could not create Ed25519 responsibility signatures") from exc
++    return {
++        "statement": normalized,
++        "delegator_signature": {
++            "alg": "EdDSA",
++            "kid": delegator_key_id,
++            "signature": _encode(statement_signature),
++        },
++        "delegatee_acceptance": {
++            "profile": "adae-responsibility-acceptance/1",
++            "accepted_at": accepted_epoch,
++            "alg": "EdDSA",
++            "kid": delegatee_key_id,
++            "signature": _encode(acceptance_signature),
++        },
++    }
++
++
++def _trusted_key(
++    trusted_principal_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
++    principal: str,
++    key_id: str,
++):
++    principal_keys = trusted_principal_keys.get(principal)
++    if not isinstance(principal_keys, Mapping):
++        raise ResponsibilityBindingError(f"no trusted signing keys are bound to principal {principal}")
++    jwk = principal_keys.get(key_id)
++    if not isinstance(jwk, Mapping) or jwk.get("kid") != key_id:
++        raise ResponsibilityBindingError(f"signing key {key_id} is not trusted for principal {principal}")
++    try:
++        return ed25519_public_key_from_jwk(jwk)
++    except (TrustAnchorProofError, TypeError, ValueError) as exc:
++        raise ResponsibilityBindingError("trusted principal key is not a valid public Ed25519 JWK") from exc
++
++
++def _verify_signature(public_key: Any, signature_value: Any, message: bytes, label: str) -> None:
++    signature = _decode_signature(signature_value)
++    try:
++        public_key.verify(signature, message)
++    except Exception as exc:
++        raise ResponsibilityBindingError(f"{label} signature verification failed") from exc
++
++
++def verify_responsibility_record(
++    record: Mapping[str, Any],
++    *,
++    trusted_principal_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
++    delegation_chain: Sequence[Mapping[str, Any]],
++    trusted_root_keys: Mapping[str, Mapping[str, Any]],
++    expected_root_issuer: str,
++    expected_tenant_id: str,
++    expected_audience: str,
++    expected_authority_basis_digest: str,
++    current_terms_digest: str,
++    current_terms_version: str,
++    now: datetime | None = None,
++    max_chain_length: int = 16,
++) -> VerifiedResponsibilityRecord:
++    """Verify both parties, the exact delegation hop, tenant, authority and current terms.
++
++    trusted_principal_keys and trusted_root_keys must come from tenant-scoped,
++    independently trusted registries. The caller must also enforce current
++    revocation state before accepting the returned record for an action.
++    """
++    if not isinstance(record, Mapping) or set(record) != {
++        "statement", "delegator_signature", "delegatee_acceptance"
++    }:
++        raise ResponsibilityBindingError("record must contain exactly statement and both signatures")
++    statement = _validate_statement(record["statement"])
++    if not isinstance(trusted_principal_keys, Mapping) or not trusted_principal_keys:
++        raise ValueError("trusted_principal_keys must be a non-empty mapping")
++    if not isinstance(trusted_root_keys, Mapping) or not trusted_root_keys:
++        raise ValueError("trusted_root_keys must be a non-empty mapping")
++    for field, expected in (
++        ("tenant_id", expected_tenant_id),
++        ("authority_basis_digest", expected_authority_basis_digest),
++        ("terms_digest", current_terms_digest),
++        ("terms_version", current_terms_version),
++    ):
++        if not isinstance(expected, str) or not expected:
++            raise ValueError(f"{field} verification context must be non-empty")
++        if statement[field] != expected:
++            label = "stale terms" if field in {"terms_digest", "terms_version"} else f"{field} mismatch"
++            raise ResponsibilityBindingError(label)
++
++    current = now or datetime.now(UTC)
++    if not isinstance(current, datetime) or current.tzinfo is None:
++        raise ValueError("now must be a timezone-aware datetime")
++    now_epoch = int(current.timestamp())
++    if now_epoch < statement["valid_from"] or now_epoch >= statement["valid_until"]:
++        raise ResponsibilityBindingError("responsibility statement is outside its validity interval")
++
++    if not isinstance(delegation_chain, Sequence) or isinstance(delegation_chain, (str, bytes)) or not delegation_chain:
++        raise ResponsibilityBindingError("delegation_chain must be a non-empty sequence")
++    matching = []
++    for envelope in delegation_chain:
++        if not isinstance(envelope, Mapping):
++            raise ResponsibilityBindingError("delegation chain contains a malformed envelope")
++        try:
++            digest = delegation_digest(envelope)
++        except Exception as exc:
++            raise ResponsibilityBindingError("delegation chain contains an uncanonicalizable envelope") from exc
++        if digest == statement["delegation_digest"]:
++            matching.append(envelope)
++    if len(matching) != 1:
++        raise ResponsibilityBindingError("delegation_digest does not identify exactly one signed hop")
++    target_payload = matching[0].get("payload")
++    if not isinstance(target_payload, Mapping):
++        raise ResponsibilityBindingError("matched delegation envelope has no payload")
++    if (
++        target_payload.get("issuer") != statement["delegator_principal"]
++        or target_payload.get("delegatee") != statement["delegatee_principal"]
++    ):
++        raise ResponsibilityBindingError("responsibility principals do not match the exact delegation hop")
++    if not set(statement["permitted_actions"]).issubset(set(target_payload.get("actions", []))):
++        raise ResponsibilityBindingError("responsibility permitted actions exceed delegation authority")
++    if not set(statement["resources"]).issubset(set(target_payload.get("resources", []))):
++        raise ResponsibilityBindingError("responsibility resources exceed delegation authority")
++
++    try:
++        for action in statement["permitted_actions"]:
++            for resource in statement["resources"]:
++                verify_delegation_chain(
++                    delegation_chain,
++                    trusted_root_keys=trusted_root_keys,
++                    expected_root_issuer=expected_root_issuer,
++                    expected_audience=expected_audience,
++                    required_action=action,
++                    required_resource=resource,
++                    now=current,
++                    max_chain_length=max_chain_length,
++                )
++    except (DelegationChainError, TypeError, ValueError, KeyError) as exc:
++        raise ResponsibilityBindingError("referenced delegation chain did not verify for the responsibility scope") from exc
++
++    delegator_signature = record["delegator_signature"]
++    if not isinstance(delegator_signature, Mapping) or set(delegator_signature) != {"alg", "kid", "signature"}:
++        raise ResponsibilityBindingError("delegator_signature has missing or unknown fields")
++    if delegator_signature["alg"] != "EdDSA":
++        raise ResponsibilityBindingError("delegator signature algorithm must be EdDSA")
++    delegator_kid = _string(delegator_signature["kid"], "delegator signature kid")
++    delegator_key = _trusted_key(
++        trusted_principal_keys, statement["delegator_principal"], delegator_kid
++    )
++    _verify_signature(
++        delegator_key, delegator_signature["signature"],
++        canonicalize_json(statement), "delegator",
++    )
++
++    acceptance = record["delegatee_acceptance"]
++    if not isinstance(acceptance, Mapping) or set(acceptance) != {
++        "profile", "accepted_at", "alg", "kid", "signature"
++    }:
++        raise ResponsibilityBindingError("delegatee_acceptance has missing or unknown fields")
++    if acceptance["profile"] != "adae-responsibility-acceptance/1" or acceptance["alg"] != "EdDSA":
++        raise ResponsibilityBindingError("unsupported delegatee acceptance profile or algorithm")
++    accepted_at = _integer(acceptance["accepted_at"], "accepted_at")
++    if accepted_at < statement["valid_from"] or accepted_at >= statement["valid_until"] or accepted_at > now_epoch:
++        raise ResponsibilityBindingError("delegatee acceptance time is outside the valid statement interval")
++    delegatee_kid = _string(acceptance["kid"], "delegatee acceptance kid")
++    delegatee_key = _trusted_key(
++        trusted_principal_keys, statement["delegatee_principal"], delegatee_kid
++    )
++    acceptance_payload = _acceptance_payload(statement, accepted_at)
++    _verify_signature(
++        delegatee_key, acceptance["signature"],
++        canonicalize_json(acceptance_payload), "delegatee acceptance",
++    )
++
++    return VerifiedResponsibilityRecord(
++        tenant_id=statement["tenant_id"],
++        record_id=statement["record_id"],
++        delegation_digest=statement["delegation_digest"],
++        delegator_principal=statement["delegator_principal"],
++        delegatee_principal=statement["delegatee_principal"],
++        authority_basis_digest=statement["authority_basis_digest"],
++        terms_digest=statement["terms_digest"],
++        terms_version=statement["terms_version"],
++        statement_digest=sha256_json(statement),
++        accepted_at=accepted_at,
++        verified_at=now_epoch,
++        permitted_actions=tuple(statement["permitted_actions"]),
++        prohibited_actions=tuple(statement["prohibited_actions"]),
++        resources=tuple(statement["resources"]),
++        obligations=tuple(statement["obligations"]),
++    )
++
+--- /dev/null
++++ b/src/ada_ledger/transparency.py
+@@ -0,0 +1,380 @@
++from __future__ import annotations
++
++import base64
++import hashlib
++import re
++from collections.abc import Mapping, Sequence
++from dataclasses import dataclass
++from datetime import UTC, datetime
++from typing import Any
++
++from .canonical_json import canonicalize_json, sha256_json
++from .trust import TrustAnchorProofError, ed25519_public_key_from_jwk, jwk_thumbprint
++
++
++class TransparencyError(ValueError):
++    """Invalid Merkle evidence, checkpoint, or witness quorum."""
++
++
++@dataclass(frozen=True)
++class VerifiedWitnessCheckpoint:
++    log_id: str
++    tree_size: int
++    root_hash: str
++    timestamp: int
++    previous_checkpoint_digest: str | None
++    checkpoint_digest: str
++    witnesses: tuple[str, ...]
++
++
++_HEX = re.compile(r"^[a-f0-9]{64}$")
++_B64URL = re.compile(r"^[A-Za-z0-9_-]{86}$")
++_CHECKPOINT_FIELDS = {
++    "profile", "log_id", "tree_size", "root_hash", "timestamp",
++    "previous_checkpoint_digest",
++}
++
++
++def _b64encode(raw: bytes) -> str:
++    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
++
++
++def _b64decode(value: Any) -> bytes:
++    if not isinstance(value, str) or not _B64URL.fullmatch(value):
++        raise TransparencyError("signature must be canonical 64-byte base64url")
++    try:
++        raw = base64.urlsafe_b64decode(value + "==")
++    except Exception as exc:
++        raise TransparencyError("signature is invalid base64url") from exc
++    if len(raw) != 64 or _b64encode(raw) != value:
++        raise TransparencyError("signature must be canonical 64-byte base64url")
++    return raw
++
++
++def _hash(value: str) -> bytes:
++    if not isinstance(value, str) or not _HEX.fullmatch(value):
++        raise TransparencyError("Merkle hash must be lowercase SHA-256 hex")
++    return bytes.fromhex(value)
++
++
++def leaf_hash(record: Any) -> str:
++    """RFC 6962-style leaf hash: SHA-256(0x00 || JCS(record))."""
++    return hashlib.sha256(b"\x00" + canonicalize_json(record)).hexdigest()
++
++
++def _node_hash(left: bytes, right: bytes) -> bytes:
++    return hashlib.sha256(b"\x01" + left + right).digest()
++
++
++def _largest_power_of_two_less_than(value: int) -> int:
++    if value < 2:
++        raise ValueError("tree split requires at least two leaves")
++    return 1 << ((value - 1).bit_length() - 1)
++
++
++def _tree_hash(hashes: Sequence[bytes]) -> bytes:
++    size = len(hashes)
++    if size == 0:
++        return hashlib.sha256(b"").digest()
++    if size == 1:
++        return hashes[0]
++    split = _largest_power_of_two_less_than(size)
++    return _node_hash(_tree_hash(hashes[:split]), _tree_hash(hashes[split:]))
++
++
++def merkle_root(records: Sequence[Any]) -> str:
++    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
++        raise TransparencyError("records must be a sequence")
++    return _tree_hash([bytes.fromhex(leaf_hash(item)) for item in records]).hex()
++
++
++def build_inclusion_proof(records: Sequence[Any], leaf_index: int) -> list[str]:
++    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
++        raise TransparencyError("records must be a sequence")
++    if isinstance(leaf_index, bool) or not isinstance(leaf_index, int) or not 0 <= leaf_index < len(records):
++        raise TransparencyError("leaf_index is outside the tree")
++    hashes = [bytes.fromhex(leaf_hash(item)) for item in records]
++
++    def audit(index: int, subset: Sequence[bytes]) -> list[bytes]:
++        if len(subset) == 1:
++            return []
++        split = _largest_power_of_two_less_than(len(subset))
++        if index < split:
++            return audit(index, subset[:split]) + [_tree_hash(subset[split:])]
++        return audit(index - split, subset[split:]) + [_tree_hash(subset[:split])]
++
++    return [item.hex() for item in audit(leaf_index, hashes)]
++
++
++def verify_inclusion_proof(
++    record: Any,
++    *,
++    leaf_index: int,
++    tree_size: int,
++    proof: Sequence[str],
++    expected_root_hash: str,
++) -> bool:
++    try:
++        if isinstance(tree_size, bool) or not isinstance(tree_size, int) or tree_size < 1:
++            return False
++        if isinstance(leaf_index, bool) or not isinstance(leaf_index, int) or not 0 <= leaf_index < tree_size:
++            return False
++        if not isinstance(proof, Sequence) or isinstance(proof, (str, bytes)):
++            return False
++        fn = leaf_index
++        sn = tree_size - 1
++        root = bytes.fromhex(leaf_hash(record))
++        for encoded in proof:
++            sibling = _hash(encoded)
++            if fn & 1 or fn == sn:
++                root = _node_hash(sibling, root)
++                while fn & 1 == 0 and fn != 0:
++                    fn >>= 1
++                    sn >>= 1
++            else:
++                root = _node_hash(root, sibling)
++            fn >>= 1
++            sn >>= 1
++        return sn == 0 and root.hex() == expected_root_hash and bool(_HEX.fullmatch(expected_root_hash))
++    except (TransparencyError, TypeError, ValueError):
++        return False
++
++
++def build_consistency_proof(records: Sequence[Any], old_size: int) -> list[str]:
++    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
++        raise TransparencyError("records must be a sequence")
++    if isinstance(old_size, bool) or not isinstance(old_size, int) or not 0 <= old_size <= len(records):
++        raise TransparencyError("old_size is outside the tree")
++    hashes = [bytes.fromhex(leaf_hash(item)) for item in records]
++
++    def subproof(m: int, subset: Sequence[bytes], complete: bool) -> list[bytes]:
++        n = len(subset)
++        if m == n:
++            return [] if complete else [_tree_hash(subset)]
++        split = _largest_power_of_two_less_than(n)
++        if m <= split:
++            return subproof(m, subset[:split], complete) + [_tree_hash(subset[split:])]
++        return subproof(m - split, subset[split:], False) + [_tree_hash(subset[:split])]
++
++    if old_size == 0 or old_size == len(hashes):
++        return []
++    return [item.hex() for item in subproof(old_size, hashes, True)]
++
++
++def verify_consistency_proof(
++    *,
++    old_size: int,
++    new_size: int,
++    old_root_hash: str,
++    new_root_hash: str,
++    proof: Sequence[str],
++) -> bool:
++    try:
++        if any(isinstance(x, bool) or not isinstance(x, int) for x in (old_size, new_size)):
++            return False
++        if old_size < 0 or new_size < old_size:
++            return False
++        old_root = _hash(old_root_hash)
++        new_root = _hash(new_root_hash)
++        empty_root = hashlib.sha256(b"").digest()
++        if old_size == 0:
++            return len(proof) == 0 and old_root == empty_root and (new_size != 0 or new_root == empty_root)
++        if old_size == new_size:
++            return len(proof) == 0 and old_root == new_root and (new_size != 0 or new_root == empty_root)
++        if not isinstance(proof, Sequence) or isinstance(proof, (str, bytes)):
++            return False
++        path = [_hash(item) for item in proof]
++        fn = old_size - 1
++        sn = new_size - 1
++        while fn & 1:
++            fn >>= 1
++            sn >>= 1
++        if fn == 0:
++            first_root = old_root
++            second_root = old_root
++        else:
++            if not path:
++                return False
++            first_root = path.pop(0)
++            second_root = first_root
++        for sibling in path:
++            if sn == 0:
++                return False
++            if fn & 1 or fn == sn:
++                first_root = _node_hash(sibling, first_root)
++                second_root = _node_hash(sibling, second_root)
++                while fn & 1 == 0 and fn != 0:
++                    fn >>= 1
++                    sn >>= 1
++            else:
++                second_root = _node_hash(second_root, sibling)
++            fn >>= 1
++            sn >>= 1
++        return sn == 0 and first_root == old_root and second_root == new_root
++    except (TransparencyError, TypeError, ValueError):
++        return False
++
++
++def checkpoint_digest(checkpoint: Mapping[str, Any]) -> str:
++    if not isinstance(checkpoint, Mapping) or set(checkpoint) != {"payload", "signatures"}:
++        raise TransparencyError("checkpoint envelope must contain payload and signatures")
++    return sha256_json(dict(checkpoint))
++
++
++def create_witness_checkpoint(
++    *,
++    log_id: str,
++    records: Sequence[Any],
++    witness_signers: Mapping[str, Mapping[str, Any]],
++    timestamp: int | None = None,
++    previous_checkpoint_digest: str | None = None,
++) -> dict[str, Any]:
++    if not isinstance(log_id, str) or not log_id:
++        raise TransparencyError("log_id must be a non-empty string")
++    if not isinstance(witness_signers, Mapping) or not witness_signers:
++        raise TransparencyError("at least one witness signer is required")
++    ts = int(datetime.now(UTC).timestamp()) if timestamp is None else timestamp
++    if isinstance(ts, bool) or not isinstance(ts, int) or ts < 0:
++        raise TransparencyError("timestamp must be a non-negative integer")
++    if previous_checkpoint_digest is not None and not _HEX.fullmatch(previous_checkpoint_digest):
++        raise TransparencyError("previous checkpoint digest must be lowercase SHA-256 hex")
++    payload = {
++        "profile": "adae-merkle-checkpoint/1",
++        "log_id": log_id,
++        "tree_size": len(records),
++        "root_hash": merkle_root(records),
++        "timestamp": ts,
++        "previous_checkpoint_digest": previous_checkpoint_digest,
++    }
++    message = canonicalize_json(payload)
++    signatures = []
++    for witness_id, signer in witness_signers.items():
++        if not isinstance(witness_id, str) or not witness_id or not isinstance(signer, Mapping):
++            raise TransparencyError("witness signer entries must map witness IDs to signer objects")
++        kid = signer.get("kid")
++        private_key = signer.get("private_key")
++        if not isinstance(kid, str) or not kid or private_key is None:
++            raise TransparencyError("witness signer requires kid and private_key")
++        try:
++            signature = private_key.sign(message)
++        except Exception as exc:
++            raise TransparencyError(f"witness {witness_id} could not sign checkpoint") from exc
++        if not isinstance(signature, bytes) or len(signature) != 64:
++            raise TransparencyError(f"witness {witness_id} did not return an Ed25519 signature")
++        signatures.append({"witness_id": witness_id, "kid": kid, "signature": _b64encode(signature)})
++    signatures.sort(key=lambda item: item["witness_id"])
++    return {"payload": payload, "signatures": signatures}
++
++
++def verify_witness_checkpoint(
++    checkpoint: Mapping[str, Any],
++    *,
++    trusted_witness_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
++    min_quorum: int,
++    expected_log_id: str,
++    now: datetime | None = None,
++    max_future_skew_seconds: int = 300,
++) -> VerifiedWitnessCheckpoint:
++    if not isinstance(checkpoint, Mapping) or set(checkpoint) != {"payload", "signatures"}:
++        raise TransparencyError("checkpoint envelope must contain exactly payload and signatures")
++    payload = checkpoint["payload"]
++    signatures = checkpoint["signatures"]
++    if not isinstance(payload, Mapping) or set(payload) != _CHECKPOINT_FIELDS:
++        raise TransparencyError("checkpoint payload has missing or unknown fields")
++    if payload["profile"] != "adae-merkle-checkpoint/1" or payload["log_id"] != expected_log_id:
++        raise TransparencyError("checkpoint profile or log_id mismatch")
++    tree_size, ts = payload["tree_size"], payload["timestamp"]
++    if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in (tree_size, ts)):
++        raise TransparencyError("tree_size and timestamp must be non-negative integers")
++    _hash(payload["root_hash"])
++    previous = payload["previous_checkpoint_digest"]
++    if previous is not None:
++        _hash(previous)
++    if isinstance(min_quorum, bool) or not isinstance(min_quorum, int) or min_quorum < 1:
++        raise ValueError("min_quorum must be a positive integer")
++    if isinstance(max_future_skew_seconds, bool) or not isinstance(max_future_skew_seconds, int) or max_future_skew_seconds < 0:
++        raise ValueError("max_future_skew_seconds must be a non-negative integer")
++    if not isinstance(trusted_witness_keys, Mapping) or len(trusted_witness_keys) < min_quorum:
++        raise TransparencyError("trusted witness registry is smaller than the required quorum")
++    if not isinstance(signatures, Sequence) or isinstance(signatures, (str, bytes)):
++        raise TransparencyError("checkpoint signatures must be an array")
++    current = now or datetime.now(UTC)
++    if not isinstance(current, datetime) or current.tzinfo is None:
++        raise ValueError("now must be a timezone-aware datetime")
++    if ts > int(current.timestamp()) + max_future_skew_seconds:
++        raise TransparencyError("checkpoint timestamp is too far in the future")
++
++    message = canonicalize_json(dict(payload))
++    witness_ids: set[str] = set()
++    thumbprints: set[str] = set()
++    for entry in signatures:
++        if not isinstance(entry, Mapping) or set(entry) != {"witness_id", "kid", "signature"}:
++            raise TransparencyError("witness signature entry has missing or unknown fields")
++        witness_id, kid = entry["witness_id"], entry["kid"]
++        if not isinstance(witness_id, str) or not witness_id or witness_id in witness_ids:
++            raise TransparencyError("witness IDs must be non-empty and unique")
++        if not isinstance(kid, str) or not kid:
++            raise TransparencyError("witness key ID must be non-empty")
++        keys = trusted_witness_keys.get(witness_id)
++        jwk = keys.get(kid) if isinstance(keys, Mapping) else None
++        if not isinstance(jwk, Mapping) or jwk.get("kid") != kid:
++            raise TransparencyError(f"witness key {kid} is not trusted for {witness_id}")
++        try:
++            thumbprint = jwk_thumbprint(jwk)
++            public_key = ed25519_public_key_from_jwk(jwk)
++        except (TrustAnchorProofError, TypeError, ValueError) as exc:
++            raise TransparencyError("trusted witness key is not a valid public Ed25519 JWK") from exc
++        if thumbprint in thumbprints:
++            raise TransparencyError("witness quorum reuses the same public key under multiple identities")
++        signature = _b64decode(entry["signature"])
++        try:
++            public_key.verify(signature, message)
++        except Exception as exc:
++            raise TransparencyError(f"witness signature failed for {witness_id}") from exc
++        witness_ids.add(witness_id)
++        thumbprints.add(thumbprint)
++    if len(witness_ids) < min_quorum:
++        raise TransparencyError("checkpoint does not meet the independent witness quorum")
++    return VerifiedWitnessCheckpoint(
++        log_id=payload["log_id"],
++        tree_size=tree_size,
++        root_hash=payload["root_hash"],
++        timestamp=ts,
++        previous_checkpoint_digest=previous,
++        checkpoint_digest=checkpoint_digest(checkpoint),
++        witnesses=tuple(sorted(witness_ids)),
++    )
++
++
++def verify_checkpoint_transition(
++    old_checkpoint: Mapping[str, Any],
++    new_checkpoint: Mapping[str, Any],
++    *,
++    consistency_proof: Sequence[str],
++    trusted_witness_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
++    min_quorum: int,
++    expected_log_id: str,
++    now: datetime | None = None,
++) -> tuple[VerifiedWitnessCheckpoint, VerifiedWitnessCheckpoint]:
++    old = verify_witness_checkpoint(
++        old_checkpoint, trusted_witness_keys=trusted_witness_keys,
++        min_quorum=min_quorum, expected_log_id=expected_log_id, now=now,
++    )
++    new = verify_witness_checkpoint(
++        new_checkpoint, trusted_witness_keys=trusted_witness_keys,
++        min_quorum=min_quorum, expected_log_id=expected_log_id, now=now,
++    )
++    if new.tree_size < old.tree_size:
++        raise TransparencyError("checkpoint tree size cannot move backwards")
++    if new.timestamp < old.timestamp:
++        raise TransparencyError("checkpoint timestamp cannot move backwards")
++    if new.previous_checkpoint_digest != old.checkpoint_digest:
++        raise TransparencyError("new checkpoint does not extend the exact previous checkpoint")
++    if not verify_consistency_proof(
++        old_size=old.tree_size, new_size=new.tree_size,
++        old_root_hash=old.root_hash, new_root_hash=new.root_hash,
++        proof=consistency_proof,
++    ):
++        raise TransparencyError("Merkle consistency proof failed")
++    return old, new
++
+--- /dev/null
++++ b/tests/test_responsibility.py
+@@ -0,0 +1,216 @@
++from __future__ import annotations
++
++import base64
++from datetime import UTC, datetime
++
++import pytest
++from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
++from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
++
++from ada_ledger.delegation import delegation_digest, sign_delegation
++from ada_ledger.responsibility import (
++    ResponsibilityBindingError,
++    sign_responsibility_record,
++    verify_responsibility_record,
++)
++
++NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
++EXP = 1796043600
++TENANT = "tenant-1"
++AUTHORITY = "sha256:" + "a" * 64
++TERMS = "sha256:" + "b" * 64
++TERMS_VERSION = "2026-11-v3"
++
++
++def jwk(key, kid):
++    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
++    return {
++        "kty": "OKP", "crv": "Ed25519", "kid": kid,
++        "x": base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii"),
++    }
++
++
++def delegation_payload(delegatee_key, issuer, issuer_kid, delegatee, hop, parent_digest):
++    return {
++        "version": "adae-delegation/1",
++        "id": f"node-{hop}",
++        "root_id": "root-1",
++        "parent_digest": parent_digest,
++        "hop": hop,
++        "issuer": issuer,
++        "issuer_key_id": issuer_kid,
++        "delegatee": delegatee,
++        "audience": ["payments-api"],
++        "actions": ["payment:read"],
++        "resources": ["account:123"],
++        "not_before": int(NOW.timestamp()) - 100,
++        "expires_at": EXP,
++        "max_hops": 4,
++        "max_calls": 10,
++        "max_spend_minor": 1000,
++        "currency": "USD",
++        "delegatee_signing_key": delegatee_key,
++    }
++
++
++def fixture():
++    root_private = Ed25519PrivateKey.generate()
++    delegator_private = Ed25519PrivateKey.generate()
++    delegatee_private = Ed25519PrivateKey.generate()
++    root_jwk = jwk(root_private, "root-key")
++    delegator_jwk = jwk(delegator_private, "alice-key")
++    delegatee_jwk = jwk(delegatee_private, "bob-key")
++
++    root = sign_delegation(
++        delegation_payload(delegator_jwk, "org:acme", "root-key", "agent:alice", 0, None),
++        root_private,
++    )
++    child = sign_delegation(
++        delegation_payload(
++            delegatee_jwk, "agent:alice", "alice-key", "agent:bob", 1,
++            delegation_digest(root),
++        ),
++        delegator_private,
++    )
++    chain = [root, child]
++    statement = {
++        "profile": "adae-responsibility-statement/1",
++        "record_id": "responsibility-1",
++        "tenant_id": TENANT,
++        "delegation_digest": delegation_digest(child),
++        "delegator_principal": "agent:alice",
++        "delegatee_principal": "agent:bob",
++        "authority_basis_digest": AUTHORITY,
++        "terms_digest": TERMS,
++        "terms_version": TERMS_VERSION,
++        "permitted_actions": ["payment:read"],
++        "prohibited_actions": ["payment:delete"],
++        "resources": ["account:123"],
++        "obligations": ["retain execution evidence"],
++        "valid_from": int(NOW.timestamp()) - 50,
++        "valid_until": EXP,
++    }
++    keys = {
++        "agent:alice": {"alice-key": delegator_jwk},
++        "agent:bob": {"bob-key": delegatee_jwk},
++    }
++    record = sign_responsibility_record(
++        statement,
++        delegator_private_key=delegator_private,
++        delegator_key_id="alice-key",
++        delegatee_private_key=delegatee_private,
++        delegatee_key_id="bob-key",
++        accepted_at=NOW,
++    )
++    return record, statement, chain, root_jwk, keys, delegator_private, delegatee_private
++
++
++def verify(record, chain, root_jwk, keys, **overrides):
++    args = {
++        "trusted_principal_keys": keys,
++        "delegation_chain": chain,
++        "trusted_root_keys": {"root-key": root_jwk},
++        "expected_root_issuer": "org:acme",
++        "expected_tenant_id": TENANT,
++        "expected_audience": "payments-api",
++        "expected_authority_basis_digest": AUTHORITY,
++        "current_terms_digest": TERMS,
++        "current_terms_version": TERMS_VERSION,
++        "now": NOW,
++    }
++    args.update(overrides)
++    return verify_responsibility_record(record, **args)
++
++
++def test_dual_signed_responsibility_record_verifies_against_exact_hop():
++    record, _, chain, root_jwk, keys, _, _ = fixture()
++    verified = verify(record, chain, root_jwk, keys)
++    assert verified.tenant_id == TENANT
++    assert verified.delegator_principal == "agent:alice"
++    assert verified.delegatee_principal == "agent:bob"
++    assert verified.permitted_actions == ("payment:read",)
++    assert verified.terms_version == TERMS_VERSION
++    assert len(verified.statement_digest) == 64
++
++
++@pytest.mark.parametrize("signature_kind", ["delegator", "delegatee"])
++def test_either_party_signature_mismatch_fails(signature_kind):
++    record, statement, chain, root_jwk, keys, delegator_private, delegatee_private = fixture()
++    wrong_key = Ed25519PrivateKey.generate()
++    record = dict(record)
++    if signature_kind == "delegator":
++        wrong = sign_responsibility_record(
++            statement,
++            delegator_private_key=wrong_key,
++            delegator_key_id="alice-key",
++            delegatee_private_key=delegatee_private,
++            delegatee_key_id="bob-key",
++            accepted_at=NOW,
++        )
++        record["delegator_signature"] = wrong["delegator_signature"]
++    else:
++        wrong = sign_responsibility_record(
++            statement,
++            delegator_private_key=delegator_private,
++            delegator_key_id="alice-key",
++            delegatee_private_key=wrong_key,
++            delegatee_key_id="bob-key",
++            accepted_at=NOW,
++        )
++        record["delegatee_acceptance"] = wrong["delegatee_acceptance"]
++    with pytest.raises(ResponsibilityBindingError, match="signature verification failed"):
++        verify(record, chain, root_jwk, keys)
++
++
++def test_stale_terms_digest_or_version_fails_closed():
++    record, _, chain, root_jwk, keys, _, _ = fixture()
++    with pytest.raises(ResponsibilityBindingError, match="stale terms"):
++        verify(record, chain, root_jwk, keys, current_terms_digest="sha256:" + "c" * 64)
++    with pytest.raises(ResponsibilityBindingError, match="stale terms"):
++        verify(record, chain, root_jwk, keys, current_terms_version="2026-11-v4")
++
++
++def test_scope_escalation_beyond_exact_delegation_is_rejected():
++    record, statement, chain, root_jwk, keys, delegator_private, delegatee_private = fixture()
++    escalated = {**statement, "permitted_actions": ["payment:read", "payment:write"]}
++    record = sign_responsibility_record(
++        escalated,
++        delegator_private_key=delegator_private,
++        delegator_key_id="alice-key",
++        delegatee_private_key=delegatee_private,
++        delegatee_key_id="bob-key",
++        accepted_at=NOW,
++    )
++    with pytest.raises(ResponsibilityBindingError, match="exceed delegation authority"):
++        verify(record, chain, root_jwk, keys)
++
++
++def test_tenant_mismatch_fails_closed():
++    record, statement, chain, root_jwk, keys, delegator_private, delegatee_private = fixture()
++    other_tenant = {**statement, "tenant_id": "tenant-2"}
++    record = sign_responsibility_record(
++        other_tenant,
++        delegator_private_key=delegator_private,
++        delegator_key_id="alice-key",
++        delegatee_private_key=delegatee_private,
++        delegatee_key_id="bob-key",
++        accepted_at=NOW,
++    )
++    with pytest.raises(ResponsibilityBindingError, match="tenant_id mismatch"):
++        verify(record, chain, root_jwk, keys)
++
++
++def test_statement_cannot_claim_different_delegation_principals():
++    record, statement, chain, root_jwk, keys, delegator_private, delegatee_private = fixture()
++    mismatched = {**statement, "delegator_principal": "org:attacker"}
++    record = sign_responsibility_record(
++        mismatched,
++        delegator_private_key=delegator_private,
++        delegator_key_id="alice-key",
++        delegatee_private_key=delegatee_private,
++        delegatee_key_id="bob-key",
++        accepted_at=NOW,
++    )
++    with pytest.raises(ResponsibilityBindingError, match="principals do not match"):
++        verify(record, chain, root_jwk, keys)
++
+--- /dev/null
++++ b/tests/test_transparency.py
+@@ -0,0 +1,215 @@
++from __future__ import annotations
++
++import base64
++from datetime import UTC, datetime
++
++import pytest
++from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
++from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
++
++from ada_ledger.transparency import (
++    TransparencyError,
++    build_consistency_proof,
++    build_inclusion_proof,
++    checkpoint_digest,
++    create_witness_checkpoint,
++    leaf_hash,
++    merkle_root,
++    verify_checkpoint_transition,
++    verify_consistency_proof,
++    verify_inclusion_proof,
++    verify_witness_checkpoint,
++)
++
++NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
++
++
++def jwk(key, kid):
++    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
++    return {
++        "kty": "OKP", "crv": "Ed25519", "kid": kid,
++        "x": base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii"),
++    }
++
++
++def witnesses():
++    keys = {f"witness-{i}": Ed25519PrivateKey.generate() for i in range(3)}
++    signers = {
++        name: {"kid": f"{name}-key", "private_key": key}
++        for name, key in keys.items()
++    }
++    trusted = {
++        name: {f"{name}-key": jwk(key, f"{name}-key")}
++        for name, key in keys.items()
++    }
++    return signers, trusted
++
++
++def test_leaf_hash_and_merkle_root_are_deterministic():
++    records = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
++    assert leaf_hash(records[0]) == leaf_hash({"id": "a"})
++    assert merkle_root(records) == merkle_root(records)
++    assert merkle_root(records) != merkle_root(list(reversed(records)))
++
++
++@pytest.mark.parametrize("size", range(1, 13))
++def test_every_leaf_has_a_valid_offline_inclusion_proof(size):
++    records = [{"seq": index, "payload": f"event-{index}"} for index in range(size)]
++    root = merkle_root(records)
++    for index, record in enumerate(records):
++        proof = build_inclusion_proof(records, index)
++        assert verify_inclusion_proof(
++            record, leaf_index=index, tree_size=size,
++            proof=proof, expected_root_hash=root,
++        )
++        assert not verify_inclusion_proof(
++            {**record, "tampered": True}, leaf_index=index, tree_size=size,
++            proof=proof, expected_root_hash=root,
++        )
++
++
++def test_inclusion_proof_rejects_invalid_index_and_corrupted_path():
++    records = [{"seq": 0}, {"seq": 1}, {"seq": 2}]
++    proof = build_inclusion_proof(records, 1)
++    assert not verify_inclusion_proof(
++        records[1], leaf_index=3, tree_size=3, proof=proof,
++        expected_root_hash=merkle_root(records),
++    )
++    corrupted = ["0" * 64, *proof[1:]]
++    assert not verify_inclusion_proof(
++        records[1], leaf_index=1, tree_size=3, proof=corrupted,
++        expected_root_hash=merkle_root(records),
++    )
++
++
++def test_consistency_proofs_verify_for_all_small_tree_size_pairs():
++    records = [{"seq": index} for index in range(16)]
++    for new_size in range(1, len(records) + 1):
++        for old_size in range(new_size + 1):
++            proof = build_consistency_proof(records[:new_size], old_size)
++            old_root = merkle_root(records[:old_size])
++            new_root = merkle_root(records[:new_size])
++            assert verify_consistency_proof(
++                old_size=old_size, new_size=new_size,
++                old_root_hash=old_root, new_root_hash=new_root, proof=proof,
++            ), (old_size, new_size, proof)
++
++
++def test_empty_tree_consistency_requires_the_canonical_empty_root():
++    empty = merkle_root([])
++    nonempty = merkle_root([{"seq": 1}])
++    assert verify_consistency_proof(
++        old_size=0, new_size=1, old_root_hash=empty,
++        new_root_hash=nonempty, proof=[],
++    )
++    assert not verify_consistency_proof(
++        old_size=0, new_size=1, old_root_hash="0" * 64,
++        new_root_hash=nonempty, proof=[],
++    )
++
++
++def test_consistency_proof_rejects_forked_old_root():
++    records = [{"seq": index} for index in range(6)]
++    proof = build_consistency_proof(records, 3)
++    assert not verify_consistency_proof(
++        old_size=3, new_size=6,
++        old_root_hash=merkle_root([{"seq": "fork"}]),
++        new_root_hash=merkle_root(records), proof=proof,
++    )
++
++
++def test_witness_checkpoint_requires_independent_quorum_and_valid_signatures():
++    records = [{"seq": 0}, {"seq": 1}]
++    signers, trusted = witnesses()
++    checkpoint = create_witness_checkpoint(
++        log_id="adae-main", records=records, witness_signers=signers, timestamp=int(NOW.timestamp())
++    )
++    verified = verify_witness_checkpoint(
++        checkpoint, trusted_witness_keys=trusted, min_quorum=2,
++        expected_log_id="adae-main", now=NOW,
++    )
++    assert verified.tree_size == 2
++    assert len(verified.witnesses) == 3
++
++    checkpoint["signatures"][0]["signature"] = "A" * 86
++    with pytest.raises(TransparencyError, match="signature failed"):
++        verify_witness_checkpoint(
++            checkpoint, trusted_witness_keys=trusted, min_quorum=2,
++            expected_log_id="adae-main", now=NOW,
++        )
++
++
++def test_checkpoint_transition_rejects_timestamp_rollback():
++    records = [{"seq": 0}, {"seq": 1}, {"seq": 2}]
++    signers, trusted = witnesses()
++    old = create_witness_checkpoint(
++        log_id="adae-main", records=records[:1], witness_signers=signers,
++        timestamp=int(NOW.timestamp()) + 10,
++    )
++    new = create_witness_checkpoint(
++        log_id="adae-main", records=records, witness_signers=signers,
++        timestamp=int(NOW.timestamp()),
++        previous_checkpoint_digest=checkpoint_digest(old),
++    )
++    with pytest.raises(TransparencyError, match="timestamp cannot move backwards"):
++        verify_checkpoint_transition(
++            old, new, consistency_proof=build_consistency_proof(records, 1),
++            trusted_witness_keys=trusted, min_quorum=2,
++            expected_log_id="adae-main", now=NOW,
++        )
++
++
++def test_quorum_rejects_same_public_key_under_two_witness_identities():
++    private = Ed25519PrivateKey.generate()
++    public = jwk(private, "shared-key")
++    signers = {
++        "witness-a": {"kid": "shared-key", "private_key": private},
++        "witness-b": {"kid": "shared-key", "private_key": private},
++    }
++    trusted = {
++        "witness-a": {"shared-key": public},
++        "witness-b": {"shared-key": public},
++    }
++    checkpoint = create_witness_checkpoint(
++        log_id="adae-main", records=[{"seq": 1}], witness_signers=signers,
++        timestamp=int(NOW.timestamp()),
++    )
++    with pytest.raises(TransparencyError, match="reuses the same public key"):
++        verify_witness_checkpoint(
++            checkpoint, trusted_witness_keys=trusted, min_quorum=2,
++            expected_log_id="adae-main", now=NOW,
++        )
++
++
++def test_checkpoint_transition_binds_prior_checkpoint_and_consistency():
++    records = [{"seq": index} for index in range(5)]
++    signers, trusted = witnesses()
++    old_records = records[:2]
++    old_checkpoint = create_witness_checkpoint(
++        log_id="adae-main", records=old_records, witness_signers=signers,
++        timestamp=int(NOW.timestamp()),
++    )
++    new_checkpoint = create_witness_checkpoint(
++        log_id="adae-main", records=records, witness_signers=signers,
++        timestamp=int(NOW.timestamp()) + 1,
++        previous_checkpoint_digest=checkpoint_digest(old_checkpoint),
++    )
++    proof = build_consistency_proof(records, len(old_records))
++    old, new = verify_checkpoint_transition(
++        old_checkpoint, new_checkpoint, consistency_proof=proof,
++        trusted_witness_keys=trusted, min_quorum=2,
++        expected_log_id="adae-main", now=NOW,
++    )
++    assert old.tree_size == 2
++    assert new.tree_size == 5
++
++    forked = dict(new_checkpoint)
++    forked["payload"] = {**new_checkpoint["payload"], "previous_checkpoint_digest": "0" * 64}
++    # Re-signing is required for the altered payload; unsigned tampering fails first.
++    with pytest.raises(TransparencyError):
++        verify_checkpoint_transition(
++            old_checkpoint, forked, consistency_proof=proof,
++            trusted_witness_keys=trusted, min_quorum=2,
++            expected_log_id="adae-main", now=NOW,
++        )
++
+--- /dev/null
++++ b/docs/merkle-transparency-v1.md
+@@ -0,0 +1,16 @@
++# ADAE Merkle Transparency and Witness Checkpoints v1
++
++The Python reference module `ada_ledger.transparency` implements RFC 6962-style domain-separated SHA-256 leaf/node hashing, Merkle roots, offline inclusion proofs, append-only consistency proofs, and Ed25519 witness-signed checkpoints.
++
++## Profiles
++
++- Leaf hash: `SHA-256(0x00 || JCS(record))`.
++- Internal node hash: `SHA-256(0x01 || left_hash || right_hash)`.
++- Empty tree root: `SHA-256(empty)`.
++- Checkpoint payload profile: `adae-merkle-checkpoint/1`, containing log ID, tree size, root hash, timestamp, and the digest of the exact preceding checkpoint.
++- Each witness signs JCS(checkpoint payload). The verifier requires a configurable quorum of distinct witness IDs and distinct Ed25519 public-key thumbprints.
++- A transition requires the next checkpoint to reference the digest of the exact prior checkpoint and a valid Merkle consistency proof; tree size cannot move backwards.
++
++## Important deployment boundary
++
++This is a reference implementation only. It does not deploy witness services, distribute or independently retain checkpoints, gossip roots between operators, provide a trusted witness registry, or guarantee witness independence in operations. A production deployment must place witness keys and signing services under separate administrative control, publish checkpoints to independently controlled durable stores, monitor split views, and provide a documented witness replacement/recovery process. Until those independent operators and external stores are live and tested, ADAE must not claim independently anchored provenance.
+--- /dev/null
++++ b/database/baselines/README.md
+@@ -0,0 +1,21 @@
++# ADAE database baseline snapshot
++
++`adae_public_schema_snapshot.sql` is a point-in-time schema snapshot of the ADAE-owned `public.ada_*` objects exported from the connected Supabase project on 2026-11-30 (PostgreSQL 17.12.0.002).
++
++It includes the 17 ADAE tables and their 147 columns, 104 constraints, 22 non-constraint indexes, 17 RLS policies, RLS enablement, 17 ADAE functions, 18 triggers, object comments, and the effective table/sequence/function ACLs for `anon`, `authenticated`, `service_role`, and `PUBLIC`.
++
++## Scope and prerequisites
++
++- This is a clean-install snapshot, **not an incremental migration**. It is intentionally outside `migrations/` so normal migration tooling will not apply it to the existing project and duplicate objects.
++- It includes only `public.ada_*` objects. It deliberately excludes legacy `agent_*`, content-provenance, and other unrelated tables and objects.
++- It expects a Supabase-managed platform project that already provides the `auth` schema, `auth.users`, `auth.uid()`, and the `anon`, `authenticated`, and `service_role` roles. The snapshot creates/uses the `extensions` schema and installs `pgcrypto` there.
++- It contains no tenant records, user records, keys, credentials, or production data.
++- It does not configure Supabase Auth JWT signing keys, API exposure settings, Storage buckets, or project-level settings.
++
++## Verification performed
++
++The snapshot was replayed into a fresh PostgreSQL 17 database with only the Supabase platform prerequisites stubbed locally. The replay completed, and object counts matched the source schema: 17 tables, 147 columns, 104 constraints, 22 non-constraint indexes, 17 policies, 17 RLS-enabled tables, 17 functions, and 18 triggers. The effective table privilege matrix for `anon`, `authenticated`, and `service_role` also matched the source fingerprint.
++
++A rollback-only smoke test against the replayed schema verified atomic action acceptance, nonce replay rejection, and cumulative delegation budget counters.
++
++For a new Supabase project, review this snapshot and its platform prerequisites before using it as the initial schema. Do not apply it to the existing project, and do not layer the historical incremental ADAE migrations on top of this current-state snapshot.
+--- /dev/null
++++ b/database/baselines/adae_public_schema_snapshot.sql
+@@ -0,0 +1,1555 @@
++-- ADAE standalone schema baseline exported from Supabase project sbekuaivtuivkkjglwfe.
++-- Scope: public tables, constraints, indexes, RLS policies, comments, functions,
++-- triggers and ACLs whose names begin ada_. No legacy agent_ or provenance tables.
++-- Prerequisites: Supabase-managed auth.users and roles anon/authenticated/service_role.
++CREATE SCHEMA IF NOT EXISTS extensions;
++CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
++CREATE TABLE public.ada_accepted_actions (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  sequence_id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
++  tenant_id uuid NOT NULL,
++  action_jti text NOT NULL,
++  action_digest text NOT NULL,
++  agent_id text NOT NULL,
++  delegation_digest text NOT NULL,
++  previous_action_digest text,
++  accepted_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_attestation_objects (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  object_kind text NOT NULL,
++  object_digest text NOT NULL,
++  jti text NOT NULL,
++  issuer text NOT NULL,
++  subject text,
++  issued_at timestamp with time zone,
++  expires_at timestamp with time zone,
++  compact_jws text NOT NULL,
++  claims jsonb NOT NULL,
++  received_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_audit_events (
++  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
++  tenant_id uuid NOT NULL,
++  actor_user_id uuid,
++  event_type text NOT NULL,
++  object_digest text,
++  event_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
++  previous_event_hash text,
++  event_hash text NOT NULL,
++  occurred_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_controller_metadata (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  controller_origin text NOT NULL,
++  metadata_digest text NOT NULL,
++  allowed_issuers jsonb NOT NULL,
++  organization_subject text NOT NULL,
++  retrieved_at timestamp with time zone NOT NULL,
++  expires_at timestamp with time zone NOT NULL,
++  metadata_jws text NOT NULL,
++  added_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_controller_policies (
++  tenant_id uuid NOT NULL,
++  controller_origin text NOT NULL,
++  issuer_subjects jsonb NOT NULL,
++  organization_id text NOT NULL,
++  status text DEFAULT 'active'::text NOT NULL,
++  updated_by uuid,
++  updated_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_delegation_usage (
++  tenant_id uuid NOT NULL,
++  delegation_digest text NOT NULL,
++  calls bigint DEFAULT 0 NOT NULL,
++  spend_minor numeric(24,0) DEFAULT 0 NOT NULL,
++  currency text,
++  updated_at timestamp with time zone DEFAULT now() NOT NULL,
++  max_calls bigint,
++  max_spend_minor numeric(24,0)
++);
++
++CREATE TABLE public.ada_principal_policies (
++  tenant_id uuid NOT NULL,
++  principal_id text NOT NULL,
++  authority_subjects jsonb NOT NULL,
++  approver_subjects jsonb NOT NULL,
++  capability_ceiling jsonb NOT NULL,
++  organization_id text NOT NULL,
++  updated_by uuid,
++  updated_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_request_nonces (
++  tenant_id uuid NOT NULL,
++  nonce text NOT NULL,
++  expires_at timestamp with time zone NOT NULL,
++  created_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_revocations (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  subject_type text NOT NULL,
++  subject_digest text NOT NULL,
++  authority_key_id text NOT NULL,
++  reason_code text NOT NULL,
++  effective_at timestamp with time zone NOT NULL,
++  revocation_jws text NOT NULL,
++  received_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_tenant_memberships (
++  tenant_id uuid NOT NULL,
++  user_id uuid NOT NULL,
++  role text NOT NULL,
++  created_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_tenants (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  display_name text NOT NULL,
++  created_by uuid NOT NULL,
++  created_at timestamp with time zone DEFAULT now() NOT NULL,
++  require_executor_confirmation boolean DEFAULT true NOT NULL,
++  trust_policy_version text DEFAULT 'ada-trust-policy/1'::text NOT NULL
++);
++
++CREATE TABLE public.ada_trust_anchor_approvals (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  trust_anchor_id uuid NOT NULL,
++  approver_id uuid NOT NULL,
++  decision text NOT NULL,
++  decision_digest text NOT NULL,
++  evidence_digest text,
++  created_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_trust_anchor_challenges (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  trust_anchor_id uuid NOT NULL,
++  issued_by uuid NOT NULL,
++  challenge_message text NOT NULL,
++  message_digest text NOT NULL,
++  expires_at timestamp with time zone NOT NULL,
++  used_at timestamp with time zone,
++  created_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_trust_anchor_events (
++  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
++  tenant_id uuid NOT NULL,
++  trust_anchor_id uuid NOT NULL,
++  actor_user_id uuid,
++  event_type text NOT NULL,
++  event_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
++  previous_event_hash text,
++  event_hash text NOT NULL,
++  occurred_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_trust_anchor_proofs (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  trust_anchor_id uuid NOT NULL,
++  challenge_id uuid NOT NULL,
++  verified_by uuid NOT NULL,
++  signature_b64url text NOT NULL,
++  message_digest text NOT NULL,
++  verification_profile text DEFAULT 'ada-ed25519-pop/1'::text NOT NULL,
++  verified_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++CREATE TABLE public.ada_trust_anchors (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  key_id text NOT NULL,
++  key_type text NOT NULL,
++  subject text NOT NULL,
++  public_jwk jsonb NOT NULL,
++  added_by uuid,
++  added_at timestamp with time zone DEFAULT now() NOT NULL,
++  valid_from timestamp with time zone,
++  valid_until timestamp with time zone,
++  status text DEFAULT 'pending'::text NOT NULL,
++  revoked_at timestamp with time zone,
++  jwk_thumbprint text,
++  rotation_from uuid,
++  proof_verified_at timestamp with time zone,
++  activated_at timestamp with time zone,
++  activated_by uuid,
++  last_changed_by uuid
++);
++
++CREATE TABLE public.ada_verification_results (
++  id uuid DEFAULT gen_random_uuid() NOT NULL,
++  tenant_id uuid NOT NULL,
++  bundle_digest text NOT NULL,
++  profile_version text NOT NULL,
++  trust_policy_version text NOT NULL,
++  result_digest text NOT NULL,
++  result_json jsonb NOT NULL,
++  verified_at timestamp with time zone DEFAULT now() NOT NULL
++);
++
++ALTER TABLE public.ada_accepted_actions ADD CONSTRAINT ada_accepted_actions_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_audit_events ADD CONSTRAINT ada_audit_events_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_controller_policies ADD CONSTRAINT ada_controller_policies_pkey PRIMARY KEY (tenant_id, controller_origin);
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_pkey PRIMARY KEY (tenant_id, delegation_digest);
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_pkey PRIMARY KEY (tenant_id, principal_id);
++
++ALTER TABLE public.ada_request_nonces ADD CONSTRAINT ada_request_nonces_pkey PRIMARY KEY (tenant_id, nonce);
++
++ALTER TABLE public.ada_revocations ADD CONSTRAINT ada_revocations_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_tenant_memberships ADD CONSTRAINT ada_tenant_memberships_pkey PRIMARY KEY (tenant_id, user_id);
++
++ALTER TABLE public.ada_tenants ADD CONSTRAINT ada_tenants_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_pkey PRIMARY KEY (id);
++
++ALTER TABLE public.ada_accepted_actions ADD CONSTRAINT ada_accepted_actions_sequence_id_key UNIQUE (sequence_id);
++
++ALTER TABLE public.ada_accepted_actions ADD CONSTRAINT ada_accepted_actions_tenant_id_action_digest_key UNIQUE (tenant_id, action_digest);
++
++ALTER TABLE public.ada_accepted_actions ADD CONSTRAINT ada_accepted_actions_tenant_id_action_jti_key UNIQUE (tenant_id, action_jti);
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_tenant_id_object_kind_jti_key UNIQUE (tenant_id, object_kind, jti);
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_tenant_id_object_kind_object_digest_key UNIQUE (tenant_id, object_kind, object_digest);
++
++ALTER TABLE public.ada_audit_events ADD CONSTRAINT ada_audit_events_tenant_id_event_hash_key UNIQUE (tenant_id, event_hash);
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_tenant_id_controller_origin_metadat_key UNIQUE (tenant_id, controller_origin, metadata_digest);
++
++ALTER TABLE public.ada_revocations ADD CONSTRAINT ada_revocations_tenant_id_subject_type_subject_digest_key UNIQUE (tenant_id, subject_type, subject_digest);
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_tenant_id_trust_anchor_id_approv_key UNIQUE (tenant_id, trust_anchor_id, approver_id);
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_id_tenant_key UNIQUE (id, tenant_id);
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_anchor_once UNIQUE (tenant_id, trust_anchor_id);
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_challenge_id_key UNIQUE (challenge_id);
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_tenant_id_key_type_key_id_key UNIQUE (tenant_id, key_type, key_id);
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_tenant_id_bundle_digest_trust_poli_key UNIQUE (tenant_id, bundle_digest, trust_policy_version);
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_claims_check CHECK (jsonb_typeof(claims) = 'object'::text);
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_object_kind_check CHECK (object_kind = ANY (ARRAY['agent_passport'::text, 'workload_identity_token'::text, 'principal_authorization'::text, 'authority_assertion'::text, 'root_delegation'::text, 'child_delegation'::text, 'mandate_assertion'::text, 'organization_acceptance'::text, 'agent_action'::text, 'executor_receipt'::text, 'revocation'::text]));
++
++ALTER TABLE public.ada_audit_events ADD CONSTRAINT ada_audit_events_event_hash_check CHECK (event_hash ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_allowed_issuers_check CHECK (jsonb_typeof(allowed_issuers) = 'array'::text);
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_check CHECK (expires_at > retrieved_at);
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_metadata_digest_check CHECK (metadata_digest ~ '^sha256:[0-9a-f]{64}$'::text);
++
++ALTER TABLE public.ada_controller_policies ADD CONSTRAINT ada_controller_policies_issuer_subjects_check CHECK (jsonb_typeof(issuer_subjects) = 'array'::text);
++
++ALTER TABLE public.ada_controller_policies ADD CONSTRAINT ada_controller_policies_status_check CHECK (status = ANY (ARRAY['active'::text, 'suspended'::text, 'revoked'::text]));
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_calls_check CHECK (calls >= 0);
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_currency_check CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'::text);
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_max_calls_check CHECK (max_calls IS NULL OR max_calls > 0);
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_max_spend_check CHECK (max_spend_minor IS NULL OR max_spend_minor >= 0::numeric);
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_spend_minor_check CHECK (spend_minor >= 0::numeric);
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_approver_subjects_check CHECK (jsonb_typeof(approver_subjects) = 'array'::text);
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_authority_subjects_check CHECK (jsonb_typeof(authority_subjects) = 'array'::text);
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_capability_ceiling_check CHECK (jsonb_typeof(capability_ceiling) = 'array'::text);
++
++ALTER TABLE public.ada_revocations ADD CONSTRAINT ada_revocations_subject_type_check CHECK (subject_type = ANY (ARRAY['passport'::text, 'delegation'::text, 'agent_key'::text, 'issuer_key'::text, 'executor_key'::text, 'organization_key'::text, 'principal_approval_key'::text, 'authority_source_key'::text, 'workload_identity_issuer_key'::text, 'trust_anchor_key'::text]));
++
++ALTER TABLE public.ada_tenant_memberships ADD CONSTRAINT ada_tenant_memberships_role_check CHECK (role = ANY (ARRAY['owner'::text, 'admin'::text, 'security_admin'::text, 'auditor'::text, 'verifier'::text, 'viewer'::text]));
++
++ALTER TABLE public.ada_tenants ADD CONSTRAINT ada_tenants_display_name_check CHECK (length(btrim(display_name)) >= 1 AND length(btrim(display_name)) <= 160);
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_decision_check CHECK (decision = ANY (ARRAY['approve'::text, 'reject'::text]));
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_decision_digest_check CHECK (decision_digest ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_evidence_digest_check CHECK (evidence_digest IS NULL OR evidence_digest ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_expiry_check CHECK (expires_at > created_at);
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_message_digest_check CHECK (message_digest ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_event_hash_check CHECK (event_hash ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_event_payload_check CHECK (jsonb_typeof(event_payload) = 'object'::text);
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_event_type_check CHECK (event_type = ANY (ARRAY['anchor_proposed'::text, 'challenge_issued'::text, 'proof_verified'::text, 'approval_recorded'::text, 'anchor_activated'::text, 'anchor_rotated_out'::text, 'anchor_suspended'::text, 'anchor_revoked'::text]));
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_message_digest_check CHECK (message_digest ~ '^[a-f0-9]{64}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_signature_b64url_check CHECK (signature_b64url ~ '^[A-Za-z0-9_-]{86}$'::text);
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_verification_profile_check CHECK (verification_profile = 'ada-ed25519-pop/1'::text);
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_key_type_check CHECK (key_type = ANY (ARRAY['passport_issuer'::text, 'workload_identity_issuer'::text, 'root_authority'::text, 'principal_approval'::text, 'authority_source'::text, 'organization'::text, 'executor'::text, 'revocation_authority'::text]));
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_public_jwk_check CHECK (jsonb_typeof(public_jwk) = 'object'::text);
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_revoked_at_check CHECK ((status = 'revoked'::text) = (revoked_at IS NOT NULL));
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_status_check CHECK (status = ANY (ARRAY['pending'::text, 'active'::text, 'retiring'::text, 'suspended'::text, 'revoked'::text]));
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_thumbprint_check CHECK (jwk_thumbprint IS NULL OR jwk_thumbprint ~ '^[A-Za-z0-9_-]{43}$'::text);
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_validity_check CHECK (valid_until IS NULL OR valid_from IS NULL OR valid_until > valid_from);
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_bundle_digest_check CHECK (bundle_digest ~ '^sha256:[0-9a-f]{64}$'::text);
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_result_digest_check CHECK (result_digest ~ '^sha256:[0-9a-f]{64}$'::text);
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_result_json_check CHECK (jsonb_typeof(result_json) = 'object'::text);
++
++ALTER TABLE public.ada_accepted_actions ADD CONSTRAINT ada_accepted_actions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_attestation_objects ADD CONSTRAINT ada_attestation_objects_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_audit_events ADD CONSTRAINT ada_audit_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_audit_events ADD CONSTRAINT ada_audit_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_controller_metadata ADD CONSTRAINT ada_controller_metadata_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_controller_policies ADD CONSTRAINT ada_controller_policies_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_controller_policies ADD CONSTRAINT ada_controller_policies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_delegation_usage ADD CONSTRAINT ada_delegation_usage_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_principal_policies ADD CONSTRAINT ada_principal_policies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_request_nonces ADD CONSTRAINT ada_request_nonces_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_revocations ADD CONSTRAINT ada_revocations_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_tenant_memberships ADD CONSTRAINT ada_tenant_memberships_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_tenant_memberships ADD CONSTRAINT ada_tenant_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_tenants ADD CONSTRAINT ada_tenants_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_approver_id_fkey FOREIGN KEY (approver_id) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_approvals ADD CONSTRAINT ada_trust_anchor_approvals_trust_anchor_id_fkey FOREIGN KEY (trust_anchor_id) REFERENCES ada_trust_anchors(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_issued_by_fkey FOREIGN KEY (issued_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_challenges ADD CONSTRAINT ada_trust_anchor_challenges_trust_anchor_id_fkey FOREIGN KEY (trust_anchor_id) REFERENCES ada_trust_anchors(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_events ADD CONSTRAINT ada_trust_anchor_events_trust_anchor_id_fkey FOREIGN KEY (trust_anchor_id) REFERENCES ada_trust_anchors(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES ada_trust_anchor_challenges(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_trust_anchor_id_fkey FOREIGN KEY (trust_anchor_id) REFERENCES ada_trust_anchors(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchor_proofs ADD CONSTRAINT ada_trust_anchor_proofs_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_activated_by_fkey FOREIGN KEY (activated_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_added_by_fkey FOREIGN KEY (added_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_last_changed_by_fkey FOREIGN KEY (last_changed_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_rotation_from_fkey FOREIGN KEY (rotation_from) REFERENCES ada_trust_anchors(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_trust_anchors ADD CONSTRAINT ada_trust_anchors_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++ALTER TABLE public.ada_verification_results ADD CONSTRAINT ada_verification_results_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES ada_tenants(id) ON DELETE RESTRICT;
++
++CREATE INDEX ada_accepted_actions_chain_idx ON public.ada_accepted_actions USING btree (tenant_id, agent_id, delegation_digest, sequence_id DESC);
++
++CREATE INDEX ada_accepted_actions_time_idx ON public.ada_accepted_actions USING btree (tenant_id, accepted_at DESC);
++
++CREATE INDEX ada_objects_subject_idx ON public.ada_attestation_objects USING btree (tenant_id, subject, received_at DESC);
++
++CREATE INDEX ada_objects_issuer_idx ON public.ada_attestation_objects USING btree (tenant_id, issuer, received_at DESC);
++
++CREATE INDEX ada_objects_kind_time_idx ON public.ada_attestation_objects USING btree (tenant_id, object_kind, received_at DESC);
++
++CREATE INDEX ada_objects_jti_idx ON public.ada_attestation_objects USING btree (tenant_id, jti);
++
++CREATE INDEX ada_audit_events_tenant_time_idx ON public.ada_audit_events USING btree (tenant_id, occurred_at DESC);
++
++CREATE INDEX ada_audit_events_actor_user_idx ON public.ada_audit_events USING btree (actor_user_id);
++
++CREATE INDEX ada_controller_metadata_origin_idx ON public.ada_controller_metadata USING btree (tenant_id, controller_origin, expires_at DESC);
++
++CREATE INDEX ada_controller_policies_updated_by_idx ON public.ada_controller_policies USING btree (updated_by);
++
++CREATE INDEX ada_principal_policies_org_idx ON public.ada_principal_policies USING btree (tenant_id, organization_id);
++
++CREATE INDEX ada_principal_policies_updated_by_idx ON public.ada_principal_policies USING btree (updated_by);
++
++CREATE INDEX ada_request_nonces_expiry_idx ON public.ada_request_nonces USING btree (expires_at);
++
++CREATE INDEX ada_revocations_effective_idx ON public.ada_revocations USING btree (tenant_id, effective_at DESC);
++
++CREATE INDEX ada_memberships_user_idx ON public.ada_tenant_memberships USING btree (user_id, tenant_id);
++
++CREATE INDEX ada_tenants_created_by_idx ON public.ada_tenants USING btree (created_by);
++
++CREATE INDEX ada_trust_anchor_approvals_lookup_idx ON public.ada_trust_anchor_approvals USING btree (tenant_id, trust_anchor_id, decision);
++
++CREATE INDEX ada_trust_anchor_challenges_expiry_idx ON public.ada_trust_anchor_challenges USING btree (expires_at) WHERE (used_at IS NULL);
++
++CREATE INDEX ada_trust_anchor_events_timeline_idx ON public.ada_trust_anchor_events USING btree (tenant_id, trust_anchor_id, id DESC);
++
++CREATE INDEX ada_trust_anchors_subject_idx ON public.ada_trust_anchors USING btree (tenant_id, subject, key_type);
++
++CREATE INDEX ada_trust_anchors_added_by_idx ON public.ada_trust_anchors USING btree (added_by);
++
++CREATE INDEX ada_verification_results_time_idx ON public.ada_verification_results USING btree (tenant_id, verified_at DESC);
++
++ALTER TABLE public.ada_accepted_actions ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_attestation_objects ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_audit_events ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_controller_metadata ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_controller_policies ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_delegation_usage ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_principal_policies ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_request_nonces ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_revocations ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_tenant_memberships ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_tenants ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_trust_anchor_approvals ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_trust_anchor_challenges ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_trust_anchor_events ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_trust_anchor_proofs ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_trust_anchors ENABLE ROW LEVEL SECURITY;
++
++ALTER TABLE public.ada_verification_results ENABLE ROW LEVEL SECURITY;
++
++CREATE POLICY "ada_accepted_actions tenant members read" ON public.ada_accepted_actions AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_accepted_actions.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_attestation_objects tenant members read" ON public.ada_attestation_objects AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_attestation_objects.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_audit_events tenant members read" ON public.ada_audit_events AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_audit_events.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_controller_metadata tenant members read" ON public.ada_controller_metadata AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_controller_metadata.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ADA controller policies readable by tenant members" ON public.ada_controller_policies AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_controller_policies.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_delegation_usage tenant members read" ON public.ada_delegation_usage AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_delegation_usage.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ADA principal policies readable by tenant members" ON public.ada_principal_policies AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_principal_policies.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_request_nonces tenant members read" ON public.ada_request_nonces AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_request_nonces.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_revocations tenant members read" ON public.ada_revocations AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_revocations.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ADA membership self read" ON public.ada_tenant_memberships AS permissive FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
++
++CREATE POLICY "ADA tenants readable by members" ON public.ada_tenants AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_tenants.id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ADA trust anchor approvals readable by tenant members" ON public.ada_trust_anchor_approvals AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_trust_anchor_approvals.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "deny client access to trust anchor challenges" ON public.ada_trust_anchor_challenges AS permissive FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
++
++CREATE POLICY "ADA trust anchor events readable by tenant members" ON public.ada_trust_anchor_events AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_trust_anchor_events.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ADA trust anchor proofs readable by tenant members" ON public.ada_trust_anchor_proofs AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_trust_anchor_proofs.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_trust_anchors tenant members read" ON public.ada_trust_anchors AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_trust_anchors.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++CREATE POLICY "ada_verification_results tenant members read" ON public.ada_verification_results AS permissive FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
++   FROM ada_tenant_memberships m
++  WHERE ((m.tenant_id = ada_verification_results.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid))))));
++
++COMMENT ON COLUMN public.ada_delegation_usage.max_calls IS 'Immutable max_calls from the verified signed delegation receipt; NULL means no call ceiling';
++
++COMMENT ON COLUMN public.ada_delegation_usage.max_spend_minor IS 'Immutable minor-unit spending ceiling from the verified signed delegation receipt; NULL means no spend ceiling';
++
++COMMENT ON TABLE public.ada_trust_anchor_approvals IS 'Append-only independent human approval records. Proposer cannot approve their own trust anchor; authenticated backend supplies actor ID from verified Supabase Auth JWT.';
++
++COMMENT ON TABLE public.ada_trust_anchor_events IS 'Append-only per-tenant hash-chained trust-anchor lifecycle history.';
++
++COMMENT ON TABLE public.ada_trust_anchor_proofs IS 'Append-only proof-of-possession evidence. Signature is verified by the trusted backend using the proposed Ed25519 public JWK before row insertion.';
++
++-- ADAE PostgreSQL functions captured from the deployed schema.
++CREATE OR REPLACE FUNCTION public.ada_activate_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_overlap_seconds integer DEFAULT 86400)
++ RETURNS jsonb
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype; old_anchor public.ada_trust_anchors%rowtype;
++  ts timestamptz:=clock_timestamp(); retiring_until timestamptz;
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  IF p_overlap_seconds<0 OR p_overlap_seconds>2592000 THEN
++    RAISE EXCEPTION 'rotation overlap must be between zero and 30 days' USING ERRCODE='22023';
++  END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF NOT FOUND OR a.status<>'pending' OR a.proof_verified_at IS NULL
++     OR a.valid_until IS NOT NULL AND a.valid_until<=ts
++     OR a.added_by=p_actor_id
++     OR NOT EXISTS (SELECT 1 FROM public.ada_trust_anchor_approvals ap
++       WHERE ap.tenant_id=p_tenant_id AND ap.trust_anchor_id=p_trust_anchor_id AND ap.decision='approve')
++     OR EXISTS (SELECT 1 FROM public.ada_trust_anchor_approvals ap
++       WHERE ap.tenant_id=p_tenant_id AND ap.trust_anchor_id=p_trust_anchor_id AND ap.decision='reject') THEN
++    RAISE EXCEPTION 'anchor requires proof, independent approval and valid pending status' USING ERRCODE='42501';
++  END IF;
++  IF a.rotation_from IS NOT NULL THEN
++    PERFORM pg_advisory_xact_lock(hashtextextended(p_tenant_id::text||'|'||a.subject,0));
++    SELECT * INTO old_anchor FROM public.ada_trust_anchors
++      WHERE tenant_id=p_tenant_id AND id=a.rotation_from FOR UPDATE;
++    IF NOT FOUND OR old_anchor.status<>'active'
++       OR old_anchor.valid_until IS NOT NULL AND old_anchor.valid_until<=ts THEN
++      RAISE EXCEPTION 'rotation source is no longer active or valid' USING ERRCODE='22023';
++    END IF;
++    retiring_until:=ts+(p_overlap_seconds * interval '1 second');
++    IF old_anchor.valid_until IS NOT NULL THEN
++      retiring_until:=LEAST(retiring_until,old_anchor.valid_until);
++    END IF;
++    UPDATE public.ada_trust_anchors SET status='retiring',valid_until=retiring_until,last_changed_by=p_actor_id
++      WHERE id=old_anchor.id;
++  END IF;
++  UPDATE public.ada_trust_anchors SET status='active',valid_from=ts,activated_at=ts,
++    activated_by=p_actor_id,last_changed_by=p_actor_id WHERE id=p_trust_anchor_id;
++  RETURN jsonb_build_object('trust_anchor_id',p_trust_anchor_id,'status','active',
++    'activated_at',ts,'rotation_from',a.rotation_from,'previous_key_valid_until',retiring_until);
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_append_verification_audit()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'extensions'
++AS $function$
++declare
++  actor uuid;
++  previous_hash text;
++  payload jsonb;
++  next_hash text;
++begin
++  actor := nullif(new.result_json->>'request_actor_user_id', '')::uuid;
++  if actor is not null and not exists (
++    select 1 from public.ada_tenant_memberships m
++    where m.tenant_id = new.tenant_id and m.user_id = actor
++  ) then
++    raise exception 'verification audit actor is not a member of this tenant';
++  end if;
++
++  perform pg_advisory_xact_lock(hashtextextended(new.tenant_id::text || '|ada-audit', 0));
++
++  select e.event_hash into previous_hash
++  from public.ada_audit_events e
++  where e.tenant_id = new.tenant_id
++  order by e.id desc
++  limit 1;
++
++  payload := jsonb_build_object(
++    'event_type', 'mandate_bundle_accepted',
++    'verification_id', new.id,
++    'bundle_digest', new.bundle_digest,
++    'result_digest', new.result_digest,
++    'profile_version', new.profile_version,
++    'trust_policy_version', new.trust_policy_version,
++    'actor_user_id', actor,
++    'occurred_at', new.verified_at
++  );
++
++  next_hash := encode(
++    extensions.digest(
++      convert_to(coalesce(previous_hash, '') || '|' || payload::text, 'UTF8'),
++      'sha256'
++    ),
++    'hex'
++  );
++
++  insert into public.ada_audit_events(
++    tenant_id, actor_user_id, event_type, object_digest,
++    event_payload, previous_event_hash, event_hash, occurred_at
++  ) values (
++    new.tenant_id, actor, 'mandate_bundle_accepted', new.bundle_digest,
++    payload, previous_hash, next_hash, new.verified_at
++  );
++  return new;
++end;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_approve_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_decision text, p_decision_digest text, p_evidence_digest text DEFAULT NULL::text)
++ RETURNS uuid
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype; approval_id uuid:=gen_random_uuid();
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF NOT FOUND OR a.status<>'pending' OR a.proof_verified_at IS NULL THEN
++    RAISE EXCEPTION 'only a proof-verified pending anchor can be approved' USING ERRCODE='22023';
++  END IF;
++  IF a.added_by=p_actor_id THEN RAISE EXCEPTION 'two-person rule: proposer cannot approve own anchor' USING ERRCODE='42501'; END IF;
++  IF p_decision NOT IN ('approve','reject') OR p_decision_digest !~ '^[a-f0-9]{64}$'
++     OR (p_evidence_digest IS NOT NULL AND p_evidence_digest !~ '^[a-f0-9]{64}$') THEN
++    RAISE EXCEPTION 'invalid decision or approval digest' USING ERRCODE='22023';
++  END IF;
++  INSERT INTO public.ada_trust_anchor_approvals(
++    tenant_id,trust_anchor_id,approver_id,decision,decision_digest,evidence_digest
++  ) VALUES(p_tenant_id,p_trust_anchor_id,p_actor_id,p_decision,p_decision_digest,p_evidence_digest)
++  RETURNING id INTO approval_id;
++  RETURN approval_id;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_consume_action_bundle(p_tenant_id uuid, p_actions jsonb, p_delegations jsonb, p_evidence jsonb DEFAULT '[]'::jsonb, p_verification jsonb DEFAULT '{}'::jsonb)
++ RETURNS jsonb
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++declare
++  action_item jsonb;
++  delegation_item jsonb;
++  current_calls bigint;
++  current_spend numeric(24,0);
++  current_currency text;
++  next_calls bigint;
++  next_spend numeric(24,0);
++  amount numeric(24,0);
++  action_count integer := 0;
++  evidence_item jsonb;
++  last_action_digest text;
++  expected_previous_digest text;
++  agent_subject text;
++  terminal_delegation_digest text;
++  accepted_at timestamptz := now();
++begin
++  if coalesce(jsonb_typeof(p_actions), 'null') <> 'array' or jsonb_array_length(p_actions) = 0
++     or coalesce(jsonb_typeof(p_delegations), 'null') <> 'array' or jsonb_array_length(p_delegations) = 0
++     or coalesce(jsonb_typeof(p_evidence), 'null') <> 'array' then
++    raise exception 'actions and delegations must be non-empty JSON arrays and evidence must be an array';
++  end if;
++
++  for evidence_item in select value from jsonb_array_elements(p_evidence) loop
++    insert into public.ada_attestation_objects(
++      tenant_id, object_kind, object_digest, jti, issuer, subject,
++      issued_at, expires_at, compact_jws, claims, received_at
++    ) values (
++      p_tenant_id,
++      evidence_item->>'object_kind',
++      evidence_item->>'object_digest',
++      evidence_item->>'jti',
++      evidence_item->>'issuer',
++      nullif(evidence_item->>'subject',''),
++      nullif(evidence_item->>'issued_at','')::timestamptz,
++      nullif(evidence_item->>'expires_at','')::timestamptz,
++      evidence_item->>'compact_jws',
++      evidence_item->'claims',
++      accepted_at
++    ) on conflict (tenant_id, object_kind, object_digest) do nothing;
++  end loop;
++
++  for action_item in select value from jsonb_array_elements(p_actions) loop
++    if coalesce(action_item->>'jti','') = '' or coalesce(action_item->>'action_digest','') = ''
++       or coalesce(action_item->>'agent_id','') = '' or coalesce(action_item->>'delegation_digest','') = '' then
++      raise exception 'action jti, digest, agent, and delegation digest are required';
++    end if;
++    agent_subject := action_item->>'agent_id';
++    terminal_delegation_digest := action_item->>'delegation_digest';
++    perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text || '|' || agent_subject || '|' || terminal_delegation_digest, 0));
++    select action_digest into last_action_digest
++      from public.ada_accepted_actions
++      where tenant_id = p_tenant_id and agent_id = agent_subject
++        and delegation_digest = terminal_delegation_digest
++      order by sequence_id desc limit 1 for update;
++    expected_previous_digest := last_action_digest;
++    if action_item->>'previous_action_digest' is distinct from expected_previous_digest then
++      raise exception 'action receipt does not extend durable accepted-action chain head';
++    end if;
++    insert into public.ada_accepted_actions(
++      tenant_id, action_jti, action_digest, agent_id, delegation_digest,
++      previous_action_digest, accepted_at
++    ) values (
++      p_tenant_id, action_item->>'jti', action_item->>'action_digest', agent_subject,
++      terminal_delegation_digest, expected_previous_digest, accepted_at
++    );
++
++    amount := coalesce(nullif(action_item->>'amount_minor','')::numeric, 0);
++    if amount < 0 then raise exception 'negative action amount is invalid'; end if;
++
++    for delegation_item in select value from jsonb_array_elements(p_delegations) loop
++      insert into public.ada_delegation_usage(tenant_id, delegation_digest, calls, spend_minor, currency, updated_at)
++      values (p_tenant_id, delegation_item->>'delegation_digest', 0, 0, delegation_item->>'currency', accepted_at)
++      on conflict (tenant_id, delegation_digest) do nothing;
++      select calls, spend_minor, currency into current_calls, current_spend, current_currency
++        from public.ada_delegation_usage
++        where tenant_id = p_tenant_id and delegation_digest = delegation_item->>'delegation_digest'
++        for update;
++      next_calls := current_calls + 1;
++      next_spend := current_spend + amount;
++      if delegation_item ? 'max_calls' and delegation_item->>'max_calls' is not null
++        and next_calls > (delegation_item->>'max_calls')::bigint then
++        raise exception 'durable delegation max_calls ceiling exceeded';
++      end if;
++      if delegation_item ? 'max_spend_minor' and delegation_item->>'max_spend_minor' is not null then
++        if action_item->>'currency' is distinct from delegation_item->>'currency' then
++          raise exception 'durable delegation spend currency mismatch';
++        end if;
++        if amount > 0 and current_spend > 0 and current_currency is distinct from action_item->>'currency' then
++          raise exception 'durable delegation usage currency mismatch';
++        end if;
++        if next_spend > (delegation_item->>'max_spend_minor')::numeric then
++          raise exception 'durable delegation max_spend_minor ceiling exceeded';
++        end if;
++      end if;
++      update public.ada_delegation_usage set
++        calls = next_calls,
++        spend_minor = next_spend,
++        currency = coalesce(currency, delegation_item->>'currency'),
++        updated_at = accepted_at
++      where tenant_id = p_tenant_id and delegation_digest = delegation_item->>'delegation_digest';
++    end loop;
++    action_count := action_count + 1;
++  end loop;
++
++  if p_verification is not null and p_verification <> '{}'::jsonb then
++    if jsonb_typeof(p_verification) <> 'object'
++       or coalesce(p_verification->>'bundle_digest','') = ''
++       or coalesce(p_verification->>'profile_version','') = ''
++       or coalesce(p_verification->>'trust_policy_version','') = ''
++       or coalesce(p_verification->>'result_digest','') = ''
++       or jsonb_typeof(p_verification->'result_json') <> 'object' then
++      raise exception 'verification record is incomplete';
++    end if;
++    insert into public.ada_verification_results(
++      tenant_id, bundle_digest, profile_version, trust_policy_version,
++      result_digest, result_json, verified_at
++    ) values (
++      p_tenant_id, p_verification->>'bundle_digest', p_verification->>'profile_version',
++      p_verification->>'trust_policy_version', p_verification->>'result_digest',
++      p_verification->'result_json', accepted_at
++    );
++  end if;
++
++  return jsonb_build_object('accepted_actions', action_count, 'delegation_nodes_accounted', jsonb_array_length(p_delegations));
++exception
++  when unique_violation then
++    raise exception 'replay detected: action receipt was already accepted' using errcode = '23505';
++end;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_consume_action_bundle_v2(p_tenant_id uuid, p_nonce text, p_nonce_expires_at timestamp with time zone, p_actions jsonb, p_delegations jsonb, p_evidence jsonb DEFAULT '[]'::jsonb, p_verification jsonb DEFAULT '{}'::jsonb)
++ RETURNS jsonb
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE
++  action_item jsonb; delegation_item jsonb; evidence_item jsonb; lock_item record;
++  current_calls bigint; current_spend numeric(24,0); current_currency text;
++  current_max_calls bigint; current_max_spend numeric(24,0);
++  next_calls bigint; next_spend numeric(24,0); amount numeric(24,0);
++  action_count integer := 0; last_action_digest text;
++  agent_subject text; terminal_delegation_digest text;
++  accepted_at timestamptz := clock_timestamp();
++BEGIN
++  IF p_tenant_id IS NULL OR coalesce(length(p_nonce),0) < 16 OR length(p_nonce) > 256
++     OR p_nonce_expires_at IS NULL OR p_nonce_expires_at <= accepted_at
++     OR p_nonce_expires_at > accepted_at + interval '10 minutes' THEN
++    RAISE EXCEPTION 'tenant and a valid one-time nonce with <=10 minute lifetime are required' USING ERRCODE='22023';
++  END IF;
++  IF coalesce(jsonb_typeof(p_actions),'null') <> 'array' OR jsonb_array_length(p_actions)=0
++     OR coalesce(jsonb_typeof(p_delegations),'null') <> 'array' OR jsonb_array_length(p_delegations)=0
++     OR coalesce(jsonb_typeof(p_evidence),'null') <> 'array' THEN
++    RAISE EXCEPTION 'actions and delegations must be non-empty arrays; evidence must be an array' USING ERRCODE='22023';
++  END IF;
++  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_delegations) d(value)
++    WHERE jsonb_typeof(value)<>'object' OR coalesce(value->>'delegation_digest','')=''
++      OR (value ? 'max_calls' AND value->>'max_calls' IS NOT NULL AND (value->>'max_calls') !~ '^[1-9][0-9]*$')
++      OR (value ? 'max_spend_minor' AND value->>'max_spend_minor' IS NOT NULL AND (value->>'max_spend_minor') !~ '^(0|[1-9][0-9]*)$')
++      OR (value->>'currency' IS NOT NULL AND (value->>'currency') !~ '^[A-Z]{3}$')) THEN
++    RAISE EXCEPTION 'delegation digest, ceilings, or currency are malformed' USING ERRCODE='22023';
++  END IF;
++  IF EXISTS (SELECT value->>'delegation_digest' FROM jsonb_array_elements(p_delegations) d(value)
++    GROUP BY value->>'delegation_digest' HAVING count(*)>1) THEN
++    RAISE EXCEPTION 'delegation list contains duplicate digests' USING ERRCODE='22023';
++  END IF;
++
++  INSERT INTO public.ada_request_nonces(tenant_id,nonce,expires_at) VALUES(p_tenant_id,p_nonce,p_nonce_expires_at);
++
++  FOR lock_item IN SELECT DISTINCT value->>'agent_id' AS agent_id,
++      value->>'delegation_digest' AS delegation_digest
++    FROM jsonb_array_elements(p_actions) a(value) ORDER BY 1,2 LOOP
++    IF coalesce(lock_item.agent_id,'')='' OR coalesce(lock_item.delegation_digest,'')='' THEN
++      RAISE EXCEPTION 'action agent and delegation identifiers are required' USING ERRCODE='22023';
++    END IF;
++    PERFORM pg_advisory_xact_lock(hashtextextended(p_tenant_id::text||'|'||lock_item.agent_id||'|'||lock_item.delegation_digest,0));
++  END LOOP;
++
++  FOR delegation_item IN SELECT value FROM jsonb_array_elements(p_delegations) d(value)
++    ORDER BY value->>'delegation_digest' LOOP
++    INSERT INTO public.ada_delegation_usage(tenant_id,delegation_digest,calls,spend_minor,currency,updated_at,max_calls,max_spend_minor)
++    VALUES(p_tenant_id,delegation_item->>'delegation_digest',0,0,delegation_item->>'currency',accepted_at,
++      nullif(delegation_item->>'max_calls','')::bigint,nullif(delegation_item->>'max_spend_minor','')::numeric)
++    ON CONFLICT(tenant_id,delegation_digest) DO NOTHING;
++    SELECT calls,spend_minor,currency,max_calls,max_spend_minor
++      INTO current_calls,current_spend,current_currency,current_max_calls,current_max_spend
++    FROM public.ada_delegation_usage WHERE tenant_id=p_tenant_id
++      AND delegation_digest=delegation_item->>'delegation_digest' FOR UPDATE;
++    IF current_max_calls IS DISTINCT FROM nullif(delegation_item->>'max_calls','')::bigint
++       OR current_max_spend IS DISTINCT FROM nullif(delegation_item->>'max_spend_minor','')::numeric THEN
++      RAISE EXCEPTION 'signed delegation ceilings do not match the immutable ledger record' USING ERRCODE='P0001';
++    END IF;
++    IF current_currency IS NOT NULL AND delegation_item->>'currency' IS NOT NULL
++       AND current_currency IS DISTINCT FROM delegation_item->>'currency' THEN
++      RAISE EXCEPTION 'delegation usage currency is immutable once established' USING ERRCODE='P0001';
++    END IF;
++  END LOOP;
++
++  FOR evidence_item IN SELECT value FROM jsonb_array_elements(p_evidence) e(value) LOOP
++    IF jsonb_typeof(evidence_item)<>'object' OR coalesce(evidence_item->>'object_kind','')=''
++       OR coalesce(evidence_item->>'object_digest','')='' OR coalesce(evidence_item->>'compact_jws','')=''
++       OR jsonb_typeof(evidence_item->'claims')<>'object' THEN
++      RAISE EXCEPTION 'attestation evidence item is incomplete' USING ERRCODE='22023';
++    END IF;
++    INSERT INTO public.ada_attestation_objects(tenant_id,object_kind,object_digest,jti,issuer,subject,issued_at,expires_at,compact_jws,claims,received_at)
++    VALUES(p_tenant_id,evidence_item->>'object_kind',evidence_item->>'object_digest',evidence_item->>'jti',
++      evidence_item->>'issuer',nullif(evidence_item->>'subject',''),nullif(evidence_item->>'issued_at','')::timestamptz,
++      nullif(evidence_item->>'expires_at','')::timestamptz,evidence_item->>'compact_jws',evidence_item->'claims',accepted_at)
++    ON CONFLICT(tenant_id,object_kind,object_digest) DO NOTHING;
++  END LOOP;
++
++  FOR action_item IN SELECT value FROM jsonb_array_elements(p_actions) a(value) LOOP
++    IF jsonb_typeof(action_item)<>'object' OR coalesce(action_item->>'jti','')=''
++       OR coalesce(action_item->>'action_digest','')='' OR coalesce(action_item->>'agent_id','')=''
++       OR coalesce(action_item->>'delegation_digest','')='' THEN
++      RAISE EXCEPTION 'action JTI, digest, agent and terminal delegation are required' USING ERRCODE='22023';
++    END IF;
++    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_delegations) d(value)
++      WHERE value->>'delegation_digest'=action_item->>'delegation_digest') THEN
++      RAISE EXCEPTION 'action terminal delegation is absent from the verified delegation chain' USING ERRCODE='22023';
++    END IF;
++    amount := coalesce(nullif(action_item->>'amount_minor','')::numeric,0);
++    IF amount<0 OR (amount>0 AND coalesce(action_item->>'currency','') !~ '^[A-Z]{3}$') THEN
++      RAISE EXCEPTION 'action amount or currency is invalid' USING ERRCODE='22023';
++    END IF;
++    agent_subject:=action_item->>'agent_id'; terminal_delegation_digest:=action_item->>'delegation_digest';
++    SELECT action_digest INTO last_action_digest FROM public.ada_accepted_actions
++      WHERE tenant_id=p_tenant_id AND agent_id=agent_subject AND delegation_digest=terminal_delegation_digest
++      ORDER BY sequence_id DESC LIMIT 1 FOR UPDATE;
++    IF action_item->>'previous_action_digest' IS DISTINCT FROM last_action_digest THEN
++      RAISE EXCEPTION 'action receipt does not extend durable accepted-action chain head' USING ERRCODE='P0001';
++    END IF;
++    INSERT INTO public.ada_accepted_actions(tenant_id,action_jti,action_digest,agent_id,delegation_digest,previous_action_digest,accepted_at)
++    VALUES(p_tenant_id,action_item->>'jti',action_item->>'action_digest',agent_subject,terminal_delegation_digest,last_action_digest,accepted_at);
++
++    FOR delegation_item IN SELECT value FROM jsonb_array_elements(p_delegations) d(value)
++      ORDER BY value->>'delegation_digest' LOOP
++      SELECT calls,spend_minor,currency,max_calls,max_spend_minor
++        INTO current_calls,current_spend,current_currency,current_max_calls,current_max_spend
++      FROM public.ada_delegation_usage WHERE tenant_id=p_tenant_id
++        AND delegation_digest=delegation_item->>'delegation_digest' FOR UPDATE;
++      next_calls:=current_calls+1; next_spend:=current_spend+amount;
++      IF current_max_calls IS NOT NULL AND next_calls>current_max_calls THEN
++        RAISE EXCEPTION 'durable delegation max_calls ceiling exceeded' USING ERRCODE='P0001';
++      END IF;
++      IF amount>0 AND action_item->>'currency' IS DISTINCT FROM delegation_item->>'currency' THEN
++        RAISE EXCEPTION 'delegation action currency mismatch' USING ERRCODE='P0001';
++      END IF;
++      IF current_max_spend IS NOT NULL THEN
++        IF amount>0 AND current_currency IS NOT NULL AND current_currency IS DISTINCT FROM action_item->>'currency' THEN
++          RAISE EXCEPTION 'durable delegation usage currency mismatch' USING ERRCODE='P0001';
++        END IF;
++        IF next_spend>current_max_spend THEN
++          RAISE EXCEPTION 'durable delegation max_spend_minor ceiling exceeded' USING ERRCODE='P0001';
++        END IF;
++      END IF;
++      UPDATE public.ada_delegation_usage SET calls=next_calls,spend_minor=next_spend,
++        currency=coalesce(currency,delegation_item->>'currency'),updated_at=accepted_at
++      WHERE tenant_id=p_tenant_id AND delegation_digest=delegation_item->>'delegation_digest';
++    END LOOP;
++    action_count:=action_count+1;
++  END LOOP;
++
++  IF p_verification IS NOT NULL AND p_verification<>'{}'::jsonb THEN
++    IF jsonb_typeof(p_verification)<>'object' OR coalesce(p_verification->>'bundle_digest','')=''
++       OR coalesce(p_verification->>'profile_version','')='' OR coalesce(p_verification->>'trust_policy_version','')=''
++       OR coalesce(p_verification->>'result_digest','')='' OR jsonb_typeof(p_verification->'result_json')<>'object' THEN
++      RAISE EXCEPTION 'verification record is incomplete' USING ERRCODE='22023';
++    END IF;
++    INSERT INTO public.ada_verification_results(tenant_id,bundle_digest,profile_version,trust_policy_version,result_digest,result_json,verified_at)
++    VALUES(p_tenant_id,p_verification->>'bundle_digest',p_verification->>'profile_version',p_verification->>'trust_policy_version',
++      p_verification->>'result_digest',p_verification->'result_json',accepted_at);
++  END IF;
++  RETURN jsonb_build_object('accepted_actions',action_count,'delegation_nodes_accounted',jsonb_array_length(p_delegations),
++    'nonce_consumed',true,'committed_at',accepted_at);
++EXCEPTION WHEN unique_violation THEN
++  RAISE EXCEPTION 'replay detected: nonce, action receipt, or attestation identifier was already accepted' USING ERRCODE='23505';
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_create_tenant(p_display_name text, p_user_id uuid)
++ RETURNS uuid
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++declare
++  tenant_uuid uuid;
++begin
++  if p_user_id is null or length(btrim(coalesce(p_display_name,''))) not between 1 and 160 then
++    raise exception 'valid user and tenant display name are required';
++  end if;
++  insert into public.ada_tenants(display_name, created_by)
++  values (btrim(p_display_name), p_user_id)
++  returning id into tenant_uuid;
++  insert into public.ada_tenant_memberships(tenant_id, user_id, role)
++  values (tenant_uuid, p_user_id, 'owner');
++  return tenant_uuid;
++end;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_emit_trust_anchor_event()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE ev_type text; actor uuid; payload jsonb; target_anchor_id uuid;
++BEGIN
++  IF TG_TABLE_NAME='ada_trust_anchors' THEN
++    target_anchor_id:=NEW.id;
++    IF TG_OP='INSERT' THEN
++      ev_type:='anchor_proposed'; actor:=NEW.added_by;
++      payload:=jsonb_build_object('key_id',NEW.key_id,'key_type',NEW.key_type,
++        'subject',NEW.subject,'jwk_thumbprint',NEW.jwk_thumbprint,'rotation_from',NEW.rotation_from);
++    ELSE
++      actor:=NEW.last_changed_by;
++      IF OLD.status IS DISTINCT FROM NEW.status THEN
++        IF NEW.status='active' THEN ev_type:='anchor_activated';
++        ELSIF NEW.status='retiring' THEN ev_type:='anchor_rotated_out';
++        ELSIF NEW.status='suspended' THEN ev_type:='anchor_suspended';
++        ELSIF NEW.status='revoked' THEN ev_type:='anchor_revoked';
++        END IF;
++      ELSIF OLD.proof_verified_at IS NULL AND NEW.proof_verified_at IS NOT NULL THEN
++        ev_type:='proof_verified';
++      END IF;
++      payload:=jsonb_build_object('key_id',NEW.key_id,'status',NEW.status,
++        'valid_from',NEW.valid_from,'valid_until',NEW.valid_until,
++        'proof_verified_at',NEW.proof_verified_at,'rotation_from',NEW.rotation_from);
++    END IF;
++  ELSIF TG_TABLE_NAME='ada_trust_anchor_challenges' THEN
++    target_anchor_id:=NEW.trust_anchor_id;
++    ev_type:='challenge_issued'; actor:=NEW.issued_by;
++    payload:=jsonb_build_object('challenge_id',NEW.id,'message_digest',NEW.message_digest,'expires_at',NEW.expires_at);
++  ELSIF TG_TABLE_NAME='ada_trust_anchor_approvals' THEN
++    target_anchor_id:=NEW.trust_anchor_id;
++    ev_type:='approval_recorded'; actor:=NEW.approver_id;
++    payload:=jsonb_build_object('decision',NEW.decision,'decision_digest',NEW.decision_digest,'evidence_digest',NEW.evidence_digest);
++  ELSE
++    RETURN NEW;
++  END IF;
++  IF ev_type IS NOT NULL THEN
++    INSERT INTO public.ada_trust_anchor_events(
++      tenant_id,trust_anchor_id,actor_user_id,event_type,event_payload,event_hash
++    ) VALUES (NEW.tenant_id,target_anchor_id,actor,ev_type,payload,repeat('0',64));
++  END IF;
++  RETURN NEW;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_guard_delegation_usage_update()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public'
++AS $function$
++BEGIN
++    IF NEW.max_calls IS DISTINCT FROM OLD.max_calls
++       OR NEW.max_spend_minor IS DISTINCT FROM OLD.max_spend_minor THEN
++        RAISE EXCEPTION 'signed ADA delegation budget ceilings are immutable'
++            USING ERRCODE = '23514';
++    END IF;
++    IF OLD.currency IS NOT NULL AND NEW.currency IS DISTINCT FROM OLD.currency THEN
++        RAISE EXCEPTION 'ADA delegation usage currency is immutable once established'
++            USING ERRCODE = '23514';
++    END IF;
++    IF NEW.calls <> OLD.calls + 1 THEN
++        RAISE EXCEPTION 'ADA delegation call count must advance by exactly one'
++            USING ERRCODE = '23514';
++    END IF;
++    IF NEW.spend_minor < OLD.spend_minor THEN
++        RAISE EXCEPTION 'ADA delegation spend counter cannot decrease'
++            USING ERRCODE = '23514';
++    END IF;
++    RETURN NEW;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_guard_trust_anchor_challenge_update()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++BEGIN
++  IF OLD.used_at IS NOT NULL OR NEW.used_at IS NULL
++     OR NEW.id IS DISTINCT FROM OLD.id
++     OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
++     OR NEW.trust_anchor_id IS DISTINCT FROM OLD.trust_anchor_id
++     OR NEW.issued_by IS DISTINCT FROM OLD.issued_by
++     OR NEW.challenge_message IS DISTINCT FROM OLD.challenge_message
++     OR NEW.message_digest IS DISTINCT FROM OLD.message_digest
++     OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
++     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
++    RAISE EXCEPTION 'challenge records are immutable except for one-time consumption' USING ERRCODE='55000';
++  END IF;
++  RETURN NEW;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_guard_trust_anchor_update()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++BEGIN
++  IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
++     OR NEW.key_id IS DISTINCT FROM OLD.key_id
++     OR NEW.key_type IS DISTINCT FROM OLD.key_type
++     OR NEW.subject IS DISTINCT FROM OLD.subject
++     OR NEW.public_jwk IS DISTINCT FROM OLD.public_jwk
++     OR NEW.added_by IS DISTINCT FROM OLD.added_by
++     OR NEW.added_at IS DISTINCT FROM OLD.added_at
++     OR NEW.jwk_thumbprint IS DISTINCT FROM OLD.jwk_thumbprint
++     OR NEW.rotation_from IS DISTINCT FROM OLD.rotation_from THEN
++    RAISE EXCEPTION 'trust-anchor identity and public-key material are immutable' USING ERRCODE='55000';
++  END IF;
++  IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
++    (OLD.status='pending' AND NEW.status IN ('active','suspended','revoked')) OR
++    (OLD.status='active' AND NEW.status IN ('retiring','suspended','revoked')) OR
++    (OLD.status='retiring' AND NEW.status IN ('suspended','revoked')) OR
++    (OLD.status='suspended' AND NEW.status='revoked')
++  ) THEN
++    RAISE EXCEPTION 'invalid trust-anchor status transition: % -> %',OLD.status,NEW.status USING ERRCODE='23514';
++  END IF;
++  IF OLD.proof_verified_at IS NOT NULL AND NEW.proof_verified_at IS DISTINCT FROM OLD.proof_verified_at THEN
++    RAISE EXCEPTION 'proof-of-possession timestamp is immutable' USING ERRCODE='55000';
++  END IF;
++  IF OLD.activated_at IS NOT NULL AND
++     (NEW.activated_at IS DISTINCT FROM OLD.activated_at OR NEW.activated_by IS DISTINCT FROM OLD.activated_by) THEN
++    RAISE EXCEPTION 'activation evidence is immutable' USING ERRCODE='55000';
++  END IF;
++  IF OLD.valid_from IS NOT NULL AND NEW.valid_from IS DISTINCT FROM OLD.valid_from THEN
++    RAISE EXCEPTION 'trust-anchor valid_from is immutable after activation' USING ERRCODE='55000';
++  END IF;
++  IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
++    RAISE EXCEPTION 'revocation timestamp is immutable' USING ERRCODE='55000';
++  END IF;
++  IF OLD.valid_until IS NOT NULL AND NEW.valid_until IS DISTINCT FROM OLD.valid_until
++     AND (NEW.valid_until IS NULL OR NEW.valid_until>OLD.valid_until) THEN
++    RAISE EXCEPTION 'trust-anchor validity may be shortened but never extended' USING ERRCODE='23514';
++  END IF;
++  IF NEW.status='active' AND OLD.status='pending'
++     AND (NEW.valid_from IS NULL OR NEW.activated_at IS NULL OR NEW.activated_by IS NULL) THEN
++    RAISE EXCEPTION 'activation requires valid_from, activated_at and activated_by' USING ERRCODE='23514';
++  END IF;
++  IF NEW.status='revoked' AND NEW.revoked_at IS NULL THEN
++    RAISE EXCEPTION 'revocation requires an effective timestamp' USING ERRCODE='23514';
++  END IF;
++  IF NEW.last_changed_by IS NULL THEN
++    RAISE EXCEPTION 'trust-anchor state changes require an accountable actor' USING ERRCODE='23502';
++  END IF;
++  RETURN NEW;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_hash_trust_anchor_event()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'extensions'
++AS $function$
++DECLARE prev text; payload jsonb; next_hash text;
++BEGIN
++  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text||'|ada-trust-anchor-events',0));
++  SELECT event_hash INTO prev FROM public.ada_trust_anchor_events
++    WHERE tenant_id=NEW.tenant_id ORDER BY id DESC LIMIT 1;
++  NEW.previous_event_hash:=prev;
++  payload:=jsonb_build_object(
++    'tenant_id',NEW.tenant_id,'trust_anchor_id',NEW.trust_anchor_id,
++    'actor_user_id',NEW.actor_user_id,'event_type',NEW.event_type,
++    'event_payload',NEW.event_payload,'occurred_at',NEW.occurred_at
++  );
++  next_hash:=encode(extensions.digest(convert_to(coalesce(prev,'')||'|'||payload::text,'UTF8'),'sha256'),'hex');
++  NEW.event_hash:=next_hash;
++  RETURN NEW;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_issue_trust_anchor_challenge(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid)
++ RETURNS jsonb
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'extensions', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype; challenge_id uuid:=gen_random_uuid();
++  nonce_hex text; msg text; digest_hex text; expires timestamptz:=clock_timestamp()+interval '10 minutes';
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF NOT FOUND OR a.status<>'pending' OR a.added_by IS DISTINCT FROM p_actor_id THEN
++    RAISE EXCEPTION 'only the pending anchor proposer may request its proof challenge' USING ERRCODE='42501';
++  END IF;
++  IF a.jwk_thumbprint IS NULL THEN RAISE EXCEPTION 'anchor JWK thumbprint is missing'; END IF;
++  nonce_hex:=encode(extensions.gen_random_bytes(32),'hex');
++  msg:='ada-key-possession-v1'||E'\n'||p_tenant_id::text||E'\n'||p_trust_anchor_id::text||
++    E'\n'||a.key_id||E'\n'||a.jwk_thumbprint||E'\n'||challenge_id::text||E'\n'||nonce_hex;
++  digest_hex:=encode(extensions.digest(convert_to(msg,'UTF8'),'sha256'),'hex');
++  INSERT INTO public.ada_trust_anchor_challenges(
++    id,tenant_id,trust_anchor_id,issued_by,challenge_message,message_digest,expires_at
++  ) VALUES(challenge_id,p_tenant_id,p_trust_anchor_id,p_actor_id,msg,digest_hex,expires);
++  RETURN jsonb_build_object('challenge_id',challenge_id,'message',msg,
++    'message_digest',digest_hex,'expires_at',expires,'algorithm','EdDSA');
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_propose_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_key_id text, p_key_type text, p_subject text, p_public_jwk jsonb, p_valid_until timestamp with time zone DEFAULT NULL::timestamp with time zone, p_rotation_from uuid DEFAULT NULL::uuid)
++ RETURNS uuid
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'extensions', 'pg_temp'
++AS $function$
++DECLARE anchor_id uuid:=gen_random_uuid(); thumb text; old_anchor public.ada_trust_anchors%rowtype;
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  IF coalesce(length(p_key_id),0) NOT BETWEEN 2 AND 512 OR p_key_id ~ E'[\n\r]'
++     OR coalesce(length(p_subject),0) NOT BETWEEN 1 AND 512 OR p_subject ~ E'[\n\r]'
++     OR p_public_jwk IS NULL OR jsonb_typeof(p_public_jwk)<>'object'
++     OR p_public_jwk->>'kty'<>'OKP' OR p_public_jwk->>'crv'<>'Ed25519'
++     OR p_public_jwk->>'alg'<>'EdDSA' OR p_public_jwk->>'kid' IS DISTINCT FROM p_key_id
++     OR coalesce(p_public_jwk->>'x','') !~ '^[A-Za-z0-9_-]{43}$'
++     OR p_public_jwk ?| ARRAY['d','p','q','dp','dq','qi','oth']
++     OR octet_length(decode(translate(p_public_jwk->>'x','-_','+/')||'=','base64'))<>32
++     OR (p_valid_until IS NOT NULL AND p_valid_until<=clock_timestamp()) THEN
++    RAISE EXCEPTION 'expected a public Ed25519 OKP JWK with matching kid and valid expiration' USING ERRCODE='22023';
++  END IF;
++  thumb:=translate(rtrim(encode(extensions.digest(convert_to(
++    format('{"crv":"Ed25519","kty":"OKP","x":"%s"}',p_public_jwk->>'x'),'UTF8'),'sha256'),'base64'),'='),'+/','-_');
++  IF p_rotation_from IS NOT NULL THEN
++    SELECT * INTO old_anchor FROM public.ada_trust_anchors
++      WHERE tenant_id=p_tenant_id AND id=p_rotation_from FOR UPDATE;
++    IF NOT FOUND OR old_anchor.status<>'active' OR old_anchor.key_type<>p_key_type
++       OR old_anchor.subject<>p_subject THEN
++      RAISE EXCEPTION 'rotation source must be an active anchor for the same subject and key type' USING ERRCODE='22023';
++    END IF;
++    IF EXISTS (SELECT 1 FROM public.ada_trust_anchors x
++      WHERE x.tenant_id=p_tenant_id AND x.rotation_from=p_rotation_from
++        AND x.status IN ('pending','active','retiring')) THEN
++      RAISE EXCEPTION 'another rotation is already pending or active for this anchor' USING ERRCODE='23505';
++    END IF;
++  END IF;
++  INSERT INTO public.ada_trust_anchors(
++    id,tenant_id,key_id,key_type,subject,public_jwk,added_by,valid_from,valid_until,status,
++    jwk_thumbprint,rotation_from,last_changed_by
++  ) VALUES(anchor_id,p_tenant_id,p_key_id,p_key_type,p_subject,p_public_jwk,p_actor_id,
++    NULL,p_valid_until,'pending',thumb,p_rotation_from,p_actor_id);
++  RETURN anchor_id;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_record_trust_anchor_proof(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_challenge_id uuid, p_message_digest text, p_signature_b64url text)
++ RETURNS uuid
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype; c public.ada_trust_anchor_challenges%rowtype; proof_id uuid:=gen_random_uuid();
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF NOT FOUND OR a.status<>'pending' OR a.added_by IS DISTINCT FROM p_actor_id OR a.proof_verified_at IS NOT NULL THEN
++    RAISE EXCEPTION 'anchor is not awaiting proof from this proposer' USING ERRCODE='42501';
++  END IF;
++  SELECT * INTO c FROM public.ada_trust_anchor_challenges
++    WHERE tenant_id=p_tenant_id AND trust_anchor_id=p_trust_anchor_id AND id=p_challenge_id FOR UPDATE;
++  IF NOT FOUND OR c.used_at IS NOT NULL OR c.expires_at<=clock_timestamp()
++     OR c.message_digest IS DISTINCT FROM p_message_digest
++     OR p_signature_b64url !~ '^[A-Za-z0-9_-]{86}$' THEN
++    RAISE EXCEPTION 'challenge is invalid, expired, consumed, or proof is malformed' USING ERRCODE='22023';
++  END IF;
++  -- Cryptographic Ed25519 verification is performed by the trusted backend before this RPC.
++  UPDATE public.ada_trust_anchor_challenges SET used_at=clock_timestamp() WHERE id=p_challenge_id;
++  INSERT INTO public.ada_trust_anchor_proofs(
++    tenant_id,trust_anchor_id,challenge_id,verified_by,signature_b64url,message_digest
++  ) VALUES(p_tenant_id,p_trust_anchor_id,p_challenge_id,p_actor_id,p_signature_b64url,p_message_digest)
++  RETURNING id INTO proof_id;
++  UPDATE public.ada_trust_anchors SET proof_verified_at=clock_timestamp(),last_changed_by=p_actor_id
++    WHERE id=p_trust_anchor_id;
++  RETURN proof_id;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_reject_immutable_ledger_mutation()
++ RETURNS trigger
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public'
++AS $function$
++BEGIN
++    RAISE EXCEPTION 'ADA evidence table % is append-only; % is forbidden',
++        TG_TABLE_NAME, TG_OP
++        USING ERRCODE = '55000';
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_revoke_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_authority_anchor_id uuid, p_reason_code text, p_effective_at timestamp with time zone, p_revocation_jws text)
++ RETURNS uuid
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'extensions', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype; authority public.ada_trust_anchors%rowtype;
++  revocation_id uuid:=gen_random_uuid(); subject_digest text; ts timestamptz:=clock_timestamp();
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  IF p_reason_code !~ '^[a-z0-9][a-z0-9._-]{1,63}$'
++     OR p_effective_at IS NULL OR p_effective_at>ts
++     OR coalesce(length(p_revocation_jws),0)<50 OR length(p_revocation_jws)>8192 THEN
++    RAISE EXCEPTION 'revocation reason, effective time or signed revocation object is invalid' USING ERRCODE='22023';
++  END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF a.id IS NULL OR a.status='revoked' OR a.jwk_thumbprint IS NULL THEN
++    RAISE EXCEPTION 'target trust anchor not found, has no thumbprint, or is already revoked' USING ERRCODE='22023';
++  END IF;
++  SELECT * INTO authority FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_authority_anchor_id FOR SHARE;
++  IF authority.id IS NULL OR authority.key_type<>'revocation_authority' OR authority.status<>'active'
++     OR authority.valid_from IS NULL OR authority.valid_from>ts
++     OR authority.valid_until IS NOT NULL AND authority.valid_until<=ts THEN
++    RAISE EXCEPTION 'an active and currently valid revocation authority is required' USING ERRCODE='42501';
++  END IF;
++  subject_digest:='sha256:'||encode(extensions.digest(convert_to(a.jwk_thumbprint,'UTF8'),'sha256'),'hex');
++  -- The backend must verify the JWS signature and claims against authority.public_jwk
++  -- before invoking this function; the signed JWS is retained for offline verification.
++  INSERT INTO public.ada_revocations(
++    id,tenant_id,subject_type,subject_digest,authority_key_id,reason_code,effective_at,revocation_jws
++  ) VALUES(revocation_id,p_tenant_id,'trust_anchor_key',subject_digest,authority.key_id,
++    p_reason_code,p_effective_at,p_revocation_jws);
++  UPDATE public.ada_trust_anchors SET status='revoked',revoked_at=p_effective_at,last_changed_by=p_actor_id
++    WHERE id=p_trust_anchor_id;
++  RETURN revocation_id;
++END;
++$function$
++;
++
++CREATE OR REPLACE FUNCTION public.ada_suspend_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_reason_digest text)
++ RETURNS void
++ LANGUAGE plpgsql
++ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
++AS $function$
++DECLARE a public.ada_trust_anchors%rowtype;
++BEGIN
++  IF NOT EXISTS (SELECT 1 FROM public.ada_tenant_memberships m
++    WHERE m.tenant_id=p_tenant_id AND m.user_id=p_actor_id AND m.role IN ('owner','admin')) THEN
++    RAISE EXCEPTION 'trust-anchor administrator membership required' USING ERRCODE='42501';
++  END IF;
++  IF p_reason_digest !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'reason digest must be SHA-256' USING ERRCODE='22023'; END IF;
++  SELECT * INTO a FROM public.ada_trust_anchors
++    WHERE tenant_id=p_tenant_id AND id=p_trust_anchor_id FOR UPDATE;
++  IF NOT FOUND OR a.status NOT IN ('active','retiring') THEN
++    RAISE EXCEPTION 'only active or retiring anchors can be suspended' USING ERRCODE='22023';
++  END IF;
++  UPDATE public.ada_trust_anchors SET status='suspended',last_changed_by=p_actor_id WHERE id=p_trust_anchor_id;
++END;
++$function$
++;
++
++-- ADAE table triggers.
++CREATE TRIGGER ada_accepted_actions_append_only BEFORE DELETE OR UPDATE ON ada_accepted_actions FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_attestation_objects_append_only BEFORE DELETE OR UPDATE ON ada_attestation_objects FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_audit_events_append_only BEFORE DELETE OR UPDATE ON ada_audit_events FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_delegation_usage_guard_update BEFORE UPDATE OF calls, spend_minor, currency, max_calls, max_spend_minor ON ada_delegation_usage FOR EACH ROW EXECUTE FUNCTION ada_guard_delegation_usage_update();
++CREATE TRIGGER ada_request_nonces_append_only BEFORE DELETE OR UPDATE ON ada_request_nonces FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_revocations_append_only BEFORE DELETE OR UPDATE ON ada_revocations FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_trust_anchor_approvals_append_only BEFORE DELETE OR UPDATE ON ada_trust_anchor_approvals FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_trust_approvals_emit_event AFTER INSERT ON ada_trust_anchor_approvals FOR EACH ROW EXECUTE FUNCTION ada_emit_trust_anchor_event();
++CREATE TRIGGER ada_trust_anchor_challenges_append_only BEFORE DELETE ON ada_trust_anchor_challenges FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_trust_anchor_challenges_guard_update BEFORE UPDATE ON ada_trust_anchor_challenges FOR EACH ROW EXECUTE FUNCTION ada_guard_trust_anchor_challenge_update();
++CREATE TRIGGER ada_trust_challenges_emit_event AFTER INSERT ON ada_trust_anchor_challenges FOR EACH ROW EXECUTE FUNCTION ada_emit_trust_anchor_event();
++CREATE TRIGGER ada_trust_anchor_events_append_only BEFORE DELETE OR UPDATE ON ada_trust_anchor_events FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_trust_anchor_events_hash BEFORE INSERT ON ada_trust_anchor_events FOR EACH ROW EXECUTE FUNCTION ada_hash_trust_anchor_event();
++CREATE TRIGGER ada_trust_anchor_proofs_append_only BEFORE DELETE OR UPDATE ON ada_trust_anchor_proofs FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++CREATE TRIGGER ada_trust_anchors_emit_event AFTER INSERT OR UPDATE ON ada_trust_anchors FOR EACH ROW EXECUTE FUNCTION ada_emit_trust_anchor_event();
++CREATE TRIGGER ada_trust_anchors_guard_update BEFORE UPDATE ON ada_trust_anchors FOR EACH ROW EXECUTE FUNCTION ada_guard_trust_anchor_update();
++CREATE TRIGGER ada_verification_audit_after_insert AFTER INSERT ON ada_verification_results FOR EACH ROW EXECUTE FUNCTION ada_append_verification_audit();
++CREATE TRIGGER ada_verification_results_append_only BEFORE DELETE OR UPDATE ON ada_verification_results FOR EACH ROW EXECUTE FUNCTION ada_reject_immutable_ledger_mutation();
++
++-- Explicit ADAE table, sequence and function ACLs captured from Supabase.
++REVOKE ALL ON TABLE public.ada_accepted_actions FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_attestation_objects FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_audit_events FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_controller_metadata FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_controller_policies FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_delegation_usage FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_principal_policies FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_request_nonces FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_revocations FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_tenant_memberships FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_tenants FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_trust_anchor_approvals FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_trust_anchor_challenges FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_trust_anchor_events FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_trust_anchor_proofs FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_trust_anchors FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON TABLE public.ada_verification_results FROM PUBLIC, anon, authenticated, service_role;
++GRANT INSERT ON TABLE public.ada_accepted_actions TO service_role;
++GRANT INSERT ON TABLE public.ada_attestation_objects TO service_role;
++GRANT INSERT ON TABLE public.ada_audit_events TO service_role;
++GRANT INSERT ON TABLE public.ada_controller_metadata TO service_role;
++GRANT INSERT ON TABLE public.ada_controller_policies TO service_role;
++GRANT INSERT ON TABLE public.ada_delegation_usage TO service_role;
++GRANT INSERT ON TABLE public.ada_principal_policies TO service_role;
++GRANT INSERT ON TABLE public.ada_request_nonces TO service_role;
++GRANT INSERT ON TABLE public.ada_revocations TO service_role;
++GRANT INSERT ON TABLE public.ada_tenant_memberships TO service_role;
++GRANT INSERT ON TABLE public.ada_tenants TO service_role;
++GRANT INSERT ON TABLE public.ada_trust_anchor_approvals TO service_role;
++GRANT INSERT ON TABLE public.ada_trust_anchor_challenges TO service_role;
++GRANT INSERT ON TABLE public.ada_trust_anchor_events TO service_role;
++GRANT INSERT ON TABLE public.ada_trust_anchor_proofs TO service_role;
++GRANT INSERT ON TABLE public.ada_trust_anchors TO service_role;
++GRANT INSERT ON TABLE public.ada_verification_results TO service_role;
++GRANT MAINTAIN ON TABLE public.ada_accepted_actions TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_attestation_objects TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_audit_events TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_controller_metadata TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_controller_policies TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_delegation_usage TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_principal_policies TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_request_nonces TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_revocations TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_tenant_memberships TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_tenants TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_trust_anchors TO authenticated;
++GRANT MAINTAIN ON TABLE public.ada_verification_results TO authenticated;
++GRANT SELECT ON TABLE public.ada_accepted_actions TO authenticated;
++GRANT SELECT ON TABLE public.ada_accepted_actions TO service_role;
++GRANT SELECT ON TABLE public.ada_attestation_objects TO authenticated;
++GRANT SELECT ON TABLE public.ada_attestation_objects TO service_role;
++GRANT SELECT ON TABLE public.ada_audit_events TO authenticated;
++GRANT SELECT ON TABLE public.ada_audit_events TO service_role;
++GRANT SELECT ON TABLE public.ada_controller_metadata TO authenticated;
++GRANT SELECT ON TABLE public.ada_controller_metadata TO service_role;
++GRANT SELECT ON TABLE public.ada_controller_policies TO authenticated;
++GRANT SELECT ON TABLE public.ada_controller_policies TO service_role;
++GRANT SELECT ON TABLE public.ada_delegation_usage TO authenticated;
++GRANT SELECT ON TABLE public.ada_delegation_usage TO service_role;
++GRANT SELECT ON TABLE public.ada_principal_policies TO authenticated;
++GRANT SELECT ON TABLE public.ada_principal_policies TO service_role;
++GRANT SELECT ON TABLE public.ada_request_nonces TO authenticated;
++GRANT SELECT ON TABLE public.ada_request_nonces TO service_role;
++GRANT SELECT ON TABLE public.ada_revocations TO authenticated;
++GRANT SELECT ON TABLE public.ada_revocations TO service_role;
++GRANT SELECT ON TABLE public.ada_tenant_memberships TO authenticated;
++GRANT SELECT ON TABLE public.ada_tenant_memberships TO service_role;
++GRANT SELECT ON TABLE public.ada_tenants TO authenticated;
++GRANT SELECT ON TABLE public.ada_tenants TO service_role;
++GRANT SELECT ON TABLE public.ada_trust_anchor_approvals TO authenticated;
++GRANT SELECT ON TABLE public.ada_trust_anchor_approvals TO service_role;
++GRANT SELECT ON TABLE public.ada_trust_anchor_challenges TO service_role;
++GRANT SELECT ON TABLE public.ada_trust_anchor_events TO authenticated;
++GRANT SELECT ON TABLE public.ada_trust_anchor_events TO service_role;
++GRANT SELECT ON TABLE public.ada_trust_anchor_proofs TO authenticated;
++GRANT SELECT ON TABLE public.ada_trust_anchor_proofs TO service_role;
++GRANT SELECT ON TABLE public.ada_trust_anchors TO authenticated;
++GRANT SELECT ON TABLE public.ada_trust_anchors TO service_role;
++GRANT SELECT ON TABLE public.ada_verification_results TO authenticated;
++GRANT SELECT ON TABLE public.ada_verification_results TO service_role;
++GRANT UPDATE ON TABLE public.ada_controller_policies TO service_role;
++GRANT UPDATE ON TABLE public.ada_delegation_usage TO service_role;
++GRANT UPDATE ON TABLE public.ada_principal_policies TO service_role;
++GRANT UPDATE ON TABLE public.ada_tenants TO service_role;
++GRANT UPDATE ON TABLE public.ada_trust_anchor_challenges TO service_role;
++GRANT UPDATE ON TABLE public.ada_trust_anchors TO service_role;
++REVOKE ALL ON SEQUENCE public.ada_accepted_actions_sequence_id_seq FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON SEQUENCE public.ada_audit_events_id_seq FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON SEQUENCE public.ada_trust_anchor_events_id_seq FROM PUBLIC, anon, authenticated, service_role;
++GRANT SELECT ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO anon;
++GRANT SELECT ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO authenticated;
++GRANT SELECT ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO service_role;
++GRANT SELECT ON SEQUENCE public.ada_audit_events_id_seq TO anon;
++GRANT SELECT ON SEQUENCE public.ada_audit_events_id_seq TO authenticated;
++GRANT SELECT ON SEQUENCE public.ada_audit_events_id_seq TO service_role;
++GRANT SELECT ON SEQUENCE public.ada_trust_anchor_events_id_seq TO anon;
++GRANT SELECT ON SEQUENCE public.ada_trust_anchor_events_id_seq TO authenticated;
++GRANT SELECT ON SEQUENCE public.ada_trust_anchor_events_id_seq TO service_role;
++GRANT UPDATE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO anon;
++GRANT UPDATE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO authenticated;
++GRANT UPDATE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO service_role;
++GRANT UPDATE ON SEQUENCE public.ada_audit_events_id_seq TO anon;
++GRANT UPDATE ON SEQUENCE public.ada_audit_events_id_seq TO authenticated;
++GRANT UPDATE ON SEQUENCE public.ada_audit_events_id_seq TO service_role;
++GRANT UPDATE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO anon;
++GRANT UPDATE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO authenticated;
++GRANT UPDATE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO service_role;
++GRANT USAGE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO anon;
++GRANT USAGE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO authenticated;
++GRANT USAGE ON SEQUENCE public.ada_accepted_actions_sequence_id_seq TO service_role;
++GRANT USAGE ON SEQUENCE public.ada_audit_events_id_seq TO anon;
++GRANT USAGE ON SEQUENCE public.ada_audit_events_id_seq TO authenticated;
++GRANT USAGE ON SEQUENCE public.ada_audit_events_id_seq TO service_role;
++GRANT USAGE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO anon;
++GRANT USAGE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO authenticated;
++GRANT USAGE ON SEQUENCE public.ada_trust_anchor_events_id_seq TO service_role;
++REVOKE ALL ON FUNCTION public.ada_activate_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_overlap_seconds integer) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_append_verification_audit() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_approve_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_decision text, p_decision_digest text, p_evidence_digest text) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_consume_action_bundle(p_tenant_id uuid, p_actions jsonb, p_delegations jsonb, p_evidence jsonb, p_verification jsonb) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_consume_action_bundle_v2(p_tenant_id uuid, p_nonce text, p_nonce_expires_at timestamp with time zone, p_actions jsonb, p_delegations jsonb, p_evidence jsonb, p_verification jsonb) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_create_tenant(p_display_name text, p_user_id uuid) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_emit_trust_anchor_event() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_guard_delegation_usage_update() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_guard_trust_anchor_challenge_update() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_guard_trust_anchor_update() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_hash_trust_anchor_event() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_issue_trust_anchor_challenge(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_propose_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_key_id text, p_key_type text, p_subject text, p_public_jwk jsonb, p_valid_until timestamp with time zone, p_rotation_from uuid) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_record_trust_anchor_proof(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_challenge_id uuid, p_message_digest text, p_signature_b64url text) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_reject_immutable_ledger_mutation() FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_revoke_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_authority_anchor_id uuid, p_reason_code text, p_effective_at timestamp with time zone, p_revocation_jws text) FROM PUBLIC, anon, authenticated, service_role;
++REVOKE ALL ON FUNCTION public.ada_suspend_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_reason_digest text) FROM PUBLIC, anon, authenticated, service_role;
++GRANT EXECUTE ON FUNCTION public.ada_activate_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_overlap_seconds integer) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_append_verification_audit() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_approve_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_decision text, p_decision_digest text, p_evidence_digest text) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_consume_action_bundle_v2(p_tenant_id uuid, p_nonce text, p_nonce_expires_at timestamp with time zone, p_actions jsonb, p_delegations jsonb, p_evidence jsonb, p_verification jsonb) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_create_tenant(p_display_name text, p_user_id uuid) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_emit_trust_anchor_event() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_guard_delegation_usage_update() TO anon;
++GRANT EXECUTE ON FUNCTION public.ada_guard_delegation_usage_update() TO authenticated;
++GRANT EXECUTE ON FUNCTION public.ada_guard_delegation_usage_update() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_guard_trust_anchor_challenge_update() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_guard_trust_anchor_update() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_hash_trust_anchor_event() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_issue_trust_anchor_challenge(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_propose_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_key_id text, p_key_type text, p_subject text, p_public_jwk jsonb, p_valid_until timestamp with time zone, p_rotation_from uuid) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_record_trust_anchor_proof(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_challenge_id uuid, p_message_digest text, p_signature_b64url text) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_reject_immutable_ledger_mutation() TO anon;
++GRANT EXECUTE ON FUNCTION public.ada_reject_immutable_ledger_mutation() TO authenticated;
++GRANT EXECUTE ON FUNCTION public.ada_reject_immutable_ledger_mutation() TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_revoke_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_authority_anchor_id uuid, p_reason_code text, p_effective_at timestamp with time zone, p_revocation_jws text) TO service_role;
++GRANT EXECUTE ON FUNCTION public.ada_suspend_trust_anchor(p_tenant_id uuid, p_actor_id uuid, p_trust_anchor_id uuid, p_reason_digest text) TO service_role;

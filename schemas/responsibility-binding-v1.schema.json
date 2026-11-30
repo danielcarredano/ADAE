@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adae:schemas:responsibility-binding-v1",
+  "title": "ADAE Responsibility Binding v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["statement", "delegator_signature", "delegatee_acceptance"],
+  "properties": {
+    "statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile", "record_id", "tenant_id", "delegation_digest",
+        "delegator_principal", "delegatee_principal", "authority_basis_digest",
+        "terms_digest", "terms_version", "permitted_actions", "prohibited_actions",
+        "resources", "obligations", "valid_from", "valid_until"
+      ],
+      "properties": {
+        "profile": {"const": "adae-responsibility-statement/1"},
+        "record_id": {"type": "string", "minLength": 1},
+        "tenant_id": {"type": "string", "minLength": 1},
+        "delegation_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "delegator_principal": {"type": "string", "minLength": 1},
+        "delegatee_principal": {"type": "string", "minLength": 1},
+        "authority_basis_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "terms_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "terms_version": {"type": "string", "minLength": 1},
+        "permitted_actions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "prohibited_actions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "resources": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "obligations": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "valid_from": {"type": "integer", "minimum": 0},
+        "valid_until": {"type": "integer", "minimum": 1}
+      }
+    },
+    "delegator_signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "kid", "signature"],
+      "properties": {
+        "alg": {"const": "EdDSA"},
+        "kid": {"type": "string", "minLength": 1},
+        "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$"}
+      }
+    },
+    "delegatee_acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "accepted_at", "alg", "kid", "signature"],
+      "properties": {
+        "profile": {"const": "adae-responsibility-acceptance/1"},
+        "accepted_at": {"type": "integer", "minimum": 0},
+        "alg": {"const": "EdDSA"},
+        "kid": {"type": "string", "minLength": 1},
+        "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$"}
+      }
+    }
+  }
+}
+
