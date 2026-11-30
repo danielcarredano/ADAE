@@ -22,13 +22,38 @@ The worker applies exponential backoff with jitter, starting near one second and
 
 `PostgresLedger.get_revocation_delivery_health` returns pending, in-flight, expired-lease, delivered and dead-letter counts, plus oldest pending time, next due time and the database check timestamp. This is the base for dashboards and alerts; alert thresholds, paging channels, service objectives and audit retention remain host-application policy.
 
+## Supervised async runtime
+
+`RevocationWorkerService` provides the host-process polling loop for one or more tenant-scoped `RevocationPropagationWorker` instances. It uses bounded concurrency across tenants, stable worker identity for lease ownership, isolates top-level errors by tenant, and returns only normalized error codes and digests in its cycle results. The optional `on_cycle` callback can export queue outcomes to the host's metrics/logging system. `run_forever` is controlled by a host-owned `asyncio.Event`; setting that event stops polling cleanly, after which the host can close its ledger pools.
+
+```python
+import asyncio
+from ada_ledger import RevocationPropagationWorker, RevocationWorkerService
+
+stop = asyncio.Event()
+worker = RevocationPropagationWorker(
+    ledger=tenant_ledger,
+    consumers=tenant_consumer_transports,
+    event_verifier=verify_revocation_event_for_tenant,
+)
+service = RevocationWorkerService(
+    tenant_workers={tenant_id: worker},
+    worker_id=process_instance_id,
+    max_concurrent_tenants=8,
+)
+task = asyncio.create_task(service.run_forever(stop_event=stop, on_cycle=publish_metrics))
+# On application shutdown: stop.set(); await task; then close tenant_ledger.
+```
+
+The service does not create a detached task, own the process lifecycle, or enumerate tenants globally. The host must provide the tenant list, tenant-scoped ledgers, consumer transports, revocation-authority verifier, supervisor, and shutdown hook. For multiple tenants, construct one configured worker per tenant and pass the mapping to the service. The runtime deliberately does not create outbound network endpoints from database strings, which keeps SSRF and endpoint-authorization policy in the host application.
+
 ## Privilege boundary
 
 The four new tables enable RLS and membership-scoped authenticated reads. `service_role` has SELECT on the registry/outbox/attempt tables, but no direct INSERT, UPDATE or DELETE. The queue, attempt log, consumer registry and acknowledgement rows are mutated only through the narrow `SECURITY DEFINER` functions granted to `service_role`. Attempt history is append-only. Outbox state is intentionally mutable only through those functions.
 
 ## Deployment limits
 
-This release supplies the schema, worker coordinator, Postgres adapter and durable retry/health state. It does not deploy a continuously running process, queue broker, HTTP/gRPC transport, consumer endpoint registry, scheduler, alerting integration or production consumer. The deployment operator must supply transport adapters and a scheduler/supervisor that invokes `RevocationPropagationWorker.deliver_pending`, and must authorize consumer registration out of band. No migration was applied to the connected Supabase project or to a production database.
+This release supplies the schema, worker coordinator, supervised async polling primitive, Postgres adapter and durable retry/health state. It does not deploy a continuously running process, queue broker, HTTP/gRPC transport, consumer endpoint registry, scheduler, alerting integration or production consumer. The deployment operator must supply tenant/consumer transport adapters, a scheduler/supervisor that owns `RevocationWorkerService.run_forever`, and must authorize consumer registration out of band. No migration was applied to the connected Supabase project or to a production database.
 
 ## Migration order
 

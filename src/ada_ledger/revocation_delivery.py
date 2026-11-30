@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import inspect
 import re
 import secrets
 import uuid
@@ -531,3 +533,155 @@ class RevocationPropagationWorker:
                 is_fresh=(status.history_integrity_ok and status.current_epoch == status.acknowledged_epoch),
             ))
         return tuple(results)
+
+
+@dataclass(frozen=True)
+class RevocationWorkerTenantResult:
+    """Sanitized one-cycle outcome for a tenant's revocation worker."""
+
+    tenant_id: str
+    consumer_results: tuple[ConsumerDeliveryResult, ...] | None
+    error_code: str | None
+    error_digest: str | None
+    checked_at: datetime
+
+    @property
+    def attempted(self) -> int:
+        return sum(item.attempted for item in self.consumer_results or ())
+
+    @property
+    def acknowledged(self) -> int:
+        return sum(item.acknowledged for item in self.consumer_results or ())
+
+    @property
+    def retried(self) -> int:
+        return sum(item.retried for item in self.consumer_results or ())
+
+    @property
+    def dead_lettered(self) -> int:
+        return sum(item.dead_lettered for item in self.consumer_results or ())
+
+    @property
+    def all_consumers_fresh(self) -> bool:
+        return bool(self.consumer_results) and all(item.is_fresh for item in self.consumer_results)
+
+
+class RevocationWorkerService:
+    """Supervised async poller for one or more tenant-scoped delivery workers.
+
+    This is a host-process runtime primitive, not a detached background task.
+    The application owns the asyncio task, its shutdown event, ledger pool
+    lifecycle, transport adapters, and cycle observer. Top-level tenant failures
+    are isolated so one database/transport outage does not stop other tenants.
+    """
+
+    def __init__(
+        self,
+        *,
+        tenant_workers: Mapping[str, RevocationPropagationWorker],
+        worker_id: str | None = None,
+        batch_size_per_consumer: int = 100,
+        lease_seconds: int = 60,
+        max_concurrent_tenants: int = 8,
+        poll_interval_seconds: float = 1.0,
+        idle_poll_interval_seconds: float = 10.0,
+    ) -> None:
+        if not tenant_workers:
+            raise ValueError("at least one tenant worker is required")
+        if any(not tenant_id for tenant_id in tenant_workers):
+            raise ValueError("tenant worker mapping contains an empty tenant ID")
+        if any(not callable(getattr(worker, "deliver_pending", None)) for worker in tenant_workers.values()):
+            raise TypeError("every tenant worker must expose deliver_pending")
+        if isinstance(batch_size_per_consumer, bool) or not isinstance(batch_size_per_consumer, int) or not 1 <= batch_size_per_consumer <= 1000:
+            raise ValueError("batch_size_per_consumer must be between 1 and 1000")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 1 and 3600")
+        if isinstance(max_concurrent_tenants, bool) or not isinstance(max_concurrent_tenants, int) or not 1 <= max_concurrent_tenants <= 256:
+            raise ValueError("max_concurrent_tenants must be between 1 and 256")
+        if not 0.05 <= poll_interval_seconds <= 3600:
+            raise ValueError("poll_interval_seconds must be between 0.05 and 3600")
+        if not 0.1 <= idle_poll_interval_seconds <= 3600:
+            raise ValueError("idle_poll_interval_seconds must be between 0.1 and 3600")
+        identifier = worker_id or uuid.uuid4().hex
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", identifier):
+            raise ValueError("worker_id must be a stable identifier of 1..128 safe characters")
+        self._tenant_workers = dict(tenant_workers)
+        self.worker_id = identifier
+        self._batch_size_per_consumer = batch_size_per_consumer
+        self._lease_seconds = lease_seconds
+        self._max_concurrent_tenants = max_concurrent_tenants
+        self._poll_interval_seconds = float(poll_interval_seconds)
+        self._idle_poll_interval_seconds = float(idle_poll_interval_seconds)
+
+    async def run_once(self) -> tuple[RevocationWorkerTenantResult, ...]:
+        """Run one bounded polling cycle, isolating failures by tenant."""
+        semaphore = asyncio.Semaphore(self._max_concurrent_tenants)
+
+        async def run_tenant(
+            tenant_id: str, worker: RevocationPropagationWorker
+        ) -> RevocationWorkerTenantResult:
+            async with semaphore:
+                try:
+                    results = await worker.deliver_pending(
+                        tenant_id=tenant_id,
+                        limit_per_consumer=self._batch_size_per_consumer,
+                        lease_seconds=self._lease_seconds,
+                        worker_id=self.worker_id,
+                    )
+                    return RevocationWorkerTenantResult(
+                        tenant_id=tenant_id,
+                        consumer_results=tuple(results),
+                        error_code=None,
+                        error_digest=None,
+                        checked_at=datetime.now(UTC),
+                    )
+                except Exception as exc:  # noqa: BLE001 - isolate top-level tenant failures
+                    code = re.sub(r"[^a-z0-9_]+", "_", type(exc).__name__.lower()).strip("_")[:64]
+                    code = code if code and code[0].isalpha() else "worker_error"
+                    digest = hashlib.sha256(
+                        f"{type(exc).__name__}:{str(exc)[:2048]}".encode("utf-8", errors="replace")
+                    ).hexdigest()
+                    return RevocationWorkerTenantResult(
+                        tenant_id=tenant_id,
+                        consumer_results=None,
+                        error_code=code,
+                        error_digest=digest,
+                        checked_at=datetime.now(UTC),
+                    )
+
+        results = await asyncio.gather(*(
+            run_tenant(tenant_id, worker)
+            for tenant_id, worker in sorted(self._tenant_workers.items())
+        ))
+        return tuple(results)
+
+    async def run_forever(
+        self,
+        *,
+        stop_event: asyncio.Event,
+        on_cycle: Callable[[tuple[RevocationWorkerTenantResult, ...]], Any] | None = None,
+    ) -> None:
+        """Poll until the host sets stop_event; cancellation is propagated cleanly.
+
+        `on_cycle` may be a normal function or async callback. The host should use
+        it to export metrics/logs and should close its PostgresLedger pools only
+        after this coroutine has returned.
+        """
+        if not isinstance(stop_event, asyncio.Event):
+            raise TypeError("stop_event must be an asyncio.Event")
+        if on_cycle is not None and not callable(on_cycle):
+            raise TypeError("on_cycle must be callable")
+        while not stop_event.is_set():
+            results = await self.run_once()
+            if on_cycle is not None:
+                observed = on_cycle(results)
+                if inspect.isawaitable(observed):
+                    await observed
+            if stop_event.is_set():
+                break
+            has_work = any(result.attempted > 0 for result in results)
+            delay = self._poll_interval_seconds if has_work else self._idle_poll_interval_seconds
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=delay)
+            except TimeoutError:
+                continue
