@@ -1,6 +1,6 @@
 # Revocation delivery and atomic freshness enforcement v1
 
-This profile adds an ordered, tenant-scoped delivery contract over durable revocation events and acknowledgements. It is designed so action acceptance fails closed when a workload has not applied every currently durable revocation epoch.
+This profile defines the signed acknowledgement and fail-closed freshness contract over durable revocation events. The later `docs/revocation-outbox-v1.md` extends it with registered consumers, durable per-consumer queue rows, leases, retry/backoff, dead letters and operational health. Action acceptance fails closed when a workload has not applied every currently durable revocation epoch.
 
 ## Signed consumer acknowledgement
 
@@ -41,7 +41,7 @@ This establishes a database ordering guarantee: an action that holds the lock an
 ## Security and deployment limits
 
 - PostgreSQL stores signed revocation and acknowledgement evidence but does not verify those JWS signatures. The trusted worker verifies both before persistence.
-- Consumer identity registration, key rotation, outbound transports, scheduling, retries/backoff, dead-letter handling, alerting, and service-level objectives remain host-application responsibilities.
+- The consumer registry, public-key records, leases, retries/backoff, dead-letter state and queue-health query are implemented by migration 005. Tenant-admin authorization for registration, outbound transports, scheduling/supervision, alerting and service-level objectives remain host-application responsibilities.
 - No consumer daemon, external broker, independently operated witness, checkpoint gossip network, or production revocation service is deployed by this library change.
 - The code and migrations were exercised against disposable PostgreSQL. No migration was applied to the connected Supabase project or a production database.
 - The Merkle witness implementation remains a reference implementation; witness independence and external anchoring are not established by storing witness rows.
@@ -54,5 +54,6 @@ Apply the existing database baseline, then:
 2. `202611300002_distributed_delegation_revocation_transparency.sql`
 3. `202611300003_revocation_ack_exact_epoch.sql`
 4. `202611300004_atomic_revocation_action_linearization.sql`
+5. `202611300005_revocation_consumer_outbox_v1.sql`
 
 The last two migrations depend on the distributed evidence tables and revocation epoch RPC from migration 002. Rollback is intentionally separate and requires explicit destructive-operation approval.

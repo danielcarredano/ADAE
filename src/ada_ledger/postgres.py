@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -14,6 +15,8 @@ from .http_signatures import (
 )
 from .interop import VerifiedSpiffeJwtSvid
 from .revocation_delivery import (
+    RevocationDeliveryClaim,
+    RevocationDeliveryHealth,
     RevocationEvent,
     RevocationFreshnessError,
     RevocationFreshnessStatus,
@@ -379,31 +382,246 @@ class PostgresLedger:
                 raise
         return self._json_result(row, "revocation event")
 
-    async def append_revocation_ack(
-        self, *, tenant_id: str, event_digest: str, consumer_id: str,
-        consumer_epoch: int, ack_digest: str, signed_ack: str,
+    async def register_revocation_consumer(
+        self, *, tenant_id: str, consumer_id: str, display_name: str,
+        key_id: str, public_jwk: dict[str, Any],
     ) -> str:
-        """Persist a consumer-signed propagation acknowledgement; stale epochs are rejected."""
-        if not tenant_id or not consumer_id or consumer_epoch < 1 or not signed_ack:
-            raise ValueError("tenant, consumer identity, positive epoch, and signed acknowledgement are required")
-        self._require_sha256(event_digest, "event_digest")
-        self._require_sha256(ack_digest, "ack_digest")
+        """Register a tenant consumer and its public-only Ed25519 acknowledgement key.
+
+        Call only after tenant-administrator authorization and any required
+        out-of-band proof of control. The service-role database credential is
+        not itself a consumer registration approval workflow.
+        """
+        if not tenant_id or not consumer_id or not display_name or not key_id:
+            raise ValueError("tenant, consumer identity, display name and key ID are required")
+        if public_jwk.get("kid") != key_id or public_jwk.get("alg") != "EdDSA":
+            raise ValueError("consumer public JWK kid and algorithm must match the registration")
+        if "d" in public_jwk:
+            raise ValueError("consumer registration accepts public JWK material only")
+        ed25519_public_key_from_jwk(public_jwk)
+        thumbprint = jwk_thumbprint(public_jwk)
         async with self._pool.connection() as conn:
             try:
                 cursor = await conn.execute(
-                    """INSERT INTO public.ada_revocation_delivery_acks(
-                        tenant_id,event_digest,consumer_id,consumer_epoch,ack_digest,signed_ack
-                    ) VALUES (%s::uuid,%s,%s,%s,%s,%s) RETURNING id""",
-                    (tenant_id, event_digest, consumer_id, consumer_epoch, ack_digest, signed_ack),
+                    "SELECT public.ada_register_revocation_consumer_v1(%s::uuid,%s,%s,%s,%s::jsonb,%s)",
+                    (tenant_id, consumer_id, display_name, key_id,
+                     json.dumps(public_jwk, separators=(",", ":")), thumbprint),
                 )
                 row = await cursor.fetchone()
             except Exception as exc:
-                if getattr(exc, "sqlstate", None) in {"23514", "23503"}:
-                    raise LedgerRejected("PostgreSQL rejected the revocation acknowledgement") from exc
+                if getattr(exc, "sqlstate", None) in {"22023", "23505", "23503"}:
+                    raise LedgerRejected("PostgreSQL rejected the revocation consumer registration") from exc
+                raise
+        if not row or row[0] is None:
+            raise RuntimeError("PostgreSQL returned no revocation consumer identifier")
+        return str(row[0])
+
+    async def get_active_revocation_consumer_keys(
+        self, *, tenant_id: str, consumer_id: str
+    ) -> dict[str, dict[str, Any]]:
+        """Load active consumer public keys and revalidate their stored thumbprints."""
+        if not tenant_id or not consumer_id:
+            raise ValueError("tenant_id and consumer_id are required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT k.key_id,k.public_jwk,k.jwk_thumbprint
+                   FROM public.ada_revocation_consumer_keys k
+                   JOIN public.ada_revocation_consumers c
+                     ON c.tenant_id=k.tenant_id AND c.consumer_id=k.consumer_id
+                   WHERE k.tenant_id=%s::uuid AND k.consumer_id=%s
+                     AND k.status='active' AND c.status='active'
+                     AND k.valid_from<=clock_timestamp()
+                     AND (k.valid_until IS NULL OR k.valid_until>clock_timestamp())
+                   ORDER BY k.key_id""",
+                (tenant_id, consumer_id),
+            )
+            rows = await cursor.fetchall()
+        keys: dict[str, dict[str, Any]] = {}
+        for key_id, public_jwk, stored_thumbprint in rows:
+            if not isinstance(public_jwk, dict) or public_jwk.get("kid") != key_id:
+                raise LedgerRejected("registered revocation consumer key ID does not match its JWK")
+            if public_jwk.get("alg") != "EdDSA" or "d" in public_jwk:
+                raise LedgerRejected("registered revocation consumer key is not public Ed25519 material")
+            try:
+                ed25519_public_key_from_jwk(public_jwk)
+                actual_thumbprint = jwk_thumbprint(public_jwk)
+            except (TypeError, ValueError) as exc:
+                raise LedgerRejected("registered revocation consumer JWK is invalid") from exc
+            if actual_thumbprint != stored_thumbprint:
+                raise LedgerRejected("registered revocation consumer JWK thumbprint mismatch")
+            if key_id in keys:
+                raise LedgerRejected("duplicate active revocation consumer key ID")
+            keys[key_id] = public_jwk
+        if not keys:
+            raise LedgerRejected("revocation consumer has no active trusted acknowledgement keys")
+        return keys
+
+    async def set_revocation_consumer_status(
+        self, *, tenant_id: str, consumer_id: str, status: str
+    ) -> None:
+        if status not in {"active", "suspended", "revoked"}:
+            raise ValueError("status must be active, suspended or revoked")
+        async with self._pool.connection() as conn:
+            try:
+                await conn.execute(
+                    "SELECT public.ada_set_revocation_consumer_status_v1(%s::uuid,%s,%s)",
+                    (tenant_id, consumer_id, status),
+                )
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "23514", "P0002"}:
+                    raise LedgerRejected("PostgreSQL rejected the revocation consumer status change") from exc
+                raise
+
+    async def set_revocation_consumer_key_status(
+        self, *, tenant_id: str, consumer_id: str, key_id: str, status: str
+    ) -> None:
+        if status not in {"active", "retired", "revoked"}:
+            raise ValueError("key status must be active, retired or revoked")
+        async with self._pool.connection() as conn:
+            try:
+                await conn.execute(
+                    "SELECT public.ada_set_revocation_consumer_key_status_v1(%s::uuid,%s,%s,%s)",
+                    (tenant_id, consumer_id, key_id, status),
+                )
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "23514", "P0002"}:
+                    raise LedgerRejected("PostgreSQL rejected the revocation consumer key status change") from exc
+                raise
+
+    async def claim_revocation_deliveries(
+        self, *, tenant_id: str, consumer_id: str, worker_id: str,
+        batch_size: int = 50, lease_seconds: int = 60,
+    ) -> list[RevocationDeliveryClaim]:
+        if not tenant_id or not consumer_id or not worker_id:
+            raise ValueError("tenant, consumer and worker identities are required")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 1000:
+            raise ValueError("batch_size must be between 1 and 1000")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 1 and 3600")
+        async with self._pool.connection() as conn:
+            try:
+                cursor = await conn.execute(
+                    """SELECT delivery_id,tenant_id,consumer_id,epoch,revoked_digest,
+                              reason_code,effective_at,event_digest,previous_epoch_digest,
+                              signed_event,created_at,attempt_count,lease_until
+                       FROM public.ada_claim_revocation_deliveries_v1(%s::uuid,%s,%s,%s,%s)""",
+                    (tenant_id, consumer_id, worker_id, batch_size, lease_seconds),
+                )
+                rows = await cursor.fetchall()
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "P0001"}:
+                    raise LedgerRejected("PostgreSQL rejected the revocation delivery claim") from exc
+                raise
+        claims: list[RevocationDeliveryClaim] = []
+        for row in rows:
+            event = RevocationEvent(
+                tenant_id=row[1], epoch=int(row[3]), revoked_digest=row[4],
+                reason_code=row[5], effective_at=row[6], event_digest=row[7],
+                previous_epoch_digest=row[8], signed_event=row[9], created_at=row[10],
+            )
+            claims.append(RevocationDeliveryClaim(
+                delivery_id=str(row[0]), consumer_id=consumer_id,
+                worker_id=worker_id, event=event,
+                attempt_count=int(row[11]), lease_until=row[12],
+            ))
+        return claims
+
+    async def complete_revocation_delivery(
+        self, *, claim: RevocationDeliveryClaim, ack_digest: str, signed_ack: str
+    ) -> str:
+        self._require_sha256(ack_digest, "ack_digest")
+        if not signed_ack:
+            raise ValueError("signed_ack is required")
+        async with self._pool.connection() as conn:
+            try:
+                cursor = await conn.execute(
+                    """SELECT public.ada_complete_revocation_delivery_v1(
+                        %s::uuid,%s::uuid,%s,%s,%s,%s,%s,%s)""",
+                    (claim.event.tenant_id, claim.delivery_id, claim.worker_id,
+                     claim.consumer_id, claim.event.event_digest,
+                     claim.event.epoch, ack_digest, signed_ack),
+                )
+                row = await cursor.fetchone()
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"23514", "23503", "40001", "P0002"}:
+                    raise LedgerRejected("PostgreSQL rejected completion of the revocation delivery lease") from exc
                 raise
         if not row or row[0] is None:
             raise RuntimeError("PostgreSQL returned no revocation acknowledgement identifier")
         return str(row[0])
+
+    async def fail_revocation_delivery(
+        self, *, claim: RevocationDeliveryClaim, error_code: str,
+        error_digest: str, retry_after_seconds: int, max_attempts: int = 12,
+    ) -> str:
+        self._require_sha256(error_digest, "error_digest")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error_code or ""):
+            raise ValueError("error_code must be a normalized lowercase code")
+        async with self._pool.connection() as conn:
+            try:
+                cursor = await conn.execute(
+                    """SELECT public.ada_fail_revocation_delivery_v1(
+                        %s::uuid,%s::uuid,%s,%s,%s,%s,%s)""",
+                    (claim.event.tenant_id, claim.delivery_id, claim.worker_id,
+                     error_code, error_digest, retry_after_seconds, max_attempts),
+                )
+                row = await cursor.fetchone()
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "40001", "P0002"}:
+                    raise LedgerRejected("PostgreSQL rejected the revocation delivery failure transition") from exc
+                raise
+        if not row or row[0] not in {"pending", "dead_letter"}:
+            raise RuntimeError("PostgreSQL returned an invalid revocation delivery state")
+        return str(row[0])
+
+    async def requeue_revocation_dead_letter(
+        self, *, tenant_id: str, delivery_id: str, operator_id: str
+    ) -> None:
+        if not operator_id:
+            raise ValueError("operator_id is required")
+        async with self._pool.connection() as conn:
+            try:
+                await conn.execute(
+                    "SELECT public.ada_requeue_revocation_dead_letter_v1(%s::uuid,%s::uuid,%s)",
+                    (tenant_id, delivery_id, operator_id),
+                )
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "P0002"}:
+                    raise LedgerRejected("PostgreSQL rejected the dead-letter requeue") from exc
+                raise
+
+    async def get_revocation_delivery_health(
+        self, *, tenant_id: str, consumer_id: str | None = None
+    ) -> RevocationDeliveryHealth:
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM public.ada_revocation_delivery_health_v1(%s::uuid,%s)",
+                (tenant_id, consumer_id),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise RuntimeError("PostgreSQL returned no revocation delivery health row")
+        return RevocationDeliveryHealth(
+            pending_count=int(row[0]), in_flight_count=int(row[1]),
+            expired_lease_count=int(row[2]), delivered_count=int(row[3]),
+            dead_letter_count=int(row[4]), oldest_pending_at=row[5],
+            next_attempt_at=row[6], checked_at=row[7],
+        )
+
+    async def append_revocation_ack(
+        self, *, tenant_id: str, event_digest: str, consumer_id: str,
+        consumer_epoch: int, ack_digest: str, signed_ack: str,
+    ) -> str:
+        """Reject the legacy unleased acknowledgement path.
+
+        Use claim_revocation_deliveries() and complete_revocation_delivery();
+        the v1 direct insert path is intentionally disabled by migration 005.
+        """
+        raise LedgerRejected(
+            "direct acknowledgement insertion is disabled; complete a claimed outbox lease"
+        )
 
     async def list_pending_revocation_events(
         self, *, tenant_id: str, consumer_id: str, limit: int = 100

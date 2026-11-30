@@ -48,7 +48,9 @@ from .responsibility import (
 )
 from .revocation_delivery import (
     ConsumerDeliveryResult,
+    RevocationDeliveryClaim,
     RevocationDeliveryError,
+    RevocationDeliveryHealth,
     RevocationEvent,
     RevocationFreshnessError,
     RevocationFreshnessStatus,
@@ -112,7 +114,9 @@ __all__ = [
     "PostgresLedger",
     "ReplayDetected",
     "ResponsibilityBindingError",
+    "RevocationDeliveryClaim",
     "RevocationDeliveryError",
+    "RevocationDeliveryHealth",
     "RevocationEvent",
     "RevocationFreshnessError",
     "RevocationFreshnessStatus",

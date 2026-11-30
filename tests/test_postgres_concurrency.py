@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import threading
@@ -10,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ada_ledger.postgres import LedgerConflict, LedgerRejected, PostgresLedger
 from ada_ledger.revocation_delivery import RevocationFreshnessError
@@ -32,12 +35,14 @@ def prepare_database():
     distributed_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300002_distributed_delegation_revocation_transparency.sql").read_text()
     exact_ack_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300003_revocation_ack_exact_epoch.sql").read_text()
     atomic_revocation_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300004_atomic_revocation_action_linearization.sql").read_text()
+    durable_outbox_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300005_revocation_consumer_outbox_v1.sql").read_text()
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(fixture_sql)
         conn.execute(migration_sql)
         conn.execute(distributed_migration_sql)
         conn.execute(exact_ack_migration_sql)
         conn.execute(atomic_revocation_migration_sql)
+        conn.execute(durable_outbox_migration_sql)
     yield
 
 
@@ -55,6 +60,19 @@ def new_tenant() -> str:
             (tenant_id, f"test-{tenant_id}", user_id),
         )
     return str(tenant_id)
+
+
+def new_consumer_jwk(key_id: str):
+    private = Ed25519PrivateKey.generate()
+    raw = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_jwk = {
+        "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "kid": key_id,
+        "x": base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii"),
+    }
+    return private, public_jwk
 
 
 def call_bundle(tenant_id: str, nonce: str, agent: str, child_digest: str, action_jti: str,
@@ -375,14 +393,24 @@ def test_async_postgres_adapter_persists_all_distributed_evidence_records():
                 statement_jws="signed-delegator-statement-0001",
                 acceptance_jws="signed-delegatee-acceptance-0001",
             )
-            revocation = await ledger.append_revocation_event(
+            _, consumer_jwk = new_consumer_jwk("consumer-key-1")
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id="consumer-1",
+                display_name="Consumer One", key_id="consumer-key-1",
+                public_jwk=consumer_jwk,
+            )
+            await ledger.append_revocation_event(
                 tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
                 reason_code="operator_action", effective_at=datetime.now(UTC),
                 event_digest="b" * 64, signed_event="signed-revocation-event-0001",
             )
-            ack_id = await ledger.append_revocation_ack(
-                tenant_id=tenant_id, event_digest="b" * 64, consumer_id="consumer-1",
-                consumer_epoch=revocation["epoch"], ack_digest="c" * 64,
+            claims = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id="consumer-1",
+                worker_id="distributed-evidence-test", batch_size=10, lease_seconds=60,
+            )
+            assert len(claims) == 1
+            ack_id = await ledger.complete_revocation_delivery(
+                claim=claims[0], ack_digest="c" * 64,
                 signed_ack="signed-consumer-acknowledgement-0001",
             )
             leaf = await ledger.append_merkle_leaf(
@@ -416,27 +444,55 @@ def test_async_postgres_adapter_persists_all_distributed_evidence_records():
 
 def test_revocation_delivery_requires_contiguous_exact_epoch_acknowledgements():
     tenant_id = new_tenant()
+    consumer_id = "consumer-a"
+    _, consumer_jwk = new_consumer_jwk("consumer-key-a")
 
     async def run():
         ledger = PostgresLedger(DSN, min_size=1, max_size=2)
         await ledger.open()
         try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Consumer A", key_id="consumer-key-a",
+                public_jwk=consumer_jwk,
+            )
+            active_keys = await ledger.get_active_revocation_consumer_keys(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert set(active_keys) == {"consumer-key-a"}
+            await ledger.set_revocation_consumer_key_status(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                key_id="consumer-key-a", status="retired",
+            )
+            with pytest.raises(LedgerRejected, match="no active trusted acknowledgement keys"):
+                await ledger.get_active_revocation_consumer_keys(
+                    tenant_id=tenant_id, consumer_id=consumer_id
+                )
+            await ledger.set_revocation_consumer_key_status(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                key_id="consumer-key-a", status="active",
+            )
+            active_keys = await ledger.get_active_revocation_consumer_keys(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert set(active_keys) == {"consumer-key-a"}
             first = await ledger.append_revocation_event(
                 tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
                 reason_code="operator_action", effective_at=datetime.now(UTC),
                 event_digest="b" * 64, signed_event="signed-revocation-event-0001",
             )
-            second = await ledger.append_revocation_event(
+            await ledger.append_revocation_event(
                 tenant_id=tenant_id, expected_epoch=first["epoch"], revoked_digest="c" * 64,
                 reason_code="operator_action", effective_at=datetime.now(UTC),
                 event_digest="d" * 64, signed_event="signed-revocation-event-0002",
             )
-            pending = await ledger.list_pending_revocation_events(
-                tenant_id=tenant_id, consumer_id="consumer-a", limit=10
+            claims = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="watermark-test-worker", batch_size=10, lease_seconds=60,
             )
-            assert [event.epoch for event in pending] == [1, 2]
+            assert [claim.event.epoch for claim in claims] == [1]
             status = await ledger.get_revocation_freshness(
-                tenant_id=tenant_id, consumer_id="consumer-a"
+                tenant_id=tenant_id, consumer_id=consumer_id
             )
             assert status.current_epoch == 2
             assert status.acknowledged_epoch == 0
@@ -444,47 +500,53 @@ def test_revocation_delivery_requires_contiguous_exact_epoch_acknowledgements():
             with pytest.raises(RevocationFreshnessError):
                 status.assert_fresh(max_cache_age_seconds=5)
 
-            # A receipt for epoch 1 cannot claim that it applied epoch 2.
+            # An acknowledgement for epoch 1 cannot claim that it applied epoch 2.
             with psycopg.connect(DSN) as conn, pytest.raises(psycopg.Error) as wrong_epoch, conn.transaction():
                 conn.execute(
-                        """INSERT INTO public.ada_revocation_delivery_acks(
-                          tenant_id,event_digest,consumer_id,consumer_epoch,ack_digest,signed_ack
-                        ) VALUES(%s,%s,'consumer-a',2,%s,'signed-acknowledgement-wrong-epoch')""",
-                        (tenant_id, "b" * 64, "e" * 64),
-                    )
+                    """INSERT INTO public.ada_revocation_delivery_acks(
+                      tenant_id,event_digest,consumer_id,consumer_epoch,ack_digest,signed_ack
+                    ) VALUES(%s,%s,'consumer-a',2,%s,'signed-acknowledgement-wrong-epoch')""",
+                    (tenant_id, "b" * 64, "e" * 64),
+                )
             assert wrong_epoch.value.sqlstate == "23514"
 
-            await ledger.append_revocation_ack(
-                tenant_id=tenant_id, event_digest="d" * 64, consumer_id="consumer-a",
-                consumer_epoch=second["epoch"], ack_digest="f" * 64,
-                signed_ack="signed-acknowledgement-event-two",
-            )
-            # Out-of-order acknowledgement of epoch 2 does not advance the prefix.
-            status = await ledger.get_revocation_freshness(
-                tenant_id=tenant_id, consumer_id="consumer-a"
-            )
-            assert status.acknowledged_epoch == 0
-            assert status.pending_epoch == 1
-
-            await ledger.append_revocation_ack(
-                tenant_id=tenant_id, event_digest="b" * 64, consumer_id="consumer-a",
-                consumer_epoch=first["epoch"], ack_digest="1" * 64,
+            await ledger.complete_revocation_delivery(
+                claim=claims[0], ack_digest="1" * 64,
                 signed_ack="signed-acknowledgement-event-one",
             )
+            status = await ledger.get_revocation_freshness(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert status.acknowledged_epoch == 1
+            assert status.pending_epoch == 2
+
+            next_claim = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="watermark-test-worker", batch_size=10, lease_seconds=60,
+            )
+            assert len(next_claim) == 1 and next_claim[0].event.epoch == 2
+            await ledger.complete_revocation_delivery(
+                claim=next_claim[0], ack_digest="f" * 64,
+                signed_ack="signed-acknowledgement-event-two",
+            )
             status = await ledger.require_revocation_freshness(
-                tenant_id=tenant_id, consumer_id="consumer-a", max_cache_age_seconds=5
+                tenant_id=tenant_id, consumer_id=consumer_id, max_cache_age_seconds=5
             )
             assert status.current_epoch == 2
             assert status.acknowledged_epoch == 2
             assert status.pending_epoch is None
             assert await ledger.list_pending_revocation_events(
-                tenant_id=tenant_id, consumer_id="consumer-a", limit=10
+                tenant_id=tenant_id, consumer_id=consumer_id, limit=10
             ) == []
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.delivered_count == 2
+            assert health.pending_count == 0
         finally:
             await ledger.close()
 
     asyncio.run(run())
-
 
 
 def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledges_revocation():
@@ -510,6 +572,12 @@ def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledge
         ledger = PostgresLedger(DSN, min_size=1, max_size=2)
         await ledger.open()
         try:
+            _, consumer_jwk = new_consumer_jwk("consumer-key-atomic")
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Checkout worker", key_id="consumer-key-atomic",
+                public_jwk=consumer_jwk,
+            )
             event = await ledger.append_revocation_event(
                 tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
                 reason_code="operator_action", effective_at=datetime.now(UTC),
@@ -540,10 +608,14 @@ def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledge
                     (tenant_id,),
                 ).fetchone()[0] == 0
 
-            await ledger.append_revocation_ack(
-                tenant_id=tenant_id, event_digest=event["event_digest"],
-                consumer_id=consumer_id, consumer_epoch=event["epoch"],
-                ack_digest="e" * 64, signed_ack="signed-consumer-acknowledgement-atomic-0001",
+            claimed = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="atomic-gate-test-worker", batch_size=10, lease_seconds=60,
+            )
+            assert len(claimed) == 1 and claimed[0].event.event_digest == event["event_digest"]
+            await ledger.complete_revocation_delivery(
+                claim=claimed[0], ack_digest="e" * 64,
+                signed_ack="signed-consumer-acknowledgement-atomic-0001",
             )
 
             # A mismatched application identity or an expired SVID is rejected even
@@ -572,6 +644,335 @@ def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledge
                 verification=verification(consumer_id, datetime.now(UTC) + timedelta(minutes=5)),
             )
             assert result["accepted_actions"] == 1
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+
+def test_revocation_outbox_lease_recovery_dead_letter_and_operator_requeue():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/lease-test"
+    _, public_jwk = new_consumer_jwk("lease-consumer-key")
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=3)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Lease Test Worker", key_id="lease-consumer-key",
+                public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="1" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="2" * 64, signed_event="signed-revocation-event-lease-0001",
+            )
+
+            owner_a = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="lease-worker-a", batch_size=1, lease_seconds=1,
+            )
+            assert len(owner_a) == 1
+            assert owner_a[0].attempt_count == 1
+            assert await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="lease-worker-b", batch_size=1, lease_seconds=5,
+            ) == []
+
+            await asyncio.sleep(1.1)
+            owner_b = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="lease-worker-b", batch_size=1, lease_seconds=5,
+            )
+            assert len(owner_b) == 1
+            assert owner_b[0].delivery_id == owner_a[0].delivery_id
+            assert owner_b[0].attempt_count == 2
+
+            # A late response from the expired owner cannot complete a lease
+            # that has already been claimed by another worker.
+            with pytest.raises(LedgerRejected, match="completion"):
+                await ledger.complete_revocation_delivery(
+                    claim=owner_a[0], ack_digest="3" * 64,
+                    signed_ack="signed-ack-from-expired-worker-0001",
+                )
+
+            outcome = await ledger.fail_revocation_delivery(
+                claim=owner_b[0], error_code="transport_timeout",
+                error_digest="4" * 64, retry_after_seconds=1, max_attempts=2,
+            )
+            assert outcome == "dead_letter"
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.dead_letter_count == 1
+            assert health.pending_count == 0
+
+            with psycopg.connect(DSN) as conn:
+                delivery_id = conn.execute(
+                    "SELECT delivery_id FROM public.ada_revocation_delivery_outbox WHERE tenant_id=%s AND consumer_id=%s",
+                    (tenant_id, consumer_id),
+                ).fetchone()[0]
+                outcomes = conn.execute(
+                    "SELECT outcome FROM public.ada_revocation_delivery_attempts WHERE tenant_id=%s ORDER BY created_at",
+                    (tenant_id,),
+                ).fetchall()
+                assert [row[0] for row in outcomes] == [
+                    "claimed", "claimed", "dead_lettered"
+                ]
+
+            await ledger.requeue_revocation_dead_letter(
+                tenant_id=tenant_id, delivery_id=str(delivery_id), operator_id="tenant-admin-123"
+            )
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.pending_count == 1
+            assert health.dead_letter_count == 0
+
+            owner_c = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="lease-worker-c", batch_size=1, lease_seconds=60,
+            )
+            assert len(owner_c) == 1
+            assert owner_c[0].attempt_count == 1
+            await ledger.complete_revocation_delivery(
+                claim=owner_c[0], ack_digest="5" * 64,
+                signed_ack="signed-ack-after-operator-requeue-0001",
+            )
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.delivered_count == 1
+            assert health.pending_count == 0
+            assert health.dead_letter_count == 0
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+
+def test_revocation_outbox_claims_are_unique_across_concurrent_workers():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/concurrency-test"
+    _, public_jwk = new_consumer_jwk("concurrent-consumer-key")
+
+    async def run():
+        ledger_a = PostgresLedger(DSN, min_size=1, max_size=2)
+        ledger_b = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger_a.open()
+        await ledger_b.open()
+        try:
+            await ledger_a.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Concurrent Worker", key_id="concurrent-consumer-key",
+                public_jwk=public_jwk,
+            )
+            await ledger_a.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="6" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="7" * 64, signed_event="signed-revocation-event-concurrent-0001",
+            )
+            await ledger_a.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=1, revoked_digest="8" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="9" * 64, signed_event="signed-revocation-event-concurrent-0002",
+            )
+            batch_a, batch_b = await asyncio.gather(
+                ledger_a.claim_revocation_deliveries(
+                    tenant_id=tenant_id, consumer_id=consumer_id,
+                    worker_id="concurrent-worker-a", batch_size=1, lease_seconds=60,
+                ),
+                ledger_b.claim_revocation_deliveries(
+                    tenant_id=tenant_id, consumer_id=consumer_id,
+                    worker_id="concurrent-worker-b", batch_size=1, lease_seconds=60,
+                ),
+            )
+            claims = batch_a + batch_b
+            assert len(claims) == 1
+            assert claims[0].event.epoch == 1
+            await ledger_a.complete_revocation_delivery(
+                claim=claims[0], ack_digest="a" * 64,
+                signed_ack="signed-concurrent-worker-first-event-0001",
+            )
+            next_claim = await ledger_b.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="concurrent-worker-b", batch_size=1, lease_seconds=60,
+            )
+            assert len(next_claim) == 1
+            assert next_claim[0].event.epoch == 2
+            assert next_claim[0].delivery_id != claims[0].delivery_id
+        finally:
+            await ledger_a.close()
+            await ledger_b.close()
+
+    asyncio.run(run())
+
+
+def test_suspended_consumer_is_backfilled_when_reactivated():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/restart-test"
+    _, public_jwk = new_consumer_jwk("restart-consumer-key")
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Restart Worker", key_id="restart-consumer-key",
+                public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="b" * 64, signed_event="signed-revocation-event-restart-0001",
+            )
+            await ledger.set_revocation_consumer_status(
+                tenant_id=tenant_id, consumer_id=consumer_id, status="suspended"
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=1, revoked_digest="c" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="d" * 64, signed_event="signed-revocation-event-restart-0002",
+            )
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.pending_count == 1
+            await ledger.set_revocation_consumer_status(
+                tenant_id=tenant_id, consumer_id=consumer_id, status="active"
+            )
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.pending_count == 2
+            first_claim = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="restart-worker", batch_size=10, lease_seconds=60,
+            )
+            assert len(first_claim) == 1 and first_claim[0].event.epoch == 1
+            await ledger.complete_revocation_delivery(
+                claim=first_claim[0], ack_digest="e" * 64,
+                signed_ack="signed-restart-worker-epoch-one-0001",
+            )
+            second_claim = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="restart-worker", batch_size=10, lease_seconds=60,
+            )
+            assert len(second_claim) == 1 and second_claim[0].event.epoch == 2
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+
+def test_exhausted_expired_lease_moves_to_dead_letter_without_extra_attempt():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/expired-final-attempt"
+    _, public_jwk = new_consumer_jwk("expired-consumer-key")
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Expired Final Attempt", key_id="expired-consumer-key",
+                public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="f" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="0" * 64, signed_event="signed-revocation-event-final-lease-0001",
+            )
+            with psycopg.connect(DSN) as conn:
+                conn.execute(
+                    "UPDATE public.ada_revocation_delivery_outbox SET max_attempts=1 WHERE tenant_id=%s AND consumer_id=%s",
+                    (tenant_id, consumer_id),
+                )
+            claimed = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="final-attempt-worker", batch_size=1, lease_seconds=1,
+            )
+            assert len(claimed) == 1 and claimed[0].attempt_count == 1
+            await asyncio.sleep(1.1)
+            assert await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id="recovery-worker", batch_size=1, lease_seconds=5,
+            ) == []
+            health = await ledger.get_revocation_delivery_health(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            assert health.dead_letter_count == 1
+            with psycopg.connect(DSN) as conn:
+                rows = conn.execute(
+                    "SELECT outcome,worker_id,error_code FROM public.ada_revocation_delivery_attempts WHERE tenant_id=%s ORDER BY created_at",
+                    (tenant_id,),
+                ).fetchall()
+            assert rows == [
+                ("claimed", "final-attempt-worker", None),
+                ("dead_lettered", "lease-expiry-reaper", "lease_expired"),
+            ]
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+
+def test_revocation_outbox_service_role_has_select_and_rpc_but_no_direct_dml():
+    with psycopg.connect(DSN) as conn:
+        privileges = conn.execute(
+            """SELECT
+              has_table_privilege('service_role','public.ada_revocation_delivery_outbox','SELECT'),
+              has_table_privilege('service_role','public.ada_revocation_delivery_outbox','INSERT'),
+              has_table_privilege('service_role','public.ada_revocation_delivery_outbox','UPDATE'),
+              has_table_privilege('service_role','public.ada_revocation_delivery_outbox','DELETE'),
+              has_table_privilege('service_role','public.ada_revocation_delivery_attempts','INSERT'),
+              has_table_privilege('service_role','public.ada_revocation_delivery_acks','INSERT'),
+              has_function_privilege('service_role','public.ada_claim_revocation_deliveries_v1(uuid,text,text,integer,integer)','EXECUTE'),
+              has_function_privilege('service_role','public.ada_complete_revocation_delivery_v1(uuid,uuid,text,text,text,bigint,text,text)','EXECUTE'),
+              has_function_privilege('service_role','public.ada_fail_revocation_delivery_v1(uuid,uuid,text,text,text,integer,integer)','EXECUTE')"""
+        ).fetchone()
+    assert privileges == (True, False, False, False, False, False, True, True, True)
+
+
+
+def test_revoked_consumer_and_key_statuses_are_terminal():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/terminal-test"
+    _, public_jwk = new_consumer_jwk("terminal-key")
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Terminal Test", key_id="terminal-key",
+                public_jwk=public_jwk,
+            )
+            await ledger.set_revocation_consumer_key_status(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                key_id="terminal-key", status="revoked",
+            )
+            with pytest.raises(LedgerRejected, match="key status change"):
+                await ledger.set_revocation_consumer_key_status(
+                    tenant_id=tenant_id, consumer_id=consumer_id,
+                    key_id="terminal-key", status="active",
+                )
+            await ledger.set_revocation_consumer_status(
+                tenant_id=tenant_id, consumer_id=consumer_id, status="revoked"
+            )
+            with pytest.raises(LedgerRejected, match="status change"):
+                await ledger.set_revocation_consumer_status(
+                    tenant_id=tenant_id, consumer_id=consumer_id, status="active"
+                )
+            with pytest.raises(LedgerRejected, match="no active trusted acknowledgement keys"):
+                await ledger.get_active_revocation_consumer_keys(
+                    tenant_id=tenant_id, consumer_id=consumer_id
+                )
         finally:
             await ledger.close()
 

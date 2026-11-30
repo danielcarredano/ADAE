@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ada_ledger.revocation_delivery import (
+    RevocationDeliveryClaim,
     RevocationDeliveryError,
     RevocationEvent,
     RevocationFreshnessError,
@@ -221,17 +222,42 @@ class FakeConsumer:
 class FakeLedger:
     events: list[RevocationEvent]
     acknowledgements: list[tuple[str, int]] = field(default_factory=list)
+    failures: list[tuple[str, str, int]] = field(default_factory=list)
 
-    async def list_pending_revocation_events(self, *, tenant_id: str, consumer_id: str, limit: int = 100):
+    async def claim_revocation_deliveries(
+        self, *, tenant_id: str, consumer_id: str, worker_id: str,
+        batch_size: int = 50, lease_seconds: int = 60,
+    ):
         acked = {digest for digest, _ in self.acknowledgements}
-        return [e for e in self.events if e.tenant_id == tenant_id and e.event_digest not in acked][:limit]
+        claims = []
+        for event in self.events:
+            if event.tenant_id == tenant_id and event.event_digest not in acked:
+                claims.append(RevocationDeliveryClaim(
+                    delivery_id=f"delivery-{event.epoch}", consumer_id=consumer_id,
+                    worker_id=worker_id, event=event, attempt_count=1,
+                    lease_until=datetime.now(UTC) + timedelta(seconds=lease_seconds),
+                ))
+            if len(claims) >= batch_size:
+                break
+        return claims
 
-    async def append_revocation_ack(
-        self, *, tenant_id: str, event_digest: str, consumer_id: str,
-        consumer_epoch: int, ack_digest: str, signed_ack: str,
+    async def get_active_revocation_consumer_keys(self, *, tenant_id: str, consumer_id: str):
+        raise AssertionError("the worker should use the explicitly supplied trusted key mapping")
+
+    async def complete_revocation_delivery(self, *, claim, ack_digest: str, signed_ack: str):
+        self.acknowledgements.append((claim.event.event_digest, claim.event.epoch))
+        return f"ack-{claim.event.epoch}"
+
+    async def fail_revocation_delivery(
+        self, *, claim, error_code: str, error_digest: str,
+        retry_after_seconds: int, max_attempts: int = 12,
     ) -> str:
-        self.acknowledgements.append((event_digest, consumer_epoch))
-        return f"ack-{consumer_epoch}"
+        state = "dead_letter" if claim.attempt_count >= max_attempts else "pending"
+        self.failures.append((error_code, error_digest, retry_after_seconds))
+        return state
+
+    async def get_revocation_delivery_health(self, *, tenant_id: str, consumer_id: str | None = None):
+        raise AssertionError("queue health is exercised by the PostgreSQL integration suite")
 
     async def get_revocation_freshness(self, *, tenant_id: str, consumer_id: str):
         acked = {epoch for _, epoch in self.acknowledgements}
@@ -279,6 +305,8 @@ async def test_worker_delivers_in_order_verifies_ack_and_persists_watermark() ->
     assert len(result) == 1
     assert result[0].attempted == 2
     assert result[0].acknowledged == 2
+    assert result[0].retried == 0
+    assert result[0].dead_lettered == 0
     assert result[0].is_fresh is True
     assert [epoch for _, epoch in ledger.acknowledgements] == [1, 2]
 
@@ -298,7 +326,54 @@ async def test_worker_does_not_deliver_when_event_claims_do_not_match_durable_ro
             "iss": "urn:authority:revocation", "jti": "revocation-id-0001",
         },
     )
-    with pytest.raises(RevocationDeliveryError, match="do not match"):
-        await worker.deliver_pending(tenant_id="tenant-1")
+    result = await worker.deliver_pending(tenant_id="tenant-1")
+    assert result[0].retried == 1
+    assert result[0].acknowledged == 0
     assert consumer.applied == []
     assert ledger.acknowledgements == []
+    assert ledger.failures[0][0] == "revocationdeliveryerror"
+
+
+class FailingConsumer:
+    consumer_id = "consumer-a"
+
+    async def deliver_revocation(self, event: RevocationEvent) -> str:
+        raise OSError("temporary transport outage for test")
+
+
+@pytest.mark.asyncio
+async def test_worker_schedules_retry_without_recording_raw_transport_error():
+    signer = Ed25519TestSigner()
+    event = make_event(1)
+    ledger = FakeLedger([event])
+
+    def verify_event(item: RevocationEvent) -> dict[str, Any]:
+        return {
+            "tenant_id": item.tenant_id,
+            "subject_digest": f"sha256:{item.revoked_digest}",
+            "reason_code": item.reason_code,
+            "effective_at": int(item.effective_at.timestamp()),
+            "iss": "urn:authority:revocation",
+            "jti": "revocation-id-retry-test",
+        }
+
+    worker = RevocationPropagationWorker(
+        ledger=ledger,
+        consumers={"consumer-a": FailingConsumer()},
+        trusted_consumer_keys={"consumer-a": {signer.kid: signer.public_jwk()}},
+        event_verifier=verify_event,
+        max_attempts=3,
+    )
+    result = await worker.deliver_pending(tenant_id="tenant-1", worker_id="retry-worker-1")
+    assert result[0].attempted == 1
+    assert result[0].acknowledged == 0
+    assert result[0].retried == 1
+    assert result[0].dead_lettered == 0
+    assert result[0].is_fresh is False
+    assert ledger.acknowledgements == []
+    assert len(ledger.failures) == 1
+    error_code, error_digest, retry_after = ledger.failures[0]
+    assert error_code == "oserror"
+    assert len(error_digest) == 64
+    assert 1 <= retry_after <= 86400
+    assert "temporary transport outage" not in error_digest

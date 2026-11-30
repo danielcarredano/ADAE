@@ -4,6 +4,7 @@ import base64
 import hashlib
 import re
 import secrets
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -78,6 +79,40 @@ class RevocationEvent:
         for field, value in (("effective_at", self.effective_at), ("created_at", self.created_at)):
             if not isinstance(value, datetime) or value.tzinfo is None:
                 raise ValueError(f"{field} must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class RevocationDeliveryClaim:
+    """One queue item leased to exactly one worker instance."""
+
+    delivery_id: str
+    consumer_id: str
+    worker_id: str
+    event: RevocationEvent
+    attempt_count: int
+    lease_until: datetime
+
+    def __post_init__(self) -> None:
+        if not self.delivery_id or not self.consumer_id or not self.worker_id:
+            raise ValueError("delivery_id, consumer_id and worker_id are required")
+        if isinstance(self.attempt_count, bool) or not isinstance(self.attempt_count, int) or self.attempt_count < 1:
+            raise ValueError("attempt_count must be a positive integer")
+        if self.lease_until.tzinfo is None:
+            raise ValueError("lease_until must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class RevocationDeliveryHealth:
+    """Point-in-time queue summary returned directly by PostgreSQL."""
+
+    pending_count: int
+    in_flight_count: int
+    expired_lease_count: int
+    delivered_count: int
+    dead_letter_count: int
+    oldest_pending_at: datetime | None
+    next_attempt_at: datetime | None
+    checked_at: datetime
 
 
 @dataclass(frozen=True)
@@ -167,14 +202,27 @@ class RevocationConsumer(Protocol):
 
 
 class RevocationLedger(Protocol):
-    async def list_pending_revocation_events(
-        self, *, tenant_id: str, consumer_id: str, limit: int = 100
-    ) -> list[RevocationEvent]: ...
+    async def claim_revocation_deliveries(
+        self, *, tenant_id: str, consumer_id: str, worker_id: str,
+        batch_size: int = 50, lease_seconds: int = 60,
+    ) -> list[RevocationDeliveryClaim]: ...
 
-    async def append_revocation_ack(
-        self, *, tenant_id: str, event_digest: str, consumer_id: str,
-        consumer_epoch: int, ack_digest: str, signed_ack: str,
+    async def get_active_revocation_consumer_keys(
+        self, *, tenant_id: str, consumer_id: str
+    ) -> dict[str, Mapping[str, Any]]: ...
+
+    async def complete_revocation_delivery(
+        self, *, claim: RevocationDeliveryClaim, ack_digest: str, signed_ack: str
     ) -> str: ...
+
+    async def fail_revocation_delivery(
+        self, *, claim: RevocationDeliveryClaim, error_code: str,
+        error_digest: str, retry_after_seconds: int, max_attempts: int = 12,
+    ) -> str: ...
+
+    async def get_revocation_delivery_health(
+        self, *, tenant_id: str, consumer_id: str | None = None
+    ) -> RevocationDeliveryHealth: ...
 
     async def get_revocation_freshness(
         self, *, tenant_id: str, consumer_id: str
@@ -187,6 +235,8 @@ class ConsumerDeliveryResult:
     consumer_id: str
     attempted: int
     acknowledged: int
+    retried: int
+    dead_lettered: int
     current_epoch: int
     acknowledged_epoch: int
     is_fresh: bool
@@ -341,13 +391,11 @@ def assert_revocation_event_claims(event: RevocationEvent, claims: Mapping[str, 
 
 
 class RevocationPropagationWorker:
-    """Explicitly invoked, retry-safe event delivery coordinator.
+    """Explicitly invoked durable outbox coordinator.
 
-    This is a library worker, not a daemon or queue consumer. The host application
-    supplies durable consumer transports and a verifier that validates each
-    revocation JWS against the tenant's currently trusted revocation authority.
-    Consumers must apply events idempotently by (tenant_id, event_digest) before
-    signing their acknowledgement.
+    The host supplies network transports and an event verifier. PostgreSQL owns
+    queue claims, leases, retries and dead-letter state; each consumer must apply
+    revocations idempotently by (tenant_id,event_digest) before acknowledging.
     """
 
     def __init__(
@@ -355,73 +403,129 @@ class RevocationPropagationWorker:
         *,
         ledger: RevocationLedger,
         consumers: Mapping[str, RevocationConsumer],
-        trusted_consumer_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        trusted_consumer_keys: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
         event_verifier: Callable[[RevocationEvent], Mapping[str, Any]],
         ack_max_age_seconds: int = 300,
+        max_attempts: int = 12,
     ) -> None:
         if not consumers:
             raise ValueError("at least one revocation consumer is required")
         if not callable(event_verifier):
             raise TypeError("event_verifier callback is required")
-        if ack_max_age_seconds < 1:
+        if isinstance(ack_max_age_seconds, bool) or not isinstance(ack_max_age_seconds, int) or ack_max_age_seconds < 1:
             raise ValueError("ack_max_age_seconds must be positive")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 100:
+            raise ValueError("max_attempts must be between 1 and 100")
         for consumer_id, consumer in consumers.items():
             if not consumer_id or getattr(consumer, "consumer_id", None) != consumer_id:
                 raise ValueError("consumer mapping key must match the adapter consumer_id")
-            if consumer_id not in trusted_consumer_keys:
-                raise ValueError(f"consumer {consumer_id} has no trusted acknowledgement key set")
         self._ledger = ledger
         self._consumers = dict(consumers)
-        self._trusted_consumer_keys = dict(trusted_consumer_keys)
+        self._trusted_consumer_keys = dict(trusted_consumer_keys or {})
         self._event_verifier = event_verifier
         self._ack_max_age_seconds = ack_max_age_seconds
+        self._max_attempts = max_attempts
 
     async def deliver_pending(
-        self, *, tenant_id: str, limit_per_consumer: int = 100
+        self,
+        *,
+        tenant_id: str,
+        limit_per_consumer: int = 100,
+        lease_seconds: int = 60,
+        worker_id: str | None = None,
     ) -> tuple[ConsumerDeliveryResult, ...]:
+        """Claim due outbox rows, deliver in epoch order, and persist retry outcomes."""
         if not tenant_id:
             raise ValueError("tenant_id is required")
         if isinstance(limit_per_consumer, bool) or not isinstance(limit_per_consumer, int) or not 1 <= limit_per_consumer <= 1000:
             raise ValueError("limit_per_consumer must be between 1 and 1000")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 1 and 3600")
+        current_worker = worker_id or uuid.uuid4().hex
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", current_worker):
+            raise ValueError("worker_id must be a stable non-empty identifier")
+
         results: list[ConsumerDeliveryResult] = []
         for consumer_id, consumer in sorted(self._consumers.items()):
-            events = await self._ledger.list_pending_revocation_events(
-                tenant_id=tenant_id, consumer_id=consumer_id, limit=limit_per_consumer
-            )
+            keys = self._trusted_consumer_keys.get(consumer_id)
+            if keys is None:
+                # Resolve trusted keys before leasing work so a configuration
+                # error cannot strand an otherwise deliverable row in-flight.
+                keys = await self._ledger.get_active_revocation_consumer_keys(
+                    tenant_id=tenant_id, consumer_id=consumer_id
+                )
             acknowledged = 0
-            for event in events:
-                if event.tenant_id != tenant_id:
-                    raise RevocationDeliveryError("ledger returned a cross-tenant revocation event")
-                claims = self._event_verifier(event)
-                assert_revocation_event_claims(event, claims)
-                signed_ack = await consumer.deliver_revocation(event)
-                verified_ack = verify_revocation_ack_jws(
-                    signed_ack,
-                    trusted_consumer_keys=self._trusted_consumer_keys[consumer_id],
-                    expected_tenant_id=tenant_id,
-                    expected_consumer_id=consumer_id,
-                    expected_event_digest=event.event_digest,
-                    expected_consumer_epoch=event.epoch,
-                    max_age_seconds=self._ack_max_age_seconds,
+            retried = 0
+            dead_lettered = 0
+            attempted = 0
+            # Claim only the next epoch. Complete it before claiming the next so
+            # a failed event never leaves later epochs leased or delivered out of order.
+            while attempted < limit_per_consumer:
+                claims = await self._ledger.claim_revocation_deliveries(
+                    tenant_id=tenant_id,
+                    consumer_id=consumer_id,
+                    worker_id=current_worker,
+                    batch_size=1,
+                    lease_seconds=lease_seconds,
                 )
-                ack_digest = hashlib.sha256(signed_ack.encode("ascii", errors="strict")).hexdigest()
-                await self._ledger.append_revocation_ack(
-                    tenant_id=verified_ack.tenant_id,
-                    event_digest=verified_ack.event_digest,
-                    consumer_id=verified_ack.consumer_id,
-                    consumer_epoch=verified_ack.consumer_epoch,
-                    ack_digest=ack_digest,
-                    signed_ack=signed_ack,
-                )
-                acknowledged += 1
+                if not claims:
+                    break
+                claim = claims[0]
+                attempted += 1
+                try:
+                    event = claim.event
+                    if event.tenant_id != tenant_id:
+                        raise RevocationDeliveryError("ledger returned a cross-tenant revocation event")
+                    claims_payload = self._event_verifier(event)
+                    assert_revocation_event_claims(event, claims_payload)
+                    signed_ack = await consumer.deliver_revocation(event)
+                    verify_revocation_ack_jws(
+                        signed_ack,
+                        trusted_consumer_keys=keys,
+                        expected_tenant_id=tenant_id,
+                        expected_consumer_id=consumer_id,
+                        expected_event_digest=event.event_digest,
+                        expected_consumer_epoch=event.epoch,
+                        max_age_seconds=self._ack_max_age_seconds,
+                    )
+                    ack_digest = hashlib.sha256(signed_ack.encode("ascii", errors="strict")).hexdigest()
+                    await self._ledger.complete_revocation_delivery(
+                        claim=claim, ack_digest=ack_digest, signed_ack=signed_ack
+                    )
+                    acknowledged += 1
+                except Exception as exc:  # noqa: BLE001 - transport and verifier failures are retryable
+                    # Never persist untrusted exception text. Keep only a normalized
+                    # code and a digest for later operator correlation.
+                    code = re.sub(r"[^a-z0-9_]+", "_", type(exc).__name__.lower()).strip("_")[:64]
+                    code = code if code and code[0].isalpha() else "delivery_error"
+                    error_digest = hashlib.sha256(
+                        f"{type(exc).__name__}:{str(exc)[:2048]}".encode("utf-8", errors="replace")
+                    ).hexdigest()
+                    exponent = min(max(claim.attempt_count - 1, 0), 16)
+                    delay = min(86400, (2**exponent) + secrets.randbelow(7))
+                    outcome = await self._ledger.fail_revocation_delivery(
+                        claim=claim,
+                        error_code=code,
+                        error_digest=error_digest,
+                        retry_after_seconds=max(1, delay),
+                        max_attempts=self._max_attempts,
+                    )
+                    if outcome == "dead_letter":
+                        dead_lettered += 1
+                    else:
+                        retried += 1
+                    break
+
             status = await self._ledger.get_revocation_freshness(
                 tenant_id=tenant_id, consumer_id=consumer_id
             )
             results.append(ConsumerDeliveryResult(
                 tenant_id=tenant_id,
                 consumer_id=consumer_id,
-                attempted=len(events),
+                attempted=attempted,
                 acknowledged=acknowledged,
+                retried=retried,
+                dead_lettered=dead_lettered,
                 current_epoch=status.current_epoch,
                 acknowledged_epoch=status.acknowledged_epoch,
                 is_fresh=(status.history_integrity_ok and status.current_epoch == status.acknowledged_epoch),
