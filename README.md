@@ -4,13 +4,13 @@ This package is the shared transactional persistence and signing-provider layer 
 
 ## Transaction model
 
-`PostgresLedger.consume_bundle()` performs one call to `public.ada_consume_action_bundle_v2`. The PostgreSQL function is the atomic commit boundary. It consumes a tenant-scoped one-time nonce, locks action-chain heads in deterministic order, persists signed call/spend ceilings on first use, enforces cumulative ceilings across verifier instances, appends action receipts, and stores evidence and verification records. The existing audit trigger appends the audit event.
+`PostgresLedger.consume_bundle()` performs one call to `public.ada_consume_action_bundle_v3` and requires the authenticated workload `consumer_id`. The PostgreSQL function is the atomic commit boundary. It shares a tenant-scoped advisory lock with revocation writes, requires exact acknowledgements for every current revocation epoch, rechecks the SVID and signed nonce expiry under that lock, consumes the tenant-scoped one-time nonce, locks action-chain heads in deterministic order, persists signed call/spend ceilings on first use, enforces cumulative ceilings across verifier instances, appends action receipts, and stores evidence and verification records. The existing audit trigger appends the audit event.
 
 Any error rolls back all writes made by that function invocation. The database, not process-local Python state, arbitrates concurrent workers.
 
 ## Security boundary
 
-The calling verifier must complete signature verification, issuer/trust-anchor validation, principal authorization, capability attenuation, expiration, audience, and revocation checks before calling the ledger. The service-role database credential is backend-only and must never be shipped to a client. The SQL function is `SECURITY INVOKER`, and execution is granted only to `service_role`.
+The calling verifier must complete signature verification, issuer/trust-anchor validation, principal authorization, capability attenuation, SVID signature/tenant/audience validation, and revocation JWS verification before calling the ledger. A five-second database freshness preflight rejects stale consumers early; the v3 SQL function then rechecks every exact event acknowledgement under the same tenant lock as revocation append, so the final action/revocation ordering is enforced by PostgreSQL. The service-role database credential is backend-only and must never be shipped to a client. The SQL function is `SECURITY INVOKER`, and execution is granted only to `service_role`.
 
 The nonce is a tenant-scoped, one-time replay/idempotency token with a maximum ten-minute lifetime. Generate it with a cryptographically secure random source and bind it to the signed request context. Expired nonce rows require a controlled retention/partitioning policy; do not grant clients DELETE access to the append-only ledger.
 
@@ -76,7 +76,7 @@ effective = compute_revocation_cascade(
 )
 ```
 
-The dependency graph must be built from verified signed delegation and identity records. Pass only payloads returned by `verify_revocation_jws`; the graph evaluator itself does not verify JWS signatures. This is deterministic local evaluation, not yet a distributed revocation service. Signed monotonic epochs, external checkpoints, propagation acknowledgments, cache freshness enforcement, and atomic revocation/action linearization remain future work. See `docs/cascading-revocation-profile-v1.md`.
+The dependency graph must be built from verified signed delegation and identity records. Pass only payloads returned by `verify_revocation_jws`; the graph evaluator itself does not verify JWS signatures. The graph evaluator is deterministic local evaluation. The delivery reference layer adds consumer-signed exact-epoch acknowledgements, ordered pending-event reads, a fail-closed freshness watermark, and an atomic action/revocation lock shared by v3 action commit and revocation append. See `docs/revocation-delivery-v1.md`. A running transport worker, consumer registry, retry scheduler, and independently operated witnesses are not deployed by this library.
 
 ## Dual-layer network and application identity binding
 
@@ -110,9 +110,9 @@ A gateway may carry an application principal different from its own network iden
 
 ## Distributed persistence for delegation and revocation
 
-`migrations/202611300002_distributed_delegation_revocation_transparency.sql` adds eight tenant-scoped append-only tables for delegation graph edges, cross-layer hop receipts, dual-signature responsibility records, monotonic revocation epochs/events, propagation acknowledgements, Merkle leaves, and witness checkpoints. `PostgresLedger` exposes typed append methods for these records. PostgreSQL serializes revocation epoch and Merkle index allocation, rejects graph cycles, validates acknowledgement epoch bounds, and enforces per-witness checkpoint chaining. Authenticated users receive membership-scoped read-only access; trusted service workers append through restricted methods/RPCs.
+`migrations/202611300002_distributed_delegation_revocation_transparency.sql` adds eight tenant-scoped append-only tables for delegation graph edges, cross-layer hop receipts, dual-signature responsibility records, monotonic revocation epochs/events, propagation acknowledgements, Merkle leaves, and witness checkpoints. `PostgresLedger` exposes typed append methods plus ordered pending-event and freshness queries. Migration 003 makes acknowledgement epoch binding exact. Migration 004 installs `ada_consume_action_bundle_v3`, which shares a tenant-scoped transaction advisory lock with revocation appends and refuses to consume the nonce or action receipt until the authenticated workload has acknowledged every current epoch. It also rechecks the request nonce and SVID expiry after obtaining the lock.
 
-The database stores exact signed evidence but does not validate JWS signatures or prove witness independence. The trusted application must verify revocation, responsibility, acknowledgement, and witness signatures before persistence. See `docs/distributed-persistence-v1.md` for the trust boundary and operational limits.
+`RevocationPropagationWorker` is an explicit orchestration interface: the host supplies durable consumer transports, an independently trusted consumer-key mapping, and a revocation JWS verifier. It verifies returned consumer acknowledgements before persistence and expects consumers to be idempotent. No scheduler, broker, consumer daemon, external witness operators, or production transport is deployed. PostgreSQL stores exact signed evidence but does not validate JWS signatures itself. See `docs/distributed-persistence-v1.md` and `docs/revocation-delivery-v1.md` for the trust boundary and operational limits.
 
 ## Responsibility and acceptance binding
 
@@ -184,7 +184,7 @@ pip install .
 
 Use the direct PostgreSQL endpoint for long-lived workers, or the Supabase transaction pooler for short-lived/serverless workers. Transaction-pooler compatibility is supported by disabling psycopg prepared statements (`prepare_threshold=None`). Configure `sslmode=verify-full` and a trusted CA certificate in production.
 
-Apply `migrations/202611300001_shared_postgres_ledger_v2.sql` through the controlled migration pipeline before deploying this adapter. The migration revokes the older non-nonce-consuming function from `service_role`; deploy the new adapter and SQL migration as one coordinated release.
+Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300004_atomic_revocation_action_linearization.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
 
 ## Concurrency verification
 

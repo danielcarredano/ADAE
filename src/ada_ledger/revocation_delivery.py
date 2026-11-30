@@ -1,0 +1,429 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+import secrets
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from .canonical_json import canonicalize_json, parse_json_strict
+from .trust import ed25519_public_key_from_jwk
+
+
+class RevocationDeliveryError(RuntimeError):
+    """A revocation event or consumer acknowledgement failed verification/delivery."""
+
+
+class RevocationFreshnessError(RevocationDeliveryError):
+    """A consumer's durable revocation view is incomplete, corrupt, or too old."""
+
+
+_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_B64URL = re.compile(r"^[A-Za-z0-9_-]+$")
+_ACK_PROFILE = "adae-revocation-ack/1"
+_ACK_TYP = "adae-revocation-ack+jws"
+
+
+def _encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _decode(value: str, field: str) -> bytes:
+    if not isinstance(value, str) or not _B64URL.fullmatch(value):
+        raise RevocationDeliveryError(f"{field} is not canonical base64url")
+    try:
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except (ValueError, base64.binascii.Error) as exc:
+        raise RevocationDeliveryError(f"{field} is not valid base64url") from exc
+    if _encode(raw) != value:
+        raise RevocationDeliveryError(f"{field} is not canonical base64url")
+    return raw
+
+
+def _require_digest(value: str, field: str) -> None:
+    if not isinstance(value, str) or not _SHA256.fullmatch(value):
+        raise ValueError(f"{field} must be a lowercase SHA-256 hex digest")
+
+
+@dataclass(frozen=True)
+class RevocationEvent:
+    """One durable, tenant-scoped revocation event returned by the ledger."""
+
+    tenant_id: str
+    epoch: int
+    revoked_digest: str
+    reason_code: str
+    effective_at: datetime
+    event_digest: str
+    previous_epoch_digest: str | None
+    signed_event: str
+    created_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.tenant_id:
+            raise ValueError("tenant_id is required")
+        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 1:
+            raise ValueError("epoch must be a positive integer")
+        _require_digest(self.revoked_digest, "revoked_digest")
+        _require_digest(self.event_digest, "event_digest")
+        if self.previous_epoch_digest is not None:
+            _require_digest(self.previous_epoch_digest, "previous_epoch_digest")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", self.reason_code or ""):
+            raise ValueError("reason_code is invalid")
+        if not isinstance(self.signed_event, str) or not 16 <= len(self.signed_event) <= 65536:
+            raise ValueError("signed_event must contain 16..65536 characters")
+        for field, value in (("effective_at", self.effective_at), ("created_at", self.created_at)):
+            if not isinstance(value, datetime) or value.tzinfo is None:
+                raise ValueError(f"{field} must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class VerifiedRevocationAck:
+    tenant_id: str
+    consumer_id: str
+    event_digest: str
+    consumer_epoch: int
+    issued_at: int
+    jti: str
+    key_id: str
+
+
+@dataclass(frozen=True)
+class RevocationFreshnessStatus:
+    """Database-derived consumer watermark; callers must enforce its cache TTL."""
+
+    tenant_id: str
+    consumer_id: str
+    current_epoch: int
+    acknowledged_epoch: int
+    latest_event_digest: str | None
+    checked_at: datetime
+    history_integrity_ok: bool
+    pending_epoch: int | None
+    last_ack_received_at: datetime | None
+
+    def assert_fresh(
+        self,
+        *,
+        max_cache_age_seconds: int = 5,
+        now: datetime | None = None,
+        clock_skew_seconds: int = 30,
+    ) -> None:
+        """Reject stale, incomplete, future-dated, or internally inconsistent state.
+
+        The checked_at field must come directly from the trusted ledger query. Do
+        not deserialize a client-provided status and treat it as authoritative.
+        """
+        if isinstance(max_cache_age_seconds, bool) or not isinstance(max_cache_age_seconds, int) or max_cache_age_seconds < 0:
+            raise ValueError("max_cache_age_seconds must be a non-negative integer")
+        if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or clock_skew_seconds < 0:
+            raise ValueError("clock_skew_seconds must be a non-negative integer")
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if self.checked_at.tzinfo is None:
+            raise RevocationFreshnessError("ledger freshness check has no timezone")
+        if not self.history_integrity_ok:
+            raise RevocationFreshnessError("revocation epoch history is incomplete or inconsistent")
+        if self.current_epoch < 0 or self.acknowledged_epoch < 0:
+            raise RevocationFreshnessError("revocation watermark contains a negative epoch")
+        if self.acknowledged_epoch > self.current_epoch:
+            raise RevocationFreshnessError("consumer watermark is ahead of the durable revocation head")
+        if self.acknowledged_epoch != self.current_epoch:
+            raise RevocationFreshnessError(
+                f"consumer has acknowledged through epoch {self.acknowledged_epoch}; "
+                f"durable epoch {self.current_epoch} is not fully applied"
+            )
+        if self.current_epoch == 0 and self.latest_event_digest is not None:
+            raise RevocationFreshnessError("empty revocation history has a non-empty head digest")
+        if self.current_epoch > 0:
+            try:
+                _require_digest(self.latest_event_digest or "", "latest_event_digest")
+            except ValueError as exc:
+                raise RevocationFreshnessError("durable revocation head digest is invalid") from exc
+        age = (current.astimezone(UTC) - self.checked_at.astimezone(UTC)).total_seconds()
+        if age < -clock_skew_seconds:
+            raise RevocationFreshnessError("ledger freshness check is unexpectedly future-dated")
+        if age > max_cache_age_seconds:
+            raise RevocationFreshnessError(
+                f"revocation status cache age {int(age)}s exceeds {max_cache_age_seconds}s"
+            )
+
+
+class RevocationAckSigner(Protocol):
+    kid: str
+
+    def sign(self, message: bytes) -> bytes: ...
+
+
+class RevocationConsumer(Protocol):
+    consumer_id: str
+
+    async def deliver_revocation(self, event: RevocationEvent) -> str:
+        """Apply idempotently, then return a signed acknowledgement JWS."""
+
+
+class RevocationLedger(Protocol):
+    async def list_pending_revocation_events(
+        self, *, tenant_id: str, consumer_id: str, limit: int = 100
+    ) -> list[RevocationEvent]: ...
+
+    async def append_revocation_ack(
+        self, *, tenant_id: str, event_digest: str, consumer_id: str,
+        consumer_epoch: int, ack_digest: str, signed_ack: str,
+    ) -> str: ...
+
+    async def get_revocation_freshness(
+        self, *, tenant_id: str, consumer_id: str
+    ) -> RevocationFreshnessStatus: ...
+
+
+@dataclass(frozen=True)
+class ConsumerDeliveryResult:
+    tenant_id: str
+    consumer_id: str
+    attempted: int
+    acknowledged: int
+    current_epoch: int
+    acknowledged_epoch: int
+    is_fresh: bool
+
+
+def create_revocation_ack_jws(
+    *,
+    signer: RevocationAckSigner,
+    key_id: str,
+    tenant_id: str,
+    consumer_id: str,
+    event_digest: str,
+    consumer_epoch: int,
+    issued_at: datetime | None = None,
+    jti: str | None = None,
+) -> str:
+    """Create an EdDSA acknowledgement binding the exact event and epoch."""
+    if not key_id or not tenant_id or not consumer_id:
+        raise ValueError("key_id, tenant_id, and consumer_id are required")
+    _require_digest(event_digest, "event_digest")
+    if isinstance(consumer_epoch, bool) or not isinstance(consumer_epoch, int) or consumer_epoch < 1:
+        raise ValueError("consumer_epoch must be a positive integer")
+    if getattr(signer, "kid", key_id) != key_id:
+        raise ValueError("signer key ID does not match protected JWS kid")
+    current = issued_at or datetime.now(UTC)
+    if current.tzinfo is None:
+        raise ValueError("issued_at must be timezone-aware")
+    header = {"alg": "EdDSA", "kid": key_id, "typ": _ACK_TYP}
+    payload = {
+        "profile": _ACK_PROFILE,
+        "tenant_id": tenant_id,
+        "consumer_id": consumer_id,
+        "event_digest": event_digest,
+        "consumer_epoch": consumer_epoch,
+        "issued_at": int(current.astimezone(UTC).timestamp()),
+        "jti": jti or secrets.token_urlsafe(24),
+    }
+    protected = _encode(canonicalize_json(header))
+    encoded_payload = _encode(canonicalize_json(payload))
+    signing_input = f"{protected}.{encoded_payload}".encode("ascii")
+    signature = signer.sign(signing_input)
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise RevocationDeliveryError("Ed25519 signer did not return a 64-byte signature")
+    return f"{protected}.{encoded_payload}.{_encode(signature)}"
+
+
+def verify_revocation_ack_jws(
+    compact_jws: str,
+    *,
+    trusted_consumer_keys: Mapping[str, Mapping[str, Any]],
+    expected_tenant_id: str,
+    expected_consumer_id: str,
+    expected_event_digest: str,
+    expected_consumer_epoch: int,
+    now: datetime | None = None,
+    max_age_seconds: int = 300,
+    clock_skew_seconds: int = 30,
+) -> VerifiedRevocationAck:
+    """Verify the consumer's EdDSA acknowledgement and exact event binding."""
+    if not isinstance(compact_jws, str) or len(compact_jws) > 8192:
+        raise RevocationDeliveryError("revocation acknowledgement JWS is missing or too large")
+    parts = compact_jws.split(".")
+    if len(parts) != 3:
+        raise RevocationDeliveryError("revocation acknowledgement must be compact JWS")
+    header = parse_json_strict(_decode(parts[0], "protected header"))
+    payload = parse_json_strict(_decode(parts[1], "payload"))
+    signature = _decode(parts[2], "signature")
+    if not isinstance(header, dict) or set(header) != {"alg", "kid", "typ"}:
+        raise RevocationDeliveryError("revocation acknowledgement header has unexpected fields")
+    if header.get("alg") != "EdDSA" or header.get("typ") != _ACK_TYP:
+        raise RevocationDeliveryError("unsupported revocation acknowledgement JWS profile")
+    key_id = header.get("kid")
+    if not isinstance(key_id, str) or not key_id:
+        raise RevocationDeliveryError("revocation acknowledgement key ID is missing")
+    jwk = trusted_consumer_keys.get(key_id)
+    if not isinstance(jwk, Mapping):
+        raise RevocationDeliveryError("revocation acknowledgement key is not trusted")
+    if jwk.get("kid", key_id) != key_id or jwk.get("alg", "EdDSA") != "EdDSA":
+        raise RevocationDeliveryError("trusted acknowledgement JWK key ID or algorithm mismatch")
+    if len(signature) != 64:
+        raise RevocationDeliveryError("revocation acknowledgement signature must be 64 bytes")
+    try:
+        public_key = ed25519_public_key_from_jwk(jwk)
+        public_key.verify(signature, f"{parts[0]}.{parts[1]}".encode("ascii"))
+    except Exception as exc:
+        raise RevocationDeliveryError("revocation acknowledgement signature did not verify") from exc
+
+    required = {
+        "profile", "tenant_id", "consumer_id", "event_digest", "consumer_epoch", "issued_at", "jti"
+    }
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise RevocationDeliveryError("revocation acknowledgement payload has missing or unknown fields")
+    if payload.get("profile") != _ACK_PROFILE:
+        raise RevocationDeliveryError("unsupported revocation acknowledgement payload profile")
+    if payload.get("tenant_id") != expected_tenant_id:
+        raise RevocationDeliveryError("revocation acknowledgement tenant mismatch")
+    if payload.get("consumer_id") != expected_consumer_id:
+        raise RevocationDeliveryError("revocation acknowledgement consumer mismatch")
+    if payload.get("event_digest") != expected_event_digest:
+        raise RevocationDeliveryError("revocation acknowledgement event digest mismatch")
+    if payload.get("consumer_epoch") != expected_consumer_epoch:
+        raise RevocationDeliveryError("revocation acknowledgement epoch mismatch")
+    issued = payload.get("issued_at")
+    jti = payload.get("jti")
+    if isinstance(issued, bool) or not isinstance(issued, int) or issued < 0:
+        raise RevocationDeliveryError("revocation acknowledgement issued_at must be a non-negative integer")
+    if not isinstance(jti, str) or not 16 <= len(jti) <= 128:
+        raise RevocationDeliveryError("revocation acknowledgement jti must contain 16..128 characters")
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds < 1:
+        raise ValueError("max_age_seconds must be a positive integer")
+    if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or clock_skew_seconds < 0:
+        raise ValueError("clock_skew_seconds must be a non-negative integer")
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    current_epoch = int(current.astimezone(UTC).timestamp())
+    if issued > current_epoch + clock_skew_seconds:
+        raise RevocationDeliveryError("revocation acknowledgement is future-dated")
+    if current_epoch - issued > max_age_seconds:
+        raise RevocationDeliveryError("revocation acknowledgement has expired")
+    _require_digest(expected_event_digest, "expected_event_digest")
+    return VerifiedRevocationAck(
+        tenant_id=expected_tenant_id,
+        consumer_id=expected_consumer_id,
+        event_digest=expected_event_digest,
+        consumer_epoch=expected_consumer_epoch,
+        issued_at=issued,
+        jti=jti,
+        key_id=key_id,
+    )
+
+
+def assert_revocation_event_claims(event: RevocationEvent, claims: Mapping[str, Any]) -> None:
+    """Bind an independently verified revocation JWS to its durable ledger row."""
+    if not isinstance(claims, Mapping):
+        raise RevocationDeliveryError("revocation event verifier returned no claims mapping")
+    expected_effective_at = int(event.effective_at.astimezone(UTC).timestamp())
+    subject_digest = claims.get("subject_digest")
+    if isinstance(subject_digest, str):
+        subject_digest = subject_digest.removeprefix("sha256:")
+    if (
+        claims.get("tenant_id") != event.tenant_id
+        or subject_digest != event.revoked_digest
+        or claims.get("reason_code") != event.reason_code
+        or claims.get("effective_at") != expected_effective_at
+        or not isinstance(claims.get("iss"), str)
+        or not claims.get("iss")
+        or not isinstance(claims.get("jti"), str)
+        or not claims.get("jti")
+    ):
+        raise RevocationDeliveryError("verified revocation claims do not match the durable event")
+
+
+class RevocationPropagationWorker:
+    """Explicitly invoked, retry-safe event delivery coordinator.
+
+    This is a library worker, not a daemon or queue consumer. The host application
+    supplies durable consumer transports and a verifier that validates each
+    revocation JWS against the tenant's currently trusted revocation authority.
+    Consumers must apply events idempotently by (tenant_id, event_digest) before
+    signing their acknowledgement.
+    """
+
+    def __init__(
+        self,
+        *,
+        ledger: RevocationLedger,
+        consumers: Mapping[str, RevocationConsumer],
+        trusted_consumer_keys: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        event_verifier: Callable[[RevocationEvent], Mapping[str, Any]],
+        ack_max_age_seconds: int = 300,
+    ) -> None:
+        if not consumers:
+            raise ValueError("at least one revocation consumer is required")
+        if not callable(event_verifier):
+            raise TypeError("event_verifier callback is required")
+        if ack_max_age_seconds < 1:
+            raise ValueError("ack_max_age_seconds must be positive")
+        for consumer_id, consumer in consumers.items():
+            if not consumer_id or getattr(consumer, "consumer_id", None) != consumer_id:
+                raise ValueError("consumer mapping key must match the adapter consumer_id")
+            if consumer_id not in trusted_consumer_keys:
+                raise ValueError(f"consumer {consumer_id} has no trusted acknowledgement key set")
+        self._ledger = ledger
+        self._consumers = dict(consumers)
+        self._trusted_consumer_keys = dict(trusted_consumer_keys)
+        self._event_verifier = event_verifier
+        self._ack_max_age_seconds = ack_max_age_seconds
+
+    async def deliver_pending(
+        self, *, tenant_id: str, limit_per_consumer: int = 100
+    ) -> tuple[ConsumerDeliveryResult, ...]:
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        if isinstance(limit_per_consumer, bool) or not isinstance(limit_per_consumer, int) or not 1 <= limit_per_consumer <= 1000:
+            raise ValueError("limit_per_consumer must be between 1 and 1000")
+        results: list[ConsumerDeliveryResult] = []
+        for consumer_id, consumer in sorted(self._consumers.items()):
+            events = await self._ledger.list_pending_revocation_events(
+                tenant_id=tenant_id, consumer_id=consumer_id, limit=limit_per_consumer
+            )
+            acknowledged = 0
+            for event in events:
+                if event.tenant_id != tenant_id:
+                    raise RevocationDeliveryError("ledger returned a cross-tenant revocation event")
+                claims = self._event_verifier(event)
+                assert_revocation_event_claims(event, claims)
+                signed_ack = await consumer.deliver_revocation(event)
+                verified_ack = verify_revocation_ack_jws(
+                    signed_ack,
+                    trusted_consumer_keys=self._trusted_consumer_keys[consumer_id],
+                    expected_tenant_id=tenant_id,
+                    expected_consumer_id=consumer_id,
+                    expected_event_digest=event.event_digest,
+                    expected_consumer_epoch=event.epoch,
+                    max_age_seconds=self._ack_max_age_seconds,
+                )
+                ack_digest = hashlib.sha256(signed_ack.encode("ascii", errors="strict")).hexdigest()
+                await self._ledger.append_revocation_ack(
+                    tenant_id=verified_ack.tenant_id,
+                    event_digest=verified_ack.event_digest,
+                    consumer_id=verified_ack.consumer_id,
+                    consumer_epoch=verified_ack.consumer_epoch,
+                    ack_digest=ack_digest,
+                    signed_ack=signed_ack,
+                )
+                acknowledged += 1
+            status = await self._ledger.get_revocation_freshness(
+                tenant_id=tenant_id, consumer_id=consumer_id
+            )
+            results.append(ConsumerDeliveryResult(
+                tenant_id=tenant_id,
+                consumer_id=consumer_id,
+                attempted=len(events),
+                acknowledged=acknowledged,
+                current_epoch=status.current_epoch,
+                acknowledged_epoch=status.acknowledged_epoch,
+                is_fresh=(status.history_integrity_ok and status.current_epoch == status.acknowledged_epoch),
+            ))
+        return tuple(results)

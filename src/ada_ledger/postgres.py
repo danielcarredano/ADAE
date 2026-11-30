@@ -13,6 +13,11 @@ from .http_signatures import (
     verify_http_message,
 )
 from .interop import VerifiedSpiffeJwtSvid
+from .revocation_delivery import (
+    RevocationEvent,
+    RevocationFreshnessError,
+    RevocationFreshnessStatus,
+)
 from .trust import ed25519_public_key_from_jwk, jwk_thumbprint
 
 
@@ -132,6 +137,16 @@ class PostgresLedger:
             raise LedgerRejected("SPIFFE JWT-SVID must have only the ADAE action API audience")
         if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= datetime.now(UTC):
             raise LedgerRejected("SPIFFE JWT-SVID is expired")
+        try:
+            await self.require_revocation_freshness(
+                tenant_id=tenant_id,
+                consumer_id=verified_svid.spiffe_id.value,
+                max_cache_age_seconds=5,
+            )
+        except RevocationFreshnessError as exc:
+            raise LedgerRejected(
+                "executor revocation state is incomplete or stale; action acceptance is blocked"
+            ) from exc
         public_keys = await self.resolve_executor_public_keys(
             tenant_id=tenant_id,
             spiffe_id=verified_svid.spiffe_id.value,
@@ -233,6 +248,7 @@ class PostgresLedger:
             nonce_expires_at=nonce_expires_at,
             actions=actions,
             delegations=delegations,
+            consumer_id=(principal_identity or {}).get("spiffe_id", ""),
             evidence=evidence_value,
             verification=verification_record,
         )
@@ -389,6 +405,116 @@ class PostgresLedger:
             raise RuntimeError("PostgreSQL returned no revocation acknowledgement identifier")
         return str(row[0])
 
+    async def list_pending_revocation_events(
+        self, *, tenant_id: str, consumer_id: str, limit: int = 100
+    ) -> list[RevocationEvent]:
+        """Read unacknowledged events in epoch order for an idempotent consumer."""
+        if not tenant_id or not consumer_id:
+            raise ValueError("tenant_id and consumer_id are required")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT e.tenant_id::text,e.epoch,e.revoked_digest,e.reason_code,
+                          e.effective_at,e.event_digest,ep.previous_epoch_digest,
+                          e.signed_event,e.created_at
+                   FROM public.ada_revocation_events e
+                   JOIN public.ada_revocation_epochs ep
+                     ON ep.tenant_id=e.tenant_id AND ep.epoch=e.epoch
+                    AND ep.event_digest=e.event_digest
+                   WHERE e.tenant_id=%s::uuid
+                     AND NOT EXISTS (
+                       SELECT 1 FROM public.ada_revocation_delivery_acks a
+                       WHERE a.tenant_id=e.tenant_id AND a.event_digest=e.event_digest
+                         AND a.consumer_id=%s
+                     )
+                   ORDER BY e.epoch ASC LIMIT %s""",
+                (tenant_id, consumer_id, limit),
+            )
+            rows = await cursor.fetchall()
+        return [RevocationEvent(*row) for row in rows]
+
+    async def get_revocation_freshness(
+        self, *, tenant_id: str, consumer_id: str
+    ) -> RevocationFreshnessStatus:
+        """Read the durable head and the consumer's contiguous acknowledged prefix.
+
+        A single database statement provides one consistent snapshot. Missing
+        acknowledgement rows, deleted/gapped history, or a broken digest chain
+        are represented as not-fresh state and must block protected actions.
+        """
+        if not tenant_id or not consumer_id:
+            raise ValueError("tenant_id and consumer_id are required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """WITH epoch_chain AS (
+                     SELECT epoch,event_digest,previous_epoch_digest,
+                            lag(event_digest) OVER (ORDER BY epoch) AS prior_digest
+                     FROM public.ada_revocation_epochs WHERE tenant_id=%s::uuid
+                   ), epoch_summary AS (
+                     SELECT count(*)::bigint AS epoch_count,
+                            coalesce(max(epoch),0)::bigint AS latest_epoch,
+                            (array_agg(event_digest ORDER BY epoch DESC))[1] AS latest_digest,
+                            count(*) FILTER (
+                              WHERE (epoch=1 AND previous_epoch_digest IS NOT NULL)
+                                 OR (epoch>1 AND previous_epoch_digest IS DISTINCT FROM prior_digest)
+                            )::bigint AS broken_links
+                     FROM epoch_chain
+                   ), event_summary AS (
+                     SELECT count(*)::bigint AS event_count
+                     FROM public.ada_revocation_events WHERE tenant_id=%s::uuid
+                   ), pending AS (
+                     SELECT min(e.epoch)::bigint AS pending_epoch
+                     FROM public.ada_revocation_events e
+                     WHERE e.tenant_id=%s::uuid
+                       AND NOT EXISTS (
+                         SELECT 1 FROM public.ada_revocation_delivery_acks a
+                         WHERE a.tenant_id=e.tenant_id AND a.event_digest=e.event_digest
+                           AND a.consumer_id=%s
+                       )
+                   ), acknowledgements AS (
+                     SELECT max(received_at) AS last_ack_received_at
+                     FROM public.ada_revocation_delivery_acks
+                     WHERE tenant_id=%s::uuid AND consumer_id=%s
+                   )
+                   SELECT s.latest_epoch,
+                          CASE WHEN p.pending_epoch IS NULL THEN s.latest_epoch
+                               ELSE p.pending_epoch-1 END AS acknowledged_epoch,
+                          s.latest_digest,clock_timestamp() AS checked_at,
+                          (s.epoch_count=s.latest_epoch
+                           AND es.event_count=s.epoch_count
+                           AND s.broken_links=0) AS history_integrity_ok,
+                          p.pending_epoch,a.last_ack_received_at
+                   FROM epoch_summary s CROSS JOIN event_summary es
+                   CROSS JOIN pending p CROSS JOIN acknowledgements a""",
+                (tenant_id, tenant_id, tenant_id, consumer_id, tenant_id, consumer_id),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise RuntimeError("PostgreSQL returned no revocation freshness status")
+        return RevocationFreshnessStatus(
+            tenant_id=tenant_id,
+            consumer_id=consumer_id,
+            current_epoch=int(row[0]),
+            acknowledged_epoch=int(row[1]),
+            latest_event_digest=row[2],
+            checked_at=row[3],
+            history_integrity_ok=bool(row[4]),
+            pending_epoch=None if row[5] is None else int(row[5]),
+            last_ack_received_at=row[6],
+        )
+
+    async def require_revocation_freshness(
+        self, *, tenant_id: str, consumer_id: str,
+        max_cache_age_seconds: int = 5,
+    ) -> RevocationFreshnessStatus:
+        """Fail closed unless this consumer has the current durable revocation head."""
+        status = await self.get_revocation_freshness(
+            tenant_id=tenant_id, consumer_id=consumer_id
+        )
+        status.assert_fresh(max_cache_age_seconds=max_cache_age_seconds)
+        return status
+
     async def append_merkle_leaf(
         self, *, tenant_id: str, expected_tree_size: int, leaf_hash_value: str,
         record_kind: str, record_digest: str,
@@ -455,13 +581,16 @@ class PostgresLedger:
         nonce_expires_at: datetime,
         actions: list[dict[str, Any]],
         delegations: list[dict[str, Any]],
+        consumer_id: str,
         evidence: list[dict[str, Any]] | None = None,
         verification: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Atomically consume one verified bundle in the shared ledger.
+        """Atomically consume a verified bundle after checking revocation state.
 
-        Cryptographic verification must happen before this call. The nonce is
-        a unique, one-time idempotency/replay token scoped to the tenant.
+        consumer_id must be derived from the authenticated, verified workload
+        identity. PostgreSQL rechecks every exact-epoch acknowledgement under
+        the same tenant advisory lock as revocation append; this is the final
+        fail-closed race guard, not a replacement for JWS/trust verification.
         """
         if not tenant_id or not nonce or len(nonce) < 16:
             raise ValueError("tenant_id and a nonce of at least 16 characters are required")
@@ -473,6 +602,8 @@ class PostgresLedger:
             raise ValueError("nonce expiry must be in the next 10 minutes")
         if not actions or not delegations:
             raise ValueError("actions and delegations must be non-empty")
+        if not isinstance(consumer_id, str) or not 1 <= len(consumer_id) <= 512:
+            raise ValueError("consumer_id must be an authenticated workload identity")
 
         payload = (
             tenant_id,
@@ -480,12 +611,13 @@ class PostgresLedger:
             expiry,
             json.dumps(actions, separators=(",", ":"), ensure_ascii=False),
             json.dumps(delegations, separators=(",", ":"), ensure_ascii=False),
+            consumer_id,
             json.dumps(evidence or [], separators=(",", ":"), ensure_ascii=False),
             json.dumps(verification or {}, separators=(",", ":"), ensure_ascii=False),
         )
-        statement = """SELECT public.ada_consume_action_bundle_v2(
+        statement = """SELECT public.ada_consume_action_bundle_v3(
             %s::uuid, %s::text, %s::timestamptz, %s::jsonb,
-            %s::jsonb, %s::jsonb, %s::jsonb
+            %s::jsonb, %s::text, %s::jsonb, %s::jsonb
         ) AS result"""
 
         async with self._pool.connection() as conn:

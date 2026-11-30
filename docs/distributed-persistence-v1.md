@@ -6,7 +6,7 @@ This migration adds eight tenant-scoped, append-only evidence tables without cha
 - `ada_hop_receipts` stores per-hop network/application identity binding evidence.
 - `ada_responsibility_bindings` stores the delegator statement and delegatee acceptance digests, key IDs, terms, and exact compact JWS values.
 - `ada_revocation_epochs` and `ada_revocation_events` store a monotonic per-tenant revocation sequence and its signed events.
-- `ada_revocation_delivery_acks` stores consumer-signed propagation acknowledgements.
+- `ada_revocation_delivery_acks` stores consumer-signed propagation acknowledgements. Migration 003 requires each acknowledgement to cover the exact event epoch, preventing a later epoch from hiding an earlier gap.
 - `ada_merkle_leaves` stores tenant-scoped transparency leaves.
 - `ada_witness_checkpoints` stores witness signatures over tree checkpoints.
 
@@ -23,8 +23,8 @@ All eight tables enable RLS. Authenticated tenant members receive read-only acce
 - Uniqueness constraints prevent duplicate edges, hop positions, receipt digests, responsibility acceptances, event epochs, consumer acknowledgements, leaf positions, and per-witness checkpoints.
 - Merkle leaf `tree_size` is constrained to `leaf_index + 1` for the append record represented by that row.
 - Revocation event/epoch rows are linked by a tenant/epoch/event-digest foreign key.
-- Independent witness operation, checkpoint gossip, external durable storage, signature verification, propagation delivery, and fail-closed cache freshness enforcement are not deployed by this migration.
+- Independent witness operation, checkpoint gossip, external durable storage, and network transport are not deployed by this migration. The reference delivery coordinator and fail-closed consumer freshness path are implemented by subsequent migrations 003 and 004; see `docs/revocation-delivery-v1.md`.
 
 ## Apply and rollback
 
-Apply only after the existing baseline and `202611300001_shared_postgres_ledger_v2.sql` have been installed in a disposable test database. The migration itself was exercised on PostgreSQL 16; the exported current-state baseline contains PostgreSQL 17 `GRANT MAINTAIN` statements and therefore requires PostgreSQL 17+ for an unmodified full replay. Do not run this migration against the connected Supabase project as part of this work. The migration is additive; rollback is a separate, explicitly approved destructive operation and is intentionally not included.
+Apply only after the existing baseline and `202611300001_shared_postgres_ledger_v2.sql` have been installed in a disposable test database, then apply migrations 003 and 004 in order. The exported current-state baseline contains PostgreSQL 17 `GRANT MAINTAIN` statements and therefore requires PostgreSQL 17+ for an unmodified full replay. Do not run these migrations against the connected Supabase project as part of this work. The migrations are additive; rollback is a separate, explicitly approved destructive operation and is intentionally not included.

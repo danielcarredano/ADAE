@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from ada_ledger.postgres import LedgerConflict, PostgresLedger
+from ada_ledger.postgres import LedgerConflict, LedgerRejected, PostgresLedger
+from ada_ledger.revocation_delivery import RevocationFreshnessError
 
 try:
     import psycopg
@@ -29,10 +30,14 @@ def prepare_database():
     fixture_sql = Path(__file__).with_name("postgres_fixture.sql").read_text()
     migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300001_shared_postgres_ledger_v2.sql").read_text()
     distributed_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300002_distributed_delegation_revocation_transparency.sql").read_text()
+    exact_ack_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300003_revocation_ack_exact_epoch.sql").read_text()
+    atomic_revocation_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300004_atomic_revocation_action_linearization.sql").read_text()
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(fixture_sql)
         conn.execute(migration_sql)
         conn.execute(distributed_migration_sql)
+        conn.execute(exact_ack_migration_sql)
+        conn.execute(atomic_revocation_migration_sql)
     yield
 
 
@@ -65,10 +70,22 @@ def call_bundle(tenant_id: str, nonce: str, agent: str, child_digest: str, actio
     if barrier:
         barrier.wait(timeout=10)
     with psycopg.connect(DSN) as conn, conn.transaction():
+        verification = {
+            "bundle_digest": "bundle-test-digest",
+            "profile_version": "adae-test-v1",
+            "trust_policy_version": "policy-test-v1",
+            "result_digest": "verification-test-digest",
+            "result_json": {},
+            "spiffe_identity": {
+                "spiffe_id": "test-consumer",
+                "svid_expires_at": int((datetime.now(UTC) + timedelta(minutes=5)).timestamp()),
+                "svid_audience": ["adae-action-api"],
+            }
+        }
         cur = conn.execute(
-            "SELECT public.ada_consume_action_bundle_v2(%s,%s,%s,%s::jsonb,%s::jsonb,'[]'::jsonb,'{}'::jsonb)",
+            "SELECT public.ada_consume_action_bundle_v3(%s,%s,%s,%s::jsonb,%s::jsonb,%s,'[]'::jsonb,%s::jsonb)",
             (tenant_id, nonce, datetime.now(UTC) + timedelta(minutes=5),
-             json.dumps(action), json.dumps(delegations)),
+             json.dumps(action), json.dumps(delegations), "test-consumer", json.dumps(verification)),
         )
         return cur.fetchone()[0]
 
@@ -395,3 +412,167 @@ def test_async_postgres_adapter_persists_all_distributed_evidence_records():
 
     identifiers = asyncio.run(run())
     assert all(identifiers)
+
+
+def test_revocation_delivery_requires_contiguous_exact_epoch_acknowledgements():
+    tenant_id = new_tenant()
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            first = await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="b" * 64, signed_event="signed-revocation-event-0001",
+            )
+            second = await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=first["epoch"], revoked_digest="c" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="d" * 64, signed_event="signed-revocation-event-0002",
+            )
+            pending = await ledger.list_pending_revocation_events(
+                tenant_id=tenant_id, consumer_id="consumer-a", limit=10
+            )
+            assert [event.epoch for event in pending] == [1, 2]
+            status = await ledger.get_revocation_freshness(
+                tenant_id=tenant_id, consumer_id="consumer-a"
+            )
+            assert status.current_epoch == 2
+            assert status.acknowledged_epoch == 0
+            assert status.pending_epoch == 1
+            with pytest.raises(RevocationFreshnessError):
+                status.assert_fresh(max_cache_age_seconds=5)
+
+            # A receipt for epoch 1 cannot claim that it applied epoch 2.
+            with psycopg.connect(DSN) as conn, pytest.raises(psycopg.Error) as wrong_epoch, conn.transaction():
+                conn.execute(
+                        """INSERT INTO public.ada_revocation_delivery_acks(
+                          tenant_id,event_digest,consumer_id,consumer_epoch,ack_digest,signed_ack
+                        ) VALUES(%s,%s,'consumer-a',2,%s,'signed-acknowledgement-wrong-epoch')""",
+                        (tenant_id, "b" * 64, "e" * 64),
+                    )
+            assert wrong_epoch.value.sqlstate == "23514"
+
+            await ledger.append_revocation_ack(
+                tenant_id=tenant_id, event_digest="d" * 64, consumer_id="consumer-a",
+                consumer_epoch=second["epoch"], ack_digest="f" * 64,
+                signed_ack="signed-acknowledgement-event-two",
+            )
+            # Out-of-order acknowledgement of epoch 2 does not advance the prefix.
+            status = await ledger.get_revocation_freshness(
+                tenant_id=tenant_id, consumer_id="consumer-a"
+            )
+            assert status.acknowledged_epoch == 0
+            assert status.pending_epoch == 1
+
+            await ledger.append_revocation_ack(
+                tenant_id=tenant_id, event_digest="b" * 64, consumer_id="consumer-a",
+                consumer_epoch=first["epoch"], ack_digest="1" * 64,
+                signed_ack="signed-acknowledgement-event-one",
+            )
+            status = await ledger.require_revocation_freshness(
+                tenant_id=tenant_id, consumer_id="consumer-a", max_cache_age_seconds=5
+            )
+            assert status.current_epoch == 2
+            assert status.acknowledged_epoch == 2
+            assert status.pending_epoch is None
+            assert await ledger.list_pending_revocation_events(
+                tenant_id=tenant_id, consumer_id="consumer-a", limit=10
+            ) == []
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+
+
+def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledges_revocation():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/checkout"
+    nonce = "atomic-revocation-gate-nonce-0001"
+
+    def verification(identity: str, expires_at: datetime) -> dict:
+        return {
+            "bundle_digest": "bundle-test-digest",
+            "profile_version": "adae-test-v1",
+            "trust_policy_version": "policy-test-v1",
+            "result_digest": "verification-test-digest",
+            "result_json": {},
+            "spiffe_identity": {
+                "spiffe_id": identity,
+                "svid_expires_at": int(expires_at.timestamp()),
+                "svid_audience": ["adae-action-api"],
+            },
+        }
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            event = await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="b" * 64, signed_event="signed-revocation-event-atomic-0001",
+            )
+            actions = [{
+                "jti": "action-atomic-1", "action_digest": "c" * 64,
+                "agent_id": "agent-atomic", "delegation_digest": "d" * 64,
+                "previous_action_digest": None, "amount_minor": 0,
+            }]
+            delegations = [{"delegation_digest": "d" * 64, "max_calls": 3}]
+            request_expiry = datetime.now(UTC) + timedelta(minutes=5)
+
+            # A current SVID is still blocked because its revocation head is not acknowledged.
+            with pytest.raises(LedgerRejected, match="durable ledger policy"):
+                await ledger.consume_bundle(
+                    tenant_id=tenant_id, nonce=nonce, nonce_expires_at=request_expiry,
+                    actions=actions, delegations=delegations, consumer_id=consumer_id,
+                    verification=verification(consumer_id, request_expiry),
+                )
+            with psycopg.connect(DSN) as conn:
+                assert conn.execute(
+                    "SELECT count(*) FROM public.ada_request_nonces WHERE tenant_id=%s AND nonce=%s",
+                    (tenant_id, nonce),
+                ).fetchone()[0] == 0
+                assert conn.execute(
+                    "SELECT count(*) FROM public.ada_accepted_actions WHERE tenant_id=%s AND action_jti='action-atomic-1'",
+                    (tenant_id,),
+                ).fetchone()[0] == 0
+
+            await ledger.append_revocation_ack(
+                tenant_id=tenant_id, event_digest=event["event_digest"],
+                consumer_id=consumer_id, consumer_epoch=event["epoch"],
+                ack_digest="e" * 64, signed_ack="signed-consumer-acknowledgement-atomic-0001",
+            )
+
+            # A mismatched application identity or an expired SVID is rejected even
+            # after the consumer's revocation watermark has caught up.
+            with pytest.raises(LedgerRejected, match="durable ledger policy"):
+                await ledger.consume_bundle(
+                    tenant_id=tenant_id, nonce=nonce,
+                    nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                    actions=actions, delegations=delegations, consumer_id=consumer_id,
+                    verification=verification("spiffe://example.org/worker/other", datetime.now(UTC) + timedelta(minutes=5)),
+                )
+            with pytest.raises(LedgerRejected, match="durable ledger policy"):
+                await ledger.consume_bundle(
+                    tenant_id=tenant_id, nonce=nonce,
+                    nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                    actions=actions, delegations=delegations, consumer_id=consumer_id,
+                    verification=verification(consumer_id, datetime.now(UTC) - timedelta(seconds=30)),
+                )
+
+            # The same nonce is still unused. With exact epoch acknowledgement,
+            # matching consumer identity, and a live SVID, the atomic action commits.
+            result = await ledger.consume_bundle(
+                tenant_id=tenant_id, nonce=nonce,
+                nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                actions=actions, delegations=delegations, consumer_id=consumer_id,
+                verification=verification(consumer_id, datetime.now(UTC) + timedelta(minutes=5)),
+            )
+            assert result["accepted_actions"] == 1
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())

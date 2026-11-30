@@ -151,6 +151,11 @@ class CapturingLedger(PostgresLedger):
         self.resolved_subject = (tenant_id, spiffe_id)
         return self.public_keys
 
+    async def require_revocation_freshness(
+        self, *, tenant_id: str, consumer_id: str, max_cache_age_seconds: int = 5
+    ):
+        self.revocation_subject = (tenant_id, consumer_id, max_cache_age_seconds)
+
     async def consume_bundle(self, **kwargs):
         self.captured = kwargs
         return {"accepted_actions": len(kwargs["actions"]), "nonce_consumed": True}
@@ -232,6 +237,7 @@ def test_verified_http_signature_nonce_is_consumed_with_exact_signed_bundle():
         evidence=evidence, verification=verification,
     ))
     assert result["accepted_actions"] == 1
+    assert ledger.revocation_subject == (tenant_id, "spiffe://example.org/agents/agent-a", 5)
     assert ledger.captured["nonce"] == signed.nonce
     assert ledger.captured["nonce_expires_at"].timestamp() == signed.expires
     assert ledger.captured["verification"]["http_signature"]["key_id"] == signer.key_id
@@ -286,13 +292,27 @@ def test_adapter_uses_one_atomic_database_function_call():
         nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
         actions=[{"jti": "a1", "action_digest": "d1", "agent_id": "agent-1", "delegation_digest": "del-1"}],
         delegations=[{"delegation_digest": "del-1", "max_calls": 3}],
+        consumer_id="spiffe://example.org/agent-a",
+        verification={
+            "bundle_digest": "bundle-test-digest",
+            "profile_version": "adae-test-v1",
+            "trust_policy_version": "policy-test-v1",
+            "result_digest": "verification-test-digest",
+            "result_json": {},
+            "spiffe_identity": {
+                "spiffe_id": "spiffe://example.org/agent-a",
+                "svid_expires_at": int((datetime.now(UTC) + timedelta(minutes=5)).timestamp()),
+                "svid_audience": ["adae-action-api"],
+            },
+        },
     ))
 
     assert result["accepted_actions"] == 1
     assert len(pool.conn.calls) == 1
     statement, params = pool.conn.calls[0]
-    assert "ada_consume_action_bundle_v2" in statement
+    assert "ada_consume_action_bundle_v3" in statement
     assert params[1] == "n" * 32
+    assert params[5] == "spiffe://example.org/agent-a"
 
 
 def test_rejects_naive_nonce_expiry():
@@ -305,6 +325,7 @@ def test_rejects_naive_nonce_expiry():
             nonce="n" * 32,
             nonce_expires_at=datetime.now(),
             actions=[{"jti": "a1"}],
+            consumer_id="spiffe://example.org/agent-a",
             delegations=[{"delegation_digest": "del-1"}],
         ))
 
@@ -319,6 +340,7 @@ def test_rejects_expired_or_long_lived_nonce():
             nonce="n" * 32,
             nonce_expires_at=datetime.now(UTC) + timedelta(hours=1),
             actions=[{"jti": "a1"}],
+            consumer_id="spiffe://example.org/agent-a",
             delegations=[{"delegation_digest": "del-1"}],
         ))
 
