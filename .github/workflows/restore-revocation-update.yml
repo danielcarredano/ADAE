@@ -1,0 +1,49 @@
+name: Restore ADAE revocation delivery update
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adae-revocation-update-restore
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out staged update package
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify and extract complete ADAE source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat handoff/adae-revocation-delivery-update.tar.gz.b64.part-* | base64 --decode > /tmp/adae-revocation-delivery-update.tar.gz
+          echo "6ee49aa2032900fbd7b65a20626a8110929b7482da76f54552c7dc1578fec5d7  /tmp/adae-revocation-delivery-update.tar.gz" | sha256sum --check
+          mkdir -p /tmp/adae-revocation-update
+          tar -xzf /tmp/adae-revocation-delivery-update.tar.gz -C /tmp/adae-revocation-update
+          rsync -a --exclude=.git /tmp/adae-revocation-update/ ./
+
+      - name: Commit restored source, migrations, tests, and documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f handoff/adae-revocation-delivery-update.tar.gz.b64.part-*
+          find . -type d \( -name '__pycache__' -o -name '.pytest_cache' -o -name '.ruff_cache' -o -name '*.egg-info' \) -prune -exec rm -rf {} +
+          rm -rf .coverage htmlcov build dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Add signed revocation delivery and atomic freshness enforcement"
+            git push origin HEAD:main
+          fi
