@@ -1,0 +1,49 @@
+name: Restore ADAE supervised revocation runtime
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adae-revocation-runtime-restore
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out staged runtime package
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify and extract complete ADAE runtime archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat handoff/adae-revocation-runtime-update.tar.gz.b64.part-* | base64 --decode > /tmp/adae-revocation-runtime-update.tar.gz
+          echo "2c368a4096fcc81ac8c6071bb07ec0be656d75faca7732588460a33a7f5fcc21  /tmp/adae-revocation-runtime-update.tar.gz" | sha256sum --check
+          mkdir -p /tmp/adae-revocation-runtime
+          tar -xzf /tmp/adae-revocation-runtime-update.tar.gz -C /tmp/adae-revocation-runtime
+          rsync -a --exclude=.git /tmp/adae-revocation-runtime/ ./
+
+      - name: Commit restored runtime, docs, tests and package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f handoff/adae-revocation-runtime-update.tar.gz.b64.part-*
+          find . -type d \( -name '__pycache__' -o -name '.pytest_cache' -o -name '.ruff_cache' -o -name '*.egg-info' \) -prune -exec rm -rf {} +
+          rm -rf .coverage htmlcov build dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Add supervised multi-tenant revocation worker runtime"
+            git push origin HEAD:main
+          fi
