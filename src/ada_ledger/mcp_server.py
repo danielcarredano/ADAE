@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+import copy
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
+
+from .canonical_json import canonicalize_json, sha256_json
+
+try:
+    from mcp.server import MCPServer
+    from mcp.server.auth.middleware.auth_context import get_access_token
+    from mcp.server.auth.provider import AccessToken, TokenVerifier
+    from mcp.server.auth.settings import AuthSettings
+    from pydantic import AnyHttpUrl
+except ImportError as exc:  # pragma: no cover - covered by optional-extra install test
+    raise ImportError(
+        "ADAE's MCP server integration requires the optional 'mcp' extra: "
+        "pip install 'agent-delegation-attestation-ledger[mcp]'"
+    ) from exc
+
+
+ADAE_SCOPE_CONNECT = "adae:connect"
+ADAE_SCOPE_AUTHORIZE = "adae:authorize"
+ADAE_SCOPE_REVOCATION_READ = "adae:revocation:read"
+_MAX_CHAIN_LENGTH = 16
+_MAX_CHAIN_BYTES = 256 * 1024
+_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+
+
+class McpIntegrationError(RuntimeError):
+    """An invalid ADAE MCP integration contract or backend response."""
+
+
+@dataclass(frozen=True, slots=True)
+class McpPrincipal:
+    """Identity derived only from an OAuth token verified by the host IdP adapter."""
+
+    tenant_id: str
+    subject: str
+    client_id: str
+    scopes: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class McpActionRequest:
+    """Bound request passed to the host's live authorization backend."""
+
+    principal: McpPrincipal
+    action: str
+    resource: str
+    audience: str
+    delegation_chain: tuple[Mapping[str, Any], ...]
+    delegation_digest: str
+    request_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class McpRevocationRequest:
+    """Read-only revocation request for the complete supplied delegation chain."""
+
+    principal: McpPrincipal
+    delegation_chain: tuple[Mapping[str, Any], ...]
+    delegation_digest: str
+    request_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class McpAuthorizationDecision:
+    """Evidence-backed result returned by an ADAE authorization backend."""
+
+    allowed: bool
+    decision_id: str
+    tenant_id: str
+    subject: str
+    action: str
+    resource: str
+    audience: str
+    delegation_digest: str
+    evidence_digest: str
+    policy_version: str
+    revocation_current_epoch: int
+    revocation_acknowledged_epoch: int
+    revocation_fresh: bool
+    reason: str | None = None
+
+    def validate(self, request: McpActionRequest) -> None:
+        if not isinstance(self.allowed, bool):
+            raise McpIntegrationError("backend decision allowed flag must be boolean")
+        expected = {
+            "tenant_id": request.principal.tenant_id,
+            "subject": request.principal.subject,
+            "action": request.action,
+            "resource": request.resource,
+            "audience": request.audience,
+            "delegation_digest": request.delegation_digest,
+        }
+        for field, value in expected.items():
+            if getattr(self, field) != value:
+                raise McpIntegrationError(f"backend decision is not bound to request {field}")
+        if (
+            not isinstance(self.decision_id, str)
+            or not self.decision_id
+            or not isinstance(self.policy_version, str)
+            or not self.policy_version
+        ):
+            raise McpIntegrationError("backend decision is missing its identifier or policy version")
+        if not _SHA256_RE.fullmatch(self.delegation_digest):
+            raise McpIntegrationError("backend decision delegation digest is not SHA-256")
+        if not _SHA256_RE.fullmatch(self.evidence_digest):
+            raise McpIntegrationError("backend decision evidence digest is not SHA-256")
+        for field in ("revocation_current_epoch", "revocation_acknowledged_epoch"):
+            value = getattr(self, field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise McpIntegrationError(f"backend {field} must be a non-negative integer")
+        if not isinstance(self.revocation_fresh, bool):
+            raise McpIntegrationError("backend revocation_fresh flag must be boolean")
+        if self.allowed and (
+            not self.revocation_fresh
+            or self.revocation_acknowledged_epoch != self.revocation_current_epoch
+        ):
+            raise McpIntegrationError("backend attempted to allow an action with stale revocation state")
+        if not self.allowed and (not isinstance(self.reason, str) or not self.reason):
+            raise McpIntegrationError("denied decisions must include a reason code")
+
+
+@dataclass(frozen=True, slots=True)
+class McpRevocationStatus:
+    """Tenant-scoped revocation state for the complete chain, never a caller subset."""
+
+    tenant_id: str
+    subject: str
+    delegation_digest: str
+    state: Literal["clear", "revoked", "unknown"]
+    current_epoch: int
+    acknowledged_epoch: int
+    fresh: bool
+    checked_at: str
+    reason: str | None = None
+
+    def validate(self, request: McpRevocationRequest) -> None:
+        if (self.tenant_id, self.subject, self.delegation_digest) != (
+            request.principal.tenant_id,
+            request.principal.subject,
+            request.delegation_digest,
+        ):
+            raise McpIntegrationError("revocation response is not bound to the requested tenant, subject, and chain")
+        if self.state not in {"clear", "revoked", "unknown"}:
+            raise McpIntegrationError("backend returned an unsupported revocation state")
+        for field in ("current_epoch", "acknowledged_epoch"):
+            value = getattr(self, field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise McpIntegrationError(f"backend {field} must be a non-negative integer")
+        if not isinstance(self.fresh, bool) or not self.checked_at:
+            raise McpIntegrationError("revocation response is missing freshness evidence")
+        if self.fresh and self.acknowledged_epoch != self.current_epoch:
+            raise McpIntegrationError("backend marked a non-matching revocation epoch as fresh")
+        try:
+            checked_at = datetime.fromisoformat(self.checked_at)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise McpIntegrationError("revocation checked_at must be an ISO-8601 timestamp") from exc
+        if checked_at.tzinfo is None:
+            raise McpIntegrationError("revocation checked_at must include a timezone")
+
+
+class McpAuthorizationBackend(Protocol):
+    """Host-owned bridge to ADAE policy, trust roots, and durable Postgres state.
+
+    Implementations MUST verify the complete delegation chain against server-managed
+    trust roots, enforce current policy and budgets, check revocation/freshness, and
+    linearize the action reservation through the tenant-scoped ledger transaction.
+    Caller-supplied roots, tenant IDs, executor identities, or policy overrides are
+    deliberately absent from these request types.
+    """
+
+    async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
+        """Verify and reserve one action, failing closed on any uncertain state."""
+        ...
+
+    async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
+        """Check every delegation in the chain and return a fresh, bound status."""
+        ...
+
+
+def _safe_url(value: str, *, label: str, allow_insecure_localhost: bool) -> AnyHttpUrl:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{label} must be an absolute HTTPS URL")
+    parts = urlsplit(value)
+    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError(f"{label} must not contain credentials, query parameters, or a fragment")
+    local_http = (
+        allow_insecure_localhost
+        and parts.scheme == "http"
+        and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    )
+    if parts.scheme != "https" and not local_http:
+        raise ValueError(f"{label} must use HTTPS; insecure HTTP is limited to explicit localhost development")
+    return AnyHttpUrl(value)
+
+
+def _principal_from_token(token: AccessToken | None, *, resource_server_url: str) -> McpPrincipal | None:
+    if token is None:
+        return None
+    claims = token.claims or {}
+    if not isinstance(claims, Mapping):
+        return None
+    scopes = token.scopes
+    if not isinstance(scopes, list) or any(not isinstance(scope, str) or not scope for scope in scopes):
+        return None
+    subject = token.subject or claims.get("sub")
+    tenant_id = claims.get("tenant_id")
+    if (
+        not isinstance(subject, str)
+        or not subject
+        or len(subject) > 256
+        or not isinstance(tenant_id, str)
+        or not tenant_id
+        or len(tenant_id) > 128
+        or any(ch.isspace() for ch in tenant_id)
+        or not isinstance(token.client_id, str)
+        or not token.client_id
+        or len(token.client_id) > 256
+        or token.resource != resource_server_url
+    ):
+        return None
+    claim_subject = claims.get("sub")
+    if claim_subject is not None and claim_subject != subject:
+        return None
+    return McpPrincipal(
+        tenant_id=tenant_id,
+        subject=subject,
+        client_id=token.client_id,
+        scopes=frozenset(token.scopes),
+    )
+
+
+def _validated_chain(chain: Sequence[Mapping[str, Any]]) -> tuple[tuple[Mapping[str, Any], ...], str]:
+    if isinstance(chain, (str, bytes)) or not isinstance(chain, Sequence):
+        raise TypeError("delegation_chain must be an array of signed delegation envelopes")
+    if not 1 <= len(chain) <= _MAX_CHAIN_LENGTH:
+        raise ValueError(f"delegation_chain must contain between 1 and {_MAX_CHAIN_LENGTH} envelopes")
+    if any(not isinstance(item, Mapping) for item in chain):
+        raise ValueError("every delegation envelope must be an object")
+    encoded = canonicalize_json(list(chain))
+    if len(encoded) > _MAX_CHAIN_BYTES:
+        raise ValueError("delegation_chain exceeds the 256 KiB MCP integration limit")
+    copied = tuple(copy.deepcopy(dict(item)) for item in chain)
+    return copied, sha256_json(list(copied))
+
+
+def create_adae_mcp_server(
+    *,
+    backend: McpAuthorizationBackend,
+    token_verifier: TokenVerifier,
+    issuer_url: str,
+    resource_server_url: str,
+    version: str = "0.14.0",
+    allow_insecure_localhost: bool = False,
+) -> MCPServer:
+    """Create an OAuth-protected MCP server backed by ADAE's live authorization service.
+
+    The token verifier is supplied by the deploying organization (OIDC/JWT or
+    introspection). Its AccessToken must contain a verified `subject`, `tenant_id`
+    claim, client ID, scopes, and the exact resource-server URL.
+    """
+    issuer = _safe_url(issuer_url, label="issuer_url", allow_insecure_localhost=allow_insecure_localhost)
+    resource = _safe_url(
+        resource_server_url,
+        label="resource_server_url",
+        allow_insecure_localhost=allow_insecure_localhost,
+    )
+    resource_value = str(resource)
+
+    server = MCPServer(
+        name="ADAE",
+        title="ADAE Delegated Authority Gateway",
+        description="Verifies delegated authority and checks revocation through ADAE.",
+        instructions=(
+            "ADAE is a fail-closed authorization resource server. Never treat a missing, "
+            "denied, indeterminate, or stale result as permission to act. The host backend "
+            "owns tenant isolation, trust roots, live policy, revocation checks, and action "
+            "reservation. Do not submit secrets or private keys as tool arguments."
+        ),
+        version=version,
+        token_verifier=token_verifier,
+        auth=AuthSettings(
+            issuer_url=issuer,
+            resource_server_url=resource,
+            required_scopes=[ADAE_SCOPE_CONNECT],
+            validate_token_resource=True,
+        ),
+    )
+
+    @server.tool(name="adae_authorize_action")
+    async def adae_authorize_action(
+        action: str,
+        resource: str,
+        audience: str,
+        delegation_chain: list[dict[str, Any]],
+    ) -> dict[str, object]:
+        """Authorize one exact action against a signed delegation chain and live revocation state."""
+        principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
+        if principal is None:
+            return {"decision": "indeterminate", "allowed": False, "reason": "authenticated_tenant_subject_required", "fail_closed": True}
+        if ADAE_SCOPE_AUTHORIZE not in principal.scopes:
+            return {"decision": "denied", "allowed": False, "reason": "missing_scope", "fail_closed": True}
+        if any(not isinstance(value, str) or not value or len(value) > 256 for value in (action, resource, audience)):
+            return {"decision": "denied", "allowed": False, "reason": "invalid_action_resource_or_audience", "fail_closed": True}
+        try:
+            chain, chain_digest = _validated_chain(delegation_chain)
+            request = McpActionRequest(
+                principal=principal,
+                action=action,
+                resource=resource,
+                audience=audience,
+                delegation_chain=chain,
+                delegation_digest=chain_digest,
+                request_id=str(uuid.uuid4()),
+            )
+            decision = await backend.authorize_action(request)
+            if not isinstance(decision, McpAuthorizationDecision):
+                raise McpIntegrationError("backend returned an invalid decision type")
+            decision.validate(request)
+        except Exception:  # noqa: BLE001 - authorization uncertainty must fail closed
+            return {"decision": "indeterminate", "allowed": False, "reason": "authorization_backend_unavailable_or_invalid", "fail_closed": True}
+        return {
+            "decision": "allowed" if decision.allowed else "denied",
+            "allowed": decision.allowed,
+            "decision_id": decision.decision_id,
+            "evidence_digest": decision.evidence_digest,
+            "delegation_digest": decision.delegation_digest,
+            "policy_version": decision.policy_version,
+            "revocation_current_epoch": decision.revocation_current_epoch,
+            "revocation_acknowledged_epoch": decision.revocation_acknowledged_epoch,
+            "revocation_fresh": decision.revocation_fresh,
+            "reason": decision.reason,
+            "fail_closed": not decision.allowed,
+        }
+
+    @server.tool(name="adae_check_revocation")
+    async def adae_check_revocation(
+        delegation_chain: list[dict[str, Any]],
+    ) -> dict[str, object]:
+        """Check revocation state for every delegation in the supplied signed chain."""
+        principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
+        if principal is None:
+            return {"state": "unknown", "fresh": False, "reason": "authenticated_tenant_subject_required", "fail_closed": True}
+        if ADAE_SCOPE_REVOCATION_READ not in principal.scopes:
+            return {"state": "unknown", "fresh": False, "reason": "missing_scope", "fail_closed": True}
+        try:
+            chain, chain_digest = _validated_chain(delegation_chain)
+            request = McpRevocationRequest(
+                principal=principal,
+                delegation_chain=chain,
+                delegation_digest=chain_digest,
+                request_id=str(uuid.uuid4()),
+            )
+            status = await backend.check_revocation(request)
+            if not isinstance(status, McpRevocationStatus):
+                raise McpIntegrationError("backend returned an invalid revocation status type")
+            status.validate(request)
+        except Exception:  # noqa: BLE001 - revocation uncertainty must fail closed
+            return {"state": "unknown", "fresh": False, "reason": "revocation_backend_unavailable_or_invalid", "fail_closed": True}
+        effective_state = status.state
+        if effective_state == "clear" and not status.fresh:
+            effective_state = "unknown"
+        return {
+            "state": effective_state,
+            "fresh": status.fresh,
+            "current_epoch": status.current_epoch,
+            "acknowledged_epoch": status.acknowledged_epoch,
+            "delegation_digest": status.delegation_digest,
+            "checked_at": status.checked_at,
+            "reason": status.reason,
+            "fail_closed": effective_state != "clear" or not status.fresh,
+        }
+
+    return server

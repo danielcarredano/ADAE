@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-delegation-attestation-ledger"
-version = "0.13.0"
+version = "0.14.0"
 description = "Transactional PostgreSQL ledger and trust-anchor lifecycle for the Agent Delegation Attestation Engine"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3"]
+test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3"]
+mcp = ["mcp>=2.3,<3"]
 aws-kms = ["boto3>=1.40,<2"]
 
 [tool.pytest.ini_options]

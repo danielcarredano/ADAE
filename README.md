@@ -138,6 +138,12 @@ verified_svid = verify_jwt_svid(token, trust_domain="example.org", bundle=bundle
 delegation = extract_oauth8693_context(verified_oauth_claims)
 ~~~
 
+## MCP authorization and revocation gateway
+
+The optional `mcp` extra provides an OAuth-protected Model Context Protocol resource server using the official MCP Python SDK v2. `ada_ledger.mcp_server.create_adae_mcp_server` exposes `adae_authorize_action` and `adae_check_revocation` over Streamable HTTP, publishes protected-resource metadata, derives tenant and subject from verified bearer-token claims, and applies per-tool scopes. The host supplies the IdP token verifier and a `McpAuthorizationBackend` that verifies the complete signed delegation chain, applies live policy, checks durable revocation freshness, and reserves actions through the tenant-scoped ledger. Missing identity, malformed backend evidence, unavailable backend state, or stale revocation fails closed. No tenant ID, trusted root, executor identity, or policy override is accepted from tool arguments.
+
+Install with `pip install '.[mcp]'`. See `docs/mcp-integration-v1.md` for the backend contract, deployment boundaries, OAuth scopes, and a host wiring example. This adapter does not provision an MCP service or connect a production ledger by itself.
+
 ## Canonical JSON and evidence digests
 
 All digest and signature payloads that require canonical JSON use RFC 8785 JSON Canonicalization Scheme through the pinned jcs 0.3.0 implementation. The ADAE wrapper rejects duplicate JSON properties, invalid Unicode surrogates, non-finite numbers, non-string object keys, and non-JSON Python types before canonicalization. It preserves array order and does not normalize Unicode. Object keys are ordered by UTF-16 code units, and number output follows ECMAScript IEEE-754 serialization.
