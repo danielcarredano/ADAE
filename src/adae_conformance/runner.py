@@ -363,10 +363,14 @@ async def _run_cli(args: argparse.Namespace) -> int:
         from .delegation_chain_v1 import build_delegation_chain_probes
 
         probes = build_delegation_chain_probes()
-    else:
+    elif args.profile == "cross-layer-binding":
         from .cross_layer_binding_v1 import build_cross_layer_binding_probes
 
         probes = build_cross_layer_binding_probes()
+    else:
+        from .revocation_freshness_v1 import build_revocation_freshness_probes
+
+        probes = build_revocation_freshness_probes()
     report = await run_conformance_suite(target, probes=probes)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
@@ -401,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding"),
+        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding", "revocation-freshness"),
         default="spiffe-jwt-svid",
         help="select the versioned conformance profile",
     )
