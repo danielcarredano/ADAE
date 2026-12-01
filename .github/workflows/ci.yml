@@ -68,6 +68,9 @@ jobs:
       - name: Run open cross-layer binding conformance suite
         run: adae-conformance --profile cross-layer-binding --verbose --json-out build/adae-cross-layer-conformance.json --junit-out build/adae-cross-layer-conformance.xml
 
+      - name: Run open revocation freshness conformance suite
+        run: adae-conformance --profile revocation-freshness --verbose --json-out build/adae-revocation-conformance.json --junit-out build/adae-revocation-conformance.xml
+
       - name: Set up Node.js for official MCP conformance
         uses: actions/setup-node@v4
         with:
