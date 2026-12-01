@@ -1,0 +1,64 @@
+# ADAE open adversarial conformance suite v1
+
+## Purpose
+
+ADAE publishes a reproducible, machine-readable adversarial suite for workload and agent identity attestation. The first profile tests SPIFFE JWT-SVID verification against an explicitly supplied test trust bundle. It is designed to be run in CI or against a test-only verifier adapter.
+
+This is a **conformance test suite**, not a certification, security audit, penetration test of an arbitrary production endpoint, or proof that a deployed workload has trustworthy hardware/runtime provenance.
+
+## Included profile
+
+`adae.spiffe-jwt-svid.v1` contains 22 control and adversarial vectors covering:
+
+- Positive controls and exact audience matching.
+- Trust-domain isolation and SPIFFE subject syntax.
+- Signature verification, key identifier selection, key-use markers, ambiguous keys, and private-key disclosure.
+- Missing/invalid claims, expiry, not-before and issued-at handling.
+- JOSE algorithm/header restrictions, compact JWS parsing, duplicate JSON members, non-canonical base64url and size limits.
+
+The canonical corpus is `src/ada_ledger/_conformance_spiffe_jwt_svid_v1.json`. The runner creates a fresh ephemeral RSA key and fresh tokens for each run. It never uses customer identity tokens, production keys, or a live issuer. The ephemeral private key is not passed to the target.
+
+## Run locally
+
+Install the test extra, then run:
+
+```bash
+python -m pip install -e ".[test]"
+adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
+```
+
+The default target is ADAE's local reference JWT-SVID verifier. A third-party verifier can implement the target adapter contract and be loaded using:
+
+```bash
+adae-conformance --target my_adapter:build_target --verbose
+```
+
+The factory must return an object with a synchronous or asynchronous `evaluate(request)` method. The request contains `protocol`, `case_id`, `operation`, and an `input` object with the test JWT-SVID, expected trust domain, audience, and the test-only public JWK bundle. The request intentionally does **not** contain the expected decision. The target returns a mapping with `decision` equal to `accept` or `reject`; any other response is an adapter error. Do not return token contents or sensitive verifier internals.
+
+## Test adapter contract
+
+The adapter runs in an isolated test environment. It must pin the test bundle as a test fixture for the run; it must not treat an arbitrary caller-supplied bundle as a production trust anchor. The bundle is deliberately synthetic and must never be installed in a production trust domain. Test probes must not trigger external tool execution, write operations, cloud API calls, or real-world side effects.
+
+The runner compares the observed decision with the private expected decision held in its local case metadata. It writes redacted JSON and JUnit reports containing case IDs, categories, severity, expected/actual decisions and adapter error types; reports do not include JWTs, JWKs, claims, signatures, secrets or full exception messages.
+
+Exit codes: `0` all vectors matched; `1` one or more decisions did not match; `2` adapter/harness error.
+
+## Coverage boundaries
+
+Passing this first profile means only that the target matched these JWT-SVID vectors. It does not establish:
+
+- Authenticity, freshness, federation or secure distribution of production SPIFFE bundles.
+- That the runtime extracted the peer identity from the real mTLS connection rather than a request header.
+- Proof of possession, secure key custody, hardware/TEE attestation or runtime integrity.
+- Cross-layer agent/delegation binding, live revocation freshness, replay prevention, tenant isolation or atomic authorization at the side-effect boundary.
+- WIMSE interoperability.
+
+These need separate profiles and integration adapters. Future profiles are planned for cross-layer binding, delegated authority attenuation, revocation and replay, RFC 8693 actor handling, WIMSE credentials/proof tokens, and evidence binding.
+
+## Standards tracking
+
+The first profile is based on the stable SPIFFE JWT-SVID specification. WIMSE documents are tracked as versioned Internet-Drafts and are not treated as finalized standards. The WIMSE profile must identify exact draft revisions and carry its own suite/version identifier; draft changes must not silently alter a released test corpus.
+
+## Contribution rules
+
+Every new vector must include a stable ID, attack/control description, expected outcome, severity, requirement reference, and deterministic fixture builder. Include a positive control for each new rejection family. Tests must be isolated, repeatable, side-effect-free and must not require customer credentials or paid cloud resources. A change to expected decisions requires a rationale and an explicit suite-version review.
