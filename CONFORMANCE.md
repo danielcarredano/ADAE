@@ -1,6 +1,6 @@
 # Open ADAE identity and delegated-authority conformance suites
 
-ADAE publishes three independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
+ADAE publishes four independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
 
 ## Profile 1: SPIFFE JWT-SVID
 
@@ -24,9 +24,17 @@ ADAE publishes three independently versioned adversarial conformance profiles. E
 - **Specification:** [cross-layer binding profile v1](docs/cross-layer-binding-conformance-v1.md)
 - **Coverage:** 17 vectors for SVID/transport peer agreement, audience and expiry, relay-policy enforcement, delegation scope binding and malformed input rejection. The profile uses a synthetic pre-verified SVID fixture; it does not authenticate real TLS or verify JWT signatures.
 
+## Profile 4: Revocation acknowledgement and freshness
+
+- **Suite:** `adae.revocation-freshness.v1`
+- **Corpus:** `src/adae_conformance/revocation_freshness_v1.json`
+- **Builder:** `src/adae_conformance/revocation_freshness_v1.py`
+- **Specification:** [revocation freshness profile v1](docs/revocation-freshness-conformance-v1.md)
+- **Coverage:** 35 vectors for Ed25519 consumer acknowledgement JWS, exact tenant/consumer/event/epoch binding, trust key and timestamp validation, and database-derived revocation freshness/watermark invariants.
+
 ## Run
 
-Install the test extra for the three ADAE-owned security profiles:
+Install the test extra for the four ADAE-owned security profiles:
 
 ```bash
 python -m pip install -e ".[test]"
@@ -38,6 +46,7 @@ Run the profiles:
 adae-conformance --profile spiffe-jwt-svid --verbose
 adae-conformance --profile delegation-chain --verbose
 adae-conformance --profile cross-layer-binding --verbose
+adae-conformance --profile revocation-freshness --verbose
 ```
 
 The runner also supports redacted JSON and JUnit outputs:
@@ -74,9 +83,9 @@ This is a scoped external protocol check, not a full MCP server-suite pass or ce
 
 A passing profile means the target matched the published vector set. It is not certification, a production security audit, or proof of runtime/TEE attestation.
 
-The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. The official MCP scenarios validate only initialization and tool discovery. None of these tests establishes live revocation propagation, distributed replay resistance, execution-boundary safety under real workload, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
+The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. The revocation profile checks signature and freshness functions using synthetic watermark inputs; it does not prove event delivery, multi-consumer acknowledgement order, distributed replay resistance or multi-instance linearizability. The official MCP scenarios validate only initialization and tool discovery. None of these tests establishes execution-boundary safety under real workload, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
 
-The current local reference target verifies all three ADAE profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
+The current local reference target verifies all four ADAE profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
 
 ## Licensing
 
