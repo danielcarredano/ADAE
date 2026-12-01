@@ -69,6 +69,12 @@ Hosted connection configuration uses `SUPABASE_DB_URL` with a direct or session-
 
 `ADAE_REQUIRE_MTLS=true` selects the pinned Anycorn 0.20.1 ASGI server instead of the default Uvicorn HTTP listener. The TLS server requires client certificates using `ADAE_MTLS_CA_FILE`; it serves its own HTTPS certificate/key from `ADAE_MTLS_SERVER_CERTFILE` and `ADAE_MTLS_SERVER_KEYFILE`. ADAE independently validates the peer certificate chain against the same pinned SPIFFE bundle using the cryptography X.509 path verifier, then checks the SPIFFE URI SAN against the exact comma-separated allowlist in `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS` and trust domain in `ADAE_TRANSPORT_TRUST_DOMAIN`. The resulting `VerifiedSpiffeX509Svid` is stored in the trusted ASGI request `scope['state']['adae_verified_transport_peer']` before the MCP app is invoked.
 
+For SPIRE-managed inbound server identity, set `ADAE_SPIFFE_X509_SVID_ID` and `ADAE_MTLS_SERVER_NAME` with `ADAE_REQUIRE_MTLS=true`. This selects the SNI router mode and does not require static server certificate/key/CA file settings. The host retrieves its own server X.509-SVID and trust bundle through the existing Workload API client, then switches new handshakes to complete, validated TLS contexts as Workload API snapshots change. `ADAE_MTLS_SERVER_NAME` is matched against the SVID DNS SAN and the TLS ClientHello SNI. The per-request peer verifier uses the current trust snapshot and CRLs even for already-open connections. Configure `ADAE_REQUIRE_SPIFFE_X509_CRL=true` to require current CRLs for the server certificate and peer chains; leave false only when the customer trust policy explicitly accepts the absence of CRLs.
+
+The listener supports CA overlap: publish old+new roots, rotate the server SVID and client workloads, then prune the old root. It will not roll back to a prior server certificate if the current bundle no longer trusts that certificate. See [the SPIFFE X.509 TLS rotation runbook](spiffe-x509-tls-rotation-v1.md) for the rollout sequence and failure semantics.
+
+For a disposable SPIRE test environment, `scripts/check_live_spire_tls_rotation.py` exercises the actual Anycorn listener from the configured Workload API socket. It requires `ADAE_SPIFFE_WORKLOAD_API_SOCKET`, `ADAE_SPIFFE_X509_SVID_ID` and `ADAE_MTLS_SERVER_NAME`; it uses a side-effect-free ASGI endpoint and emits no token or private-key material.
+
 Anycorn 0.20.1 emits the ASGI TLS extension's server-generated certificate chain but omits its `spec_version` field; the adapter accepts only that pinned server's recognizable TLS metadata shape and still requires a non-empty PEM peer chain. It does not read identity headers or forwarded client-certificate fields. The host's origin edge-secret check remains a separate control. Configure the TLS listener directly at the customer-controlled ingress or use an explicitly isolated private origin; do not put an untrusted TLS-terminating proxy in front of this listener.
 
 Required mTLS environment variables:
@@ -121,6 +127,12 @@ The additional `20261130180033_ada_trust_anchor_challenge_deny_policy_v1.sql` is
 | `ADAE_EXECUTOR_TRUST_DOMAIN` | Yes | Lowercase SPIFFE trust domain |
 | `ADAE_EXECUTOR_SPIFFE_ID` | Yes | Full executor service identity, e.g. `spiffe://example.org/ns/prod/sa/adae-gateway` |
 | `ADAE_EXECUTOR_SVID_AUDIENCE` | Yes | Exact service audience for the execution/revocation workload |
+| `ADAE_SPIFFE_WORKLOAD_API_SOCKET` | SPIRE mode | Absolute SPIRE Workload API Unix socket |
+| `ADAE_SPIFFE_X509_SVID_ID` | SPIRE mTLS mode | Exact inbound TLS server workload SPIFFE ID; enables SNI context rotation |
+| `ADAE_MTLS_SERVER_NAME` | SPIRE mTLS mode | Exact DNS SNI name; must be present in server SVID DNS SAN |
+| `ADAE_TRANSPORT_TRUST_DOMAIN` | mTLS mode | SPIFFE trust domain for server and peer workloads |
+| `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS` | mTLS mode | Explicit comma-separated inbound client workload allowlist |
+| `ADAE_REQUIRE_SPIFFE_X509_CRL` | No | Default false; true requires current, signed CRLs for the server and peer certificate chains |
 | `ADAE_TENANT_CLAIM` | No | Tenant UUID claim; defaults to `tenant_id` |
 | `ADAE_CLIENT_ID_CLAIM` | No | OAuth client claim; defaults to `client_id` |
 | `ADAE_SCOPE_CLAIM` | No | Scope claim; defaults to `scope` (with `scp` fallback) |

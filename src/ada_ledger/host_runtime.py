@@ -313,6 +313,8 @@ class ProductionHostConfig:
                 raise HostIntegrationError("configured X.509-SVID SPIFFE ID is invalid") from exc
             if not x509_identity.path:
                 raise HostIntegrationError("configured X.509-SVID SPIFFE ID must include a workload path")
+            if not self.transport_trust_domain or x509_identity.trust_domain != self.transport_trust_domain:
+                raise HostIntegrationError("configured X.509-SVID SPIFFE ID must match ADAE_TRANSPORT_TRUST_DOMAIN")
         if self.require_cross_layer_binding:
             required_binding = {
                 "ADAE_SPIFFE_WORKLOAD_API_SOCKET": self.spire_workload_api_socket,

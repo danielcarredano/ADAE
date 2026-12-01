@@ -294,7 +294,13 @@ class SpiffeX509WorkloadApiClient:
                     metadata=(("workload.spiffe.io", "true"),),
                 )
                 async for response in call:
-                    self._accept_bundle_snapshot(response)
+                    try:
+                        self._accept_bundle_snapshot(response)
+                    except Exception:
+                        # A malformed full replacement is not permission to
+                        # continue using an older trust snapshot.
+                        self._snapshot = None
+                        raise
                     delay = self.reconnect_min_seconds
                 self._bundle_stream_active = False
                 if not self._closed:
@@ -327,7 +333,13 @@ class SpiffeX509WorkloadApiClient:
                     metadata=(("workload.spiffe.io", "true"),),
                 )
                 async for response in call:
-                    self._accept_svid_snapshot(response)
+                    try:
+                        self._accept_svid_snapshot(response)
+                    except Exception:
+                        # Never keep a previous private key after a malformed
+                        # or untrusted replacement message.
+                        self._svid = None
+                        raise
                     delay = self.reconnect_min_seconds
                 self._svid_stream_active = False
                 if not self._closed:
@@ -412,8 +424,11 @@ class SpiffeX509WorkloadApiClient:
             if not leaf.extensions.get_extension_for_class(x509.KeyUsage).value.digital_signature:
                 raise SpiffeX509WorkloadApiError("SPIFFE X.509-SVID must permit digital signatures")
             extended = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
-            if ExtendedKeyUsageOID.CLIENT_AUTH not in extended:
-                raise SpiffeX509WorkloadApiError("SPIFFE X.509-SVID must permit TLS client authentication")
+            if (
+                ExtendedKeyUsageOID.CLIENT_AUTH not in extended
+                or ExtendedKeyUsageOID.SERVER_AUTH not in extended
+            ):
+                raise SpiffeX509WorkloadApiError("SPIFFE X.509-SVID must permit both TLS client and server authentication")
             for root in bundle:
                 if not root.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
                     raise SpiffeX509WorkloadApiError("SPIFFE X.509-SVID bundle contains a non-CA certificate")

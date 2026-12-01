@@ -4,6 +4,8 @@
 
 This record covers the current local working-tree verification for the ADAE draft branch. It does not certify a production deployment or compare ADAE with a commercial identity platform.
 
+The subsequent SPIRE X.509 and full PostgreSQL verification is recorded in [`spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md`](spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md). That later run used a fresh PostgreSQL 17.12 database, passed 309 Python/PostgreSQL tests, and passed 309/309 conformance vector executions across three repetitions of all four profiles. It also records the live SPIRE v1.16.0 JWT/X.509 Workload API test and the full MCP suite gaps.
+
 ## Environment
 
 - Python: 3.11.2
@@ -149,3 +151,19 @@ These timing figures cover the in-process reference verifier only, not gRPC/UDS 
 - Independent third-party security assessment and signed certification report.
 
 The ADAE Supabase project was intentionally bootstrapped with the reviewed initial schema and hardening migrations. No customer records were inserted, and no ADAE host, AWS resource or Cloudflare deployment was created or modified.
+
+## Follow-on X.509 SNI rotation milestone
+
+The follow-on verification ran the complete `scripts/run_verification.sh` pipeline against a new disposable PostgreSQL 17.12 database after implementing SPIRE-backed Anycorn SNI context rotation:
+
+| Gate | Result |
+|---|---:|
+| Complete Python + PostgreSQL suite | **318 passed**, 0 failed; 32.67 s |
+| Repository-wide Ruff and compile | Passed |
+| SPIFFE JWT-SVID profile | 22/22 per repetition; 3 repetitions |
+| Delegation-chain profile | 29/29 per repetition; 3 repetitions |
+| Cross-layer binding profile | 17/17 per repetition; 3 repetitions |
+| Revocation-freshness profile | 35/35 per repetition; 3 repetitions |
+| Total measured profile executions | **309/309 passed**, 0 failures, 0 adapter errors |
+
+A live disposable SPIRE v1.16.0 server/agent plus Anycorn 0.20.1 smoke test also passed: SNI selected the SPIRE-issued DNS-SAN server certificate, an mTLS protected request was handled with the expected verified peer identity and connection binding, and a client without a certificate was terminated during the TLS handshake. The workload was synthetic, used one identity in both client/server roles, and the SPIRE test environment published no CRLs. CA rollover, pruning, rollback and signed-CRL revocation are covered by synthetic real-socket tests. This is not a customer deployment or independent security certification. See [`spiffe-x509-tls-rotation-v1.md`](spiffe-x509-tls-rotation-v1.md) and the archived live/benchmark JSON evidence under `benchmark-evidence/2026-12-01/`.

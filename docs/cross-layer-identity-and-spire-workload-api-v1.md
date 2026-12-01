@@ -97,11 +97,13 @@ The `X-SPIFFE-JWT-SVID` header must contain exactly one compact JWT-SVID value (
 
 The Supabase `SUPABASE_DB_URL` remains a deployment secret and must use `sslmode=verify-full` with the direct endpoint or session pooler on port 5432. The runtime opens the database and checks readiness; it never applies migrations at startup.
 
-## Current limits
+## X.509 listener rotation
 
-- The Workload API runtime can stream **JWT-SVID/JWT-bundle** and **X.509-SVID/X.509-bundle** snapshots. The X.509 client validates certificate path/key binding and CRLs supplied by SPIRE. It does not yet feed refreshed X.509 material into Anycorn’s already-bound inbound TLS listener.
-- Anycorn 0.20.1 currently loads its X.509 client CA bundle when the listener starts. Changes to the X.509 trust roots, server certificate or server private key therefore require a controlled listener restart. Automatic hot reload of X.509 trust bundles and served X.509-SVIDs is not implemented.
-- The X.509 client verifies a published CRL when present and can require one by policy, but the live SPIRE v1.16.0 smoke environment published no CRL. Customer deployments must define whether absent/stale CRLs fail closed; OCSP is not implemented.
-- Both Workload API profiles were tested against in-process gRPC fixtures and a disposable official SPIRE v1.16.0 server/agent over its real Unix socket. No customer trust domain or production host has been connected.
+The optional SPIRE-backed mTLS listener now uses a certificate-less Anycorn SNI router and atomically switches new TLS handshakes to a complete immutable server-certificate and client-trust snapshot. It requires `ADAE_MTLS_SERVER_NAME` and verifies that exact DNS name against the server SVID DNS SAN, in addition to the exact SPIFFE URI SAN. The peer verifier used by the ASGI request gate reads the same current snapshot; a client on an already-open connection is denied on its next request if its trust root has been pruned or its certificate has been revoked. CA rollover uses explicit overlap (old+new roots), server SVID rotation, client migration, and old-root pruning. See [`spiffe-x509-tls-rotation-v1.md`](spiffe-x509-tls-rotation-v1.md).
+
+A failed server SVID replacement is rolled back only when the last-known-good certificate remains valid, unrevoked and trusted by the *current* bundle. Otherwise the current listener snapshot is cleared and new handshakes fail closed. Static-file mTLS mode remains available as before.
+
+- The X.509 client verifies a published CRL when present and can require one for both server and peer chains. The live SPIRE v1.16.0 smoke environment published no CRL, so live CRL event handling remains untested; synthetic signed-CRL and revocation tests cover the verifier path. OCSP is not implemented.
+- Both Workload API profiles were tested against in-process gRPC fixtures and a disposable official SPIRE v1.16.0 server/agent over its real Unix socket. TLS rotation is tested with real local TLS handshakes and synthetic SPIFFE identities; no customer trust domain or production host has been connected.
 - The root-key and relay-policy files are host-owned configuration; a central policy control plane, signed dynamic policy distribution and two-person policy approval remain future work.
 - The production host and adapter integrations have not been deployed. No customer actions have been executed.

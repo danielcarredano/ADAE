@@ -362,6 +362,7 @@ def test_optional_x509_workload_identity_requires_socket_and_valid_service_id():
         local_config(),
         spire_workload_api_socket="/run/spire/agent.sock",
         transport_x509_svid_id=SPIFFE_ID,
+        transport_trust_domain=TRUST_DOMAIN,
     )
     valid.validate()
     with pytest.raises(HostIntegrationError, match="absolute Unix socket path"):
@@ -412,6 +413,7 @@ async def test_production_runtime_owns_and_closes_optional_x509_workload_client(
         config=local_config(
             spire_workload_api_socket="/run/spire/agent.sock",
             transport_x509_svid_id=SPIFFE_ID,
+            transport_trust_domain=TRUST_DOMAIN,
         ),
         svid_provider=FakeSvidProvider(),
         adapters=[FakeAdapter()],

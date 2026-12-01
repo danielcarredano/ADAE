@@ -15,7 +15,9 @@ from typing import Any
 
 from .canonical_json import sha256_json
 from .host_runtime import ProductionHostRuntime
+from .interop import parse_spiffe_id
 from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
+from .x509_tls_rotation import ReloadableSpiffeTlsContext, SpiffeTlsRouterConfigMixin
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +31,16 @@ RuntimeFactory = Callable[[], ProductionHostRuntime | Awaitable[ProductionHostRu
 
 @dataclass(frozen=True, slots=True)
 class HostMtlsConfig:
-    server_certfile: str
-    server_keyfile: str
-    trust_bundle_file: str
-    verifier: SpiffeX509SvidVerifier
+    server_certfile: str | None
+    server_keyfile: str | None
+    trust_bundle_file: str | None
+    verifier: SpiffeX509SvidVerifier | None
+    rotation_enabled: bool = False
+    server_spiffe_id: str | None = None
+    server_name: str | None = None
+    trust_domain: str | None = None
+    allowed_peer_spiffe_ids: tuple[str, ...] = ()
+    require_crl: bool = False
 
 
 def _read_host_identity_file(path_value: str, *, secret: bool, maximum_bytes: int = 512 * 1024) -> bytes:
@@ -73,6 +81,53 @@ def _load_host_mtls_config(environ: dict[str, str] | os._Environ[str] | None = N
         raise HostStartupError("ADAE_REQUIRE_MTLS must be true or false")
     if enabled not in {"true", "1", "yes"}:
         return None
+    server_spiffe_id = env.get("ADAE_SPIFFE_X509_SVID_ID")
+    if server_spiffe_id:
+        required_rotation = (
+            "ADAE_SPIFFE_WORKLOAD_API_SOCKET",
+            "ADAE_MTLS_SERVER_NAME",
+            "ADAE_TRANSPORT_TRUST_DOMAIN",
+            "ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS",
+        )
+        missing_rotation = [name for name in required_rotation if not env.get(name)]
+        if missing_rotation:
+            raise HostStartupError("SPIRE-backed mTLS rotation is missing: " + ", ".join(missing_rotation))
+        socket_path = Path(env["ADAE_SPIFFE_WORKLOAD_API_SOCKET"])
+        if not socket_path.is_absolute():
+            raise HostStartupError("ADAE_SPIFFE_WORKLOAD_API_SOCKET must be an absolute Unix socket path")
+        trust_domain = env["ADAE_TRANSPORT_TRUST_DOMAIN"]
+        try:
+            server_identity = parse_spiffe_id(server_spiffe_id)
+        except ValueError as exc:
+            raise HostStartupError("ADAE_SPIFFE_X509_SVID_ID is not a valid SPIFFE workload ID") from exc
+        if server_identity.trust_domain != trust_domain or not server_identity.path:
+            raise HostStartupError("ADAE_SPIFFE_X509_SVID_ID must be a workload ID in ADAE_TRANSPORT_TRUST_DOMAIN")
+        allowed_ids = tuple(item.strip() for item in env["ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS"].split(",") if item.strip())
+        if not allowed_ids:
+            raise HostStartupError("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS must contain at least one SPIFFE ID")
+        try:
+            for value in allowed_ids:
+                peer = parse_spiffe_id(value)
+                if peer.trust_domain != trust_domain or not peer.path:
+                    raise ValueError("peer identity must be a workload ID in the configured trust domain")
+        except ValueError as exc:
+            raise HostStartupError("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS contains an invalid or cross-domain identity") from exc
+        crl_value = env.get("ADAE_REQUIRE_SPIFFE_X509_CRL", "false").lower()
+        if crl_value not in {"true", "false", "1", "0", "yes", "no"}:
+            raise HostStartupError("ADAE_REQUIRE_SPIFFE_X509_CRL must be true or false")
+        require_crl = crl_value in {"true", "1", "yes"}
+        return HostMtlsConfig(
+            server_certfile=None,
+            server_keyfile=None,
+            trust_bundle_file=None,
+            verifier=None,
+            rotation_enabled=True,
+            server_spiffe_id=server_identity.value,
+            server_name=env["ADAE_MTLS_SERVER_NAME"],
+            trust_domain=trust_domain,
+            allowed_peer_spiffe_ids=allowed_ids,
+            require_crl=require_crl,
+        )
     required = (
         "ADAE_MTLS_SERVER_CERTFILE", "ADAE_MTLS_SERVER_KEYFILE",
         "ADAE_MTLS_CA_FILE", "ADAE_TRANSPORT_TRUST_DOMAIN",
@@ -139,6 +194,11 @@ class ManagedRuntimeASGI:
         edge_secret: str | None = None,
         transport_peer_verifier: SpiffeX509SvidVerifier | None = None,
         require_cross_layer_binding: bool = False,
+        x509_server_spiffe_id: str | None = None,
+        x509_server_name: str | None = None,
+        x509_trust_domain: str | None = None,
+        x509_allowed_peer_spiffe_ids: tuple[str, ...] = (),
+        x509_require_crl: bool = False,
     ) -> None:
         if not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -150,7 +210,30 @@ class ManagedRuntimeASGI:
         if not isinstance(require_cross_layer_binding, bool):
             raise TypeError("require_cross_layer_binding must be boolean")
         self._require_cross_layer_binding = require_cross_layer_binding
+        self._x509_server_spiffe_id = x509_server_spiffe_id
+        self._x509_server_name = x509_server_name
+        self._x509_trust_domain = x509_trust_domain
+        self._x509_allowed_peer_spiffe_ids = tuple(x509_allowed_peer_spiffe_ids)
+        self._x509_require_crl = x509_require_crl
+        if self._x509_server_spiffe_id is not None:
+            if not self._x509_server_name:
+                raise ValueError("SPIRE TLS rotation requires an exact server DNS name")
+            server_identity = parse_spiffe_id(self._x509_server_spiffe_id)
+            if not self._x509_trust_domain or server_identity.trust_domain != self._x509_trust_domain:
+                raise ValueError("X.509 server identity must match the configured transport trust domain")
+            if not self._x509_allowed_peer_spiffe_ids:
+                raise ValueError("X.509 rotation requires an explicit client SPIFFE allowlist")
+        self._tls_rotation: ReloadableSpiffeTlsContext | None = None
         self._runtime: ProductionHostRuntime | Any | None = None
+
+    def create_tls_router_context(self, config: Any) -> ssl.SSLContext:
+        rotation = self._tls_rotation
+        if rotation is None:
+            raise HostStartupError("SPIRE TLS rotation has not completed startup")
+        return rotation.create_router_context(
+            ciphers=getattr(config, "ciphers", "ECDHE+AESGCM"),
+            alpn_protocols=tuple(getattr(config, "alpn_protocols", ("h2", "http/1.1"))),
+        )
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         scope_type = scope.get("type")
@@ -247,6 +330,21 @@ class ManagedRuntimeASGI:
                     runtime_ledger = getattr(runtime, "ledger", None)
                     if not callable(getattr(runtime_ledger, "health_check", None)):
                         raise HostStartupError("runtime factory must return a ledger with a health check")
+                    if self._x509_server_spiffe_id is not None:
+                        workload_client = getattr(runtime, "x509_workload_api_client", None)
+                        if workload_client is None:
+                            raise HostStartupError("SPIRE-backed mTLS rotation requires a live X.509 Workload API client in the runtime")
+                        rotation = ReloadableSpiffeTlsContext(
+                            trust_domain=str(self._x509_trust_domain),
+                            server_spiffe_id=self._x509_server_spiffe_id,
+                            server_name=str(self._x509_server_name),
+                            allowed_peer_spiffe_ids=self._x509_allowed_peer_spiffe_ids,
+                            require_server_crl=self._x509_require_crl,
+                            require_peer_crl=self._x509_require_crl,
+                        )
+                        await rotation.start(workload_client)
+                        self._tls_rotation = rotation
+                        self._transport_peer_verifier = rotation.peer_verifier
                     if self._require_cross_layer_binding:
                         if self._transport_peer_verifier is None:
                             raise HostStartupError("cross-layer runtime requires a live mTLS transport verifier")
@@ -265,6 +363,9 @@ class ManagedRuntimeASGI:
                     await child_receive.put(event)
                     child_event = await child_send.get()
                     if child_event.get("type") == "lifespan.startup.failed":
+                        if self._tls_rotation is not None:
+                            await self._tls_rotation.close()
+                            self._tls_rotation = None
                         await runtime.close()
                         self._runtime = None
                     await send(child_event)
@@ -274,6 +375,12 @@ class ManagedRuntimeASGI:
                         return
                 except Exception as exc:  # noqa: BLE001 - any host dependency failure must fail startup closed
                     self._runtime = None
+                    if self._tls_rotation is not None:
+                        try:
+                            await self._tls_rotation.close()
+                        except Exception as cleanup_exc:  # noqa: BLE001 - preserve original startup failure
+                            logger.error("ADAE TLS rotation cleanup failed (%s)", type(cleanup_exc).__name__)
+                        self._tls_rotation = None
                     if runtime is not None:
                         try:
                             await runtime.close()
@@ -292,6 +399,9 @@ class ManagedRuntimeASGI:
                 child_event = await child_send.get()
                 await child_task
                 try:
+                    if self._tls_rotation is not None:
+                        await self._tls_rotation.close()
+                        self._tls_rotation = None
                     await runtime.close()
                     response = child_event
                 except Exception as exc:  # noqa: BLE001 - cleanup failure must not be reported as healthy shutdown
@@ -332,6 +442,11 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
         edge_secret=edge_secret if edge_auth_required == "true" else None,
         transport_peer_verifier=mtls.verifier if mtls is not None else None,
         require_cross_layer_binding=cross_layer_required in {"true", "1", "yes"},
+        x509_server_spiffe_id=(mtls.server_spiffe_id if mtls and mtls.rotation_enabled else None),
+        x509_server_name=(mtls.server_name if mtls and mtls.rotation_enabled else None),
+        x509_trust_domain=(mtls.trust_domain if mtls and mtls.rotation_enabled else None),
+        x509_allowed_peer_spiffe_ids=(mtls.allowed_peer_spiffe_ids if mtls and mtls.rotation_enabled else ()),
+        x509_require_crl=(mtls.require_crl if mtls and mtls.rotation_enabled else False),
     )
 
 
@@ -358,12 +473,19 @@ def main() -> None:
             from anycorn.config import Config
         except ImportError as exc:  # pragma: no cover - exercised in mTLS host-extra environments
             raise RuntimeError("Install ADAE with the [host] extra to serve mTLS requests") from exc
-        config = Config()
-        config.bind = [f"{host}:{port}"]
-        config.certfile = mtls.server_certfile
-        config.keyfile = mtls.server_keyfile
-        config.ca_certs = mtls.trust_bundle_file
-        config.verify_mode = ssl.CERT_REQUIRED
+        if mtls.rotation_enabled:
+            class RotatingConfig(SpiffeTlsRouterConfigMixin, Config):
+                pass
+
+            config = RotatingConfig(app)
+            config.bind = [f"{host}:{port}"]
+        else:
+            config = Config()
+            config.bind = [f"{host}:{port}"]
+            config.certfile = mtls.server_certfile
+            config.keyfile = mtls.server_keyfile
+            config.ca_certs = mtls.trust_bundle_file
+            config.verify_mode = ssl.CERT_REQUIRED
         anyio.run(serve, app, config)
         return
     uvicorn.run(

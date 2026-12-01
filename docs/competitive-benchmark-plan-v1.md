@@ -227,3 +227,13 @@ The strongest defensible position is **vendor-neutral agent authorization assura
 Do not position ADAE today as a drop-in replacement for Entra, AgentCore, Google Agent Identity or Aembit. Those systems provide identity lifecycle, credential brokerage, access gateways or governance capabilities ADAE does not yet provide as a deployed service. Integrating with them gives customers a reason to adopt ADAE without forcing an identity-platform migration.
 
 The long-term moat must be an independently trusted conformance corpus, reproducible adversarial evidence, portable adapters, measured fail-closed behavior, and customer-proven integration depth—not a marketing claim that ADAE is "the best."
+
+## 8. 2026-12-01 execution update
+
+The first live external identity integration in this plan is now complete: ADAE's JWT-SVID and X.509-SVID Workload API clients were exercised against official SPIRE v1.16.0. The run is described in [`spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md`](spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md).
+
+The ADAE-owned corpus ran 22 JWT-SVID, 29 delegation-chain, 17 cross-layer, and 35 revocation-freshness vectors in three repetitions each: 309/309 measured vector executions passed. These are self-authored ADAE reference-verifier results, not independent vendor results.
+
+A full MCP conformance run was also performed rather than limiting the check to the two scenarios used in CI. The active suite contained 30 scenarios: 9 fully passed and 21 failed (11 successful checks and 21 failed checks). The all suite contained 32 scenarios: 9 fully passed and 23 failed (11 successful checks, 23 failed checks, 4 informational checks and 2 warnings). The gaps are catalogued in the execution record. This is not full MCP conformance.
+
+AWS Bedrock AgentCore Identity, Microsoft Entra Agent ID, Google Cloud Agent Identity and Aembit MCP Identity Gateway remain documented-capability comparisons only; no commercial vendor pass/fail is claimed. A fair black-box comparison requires isolated vendor tenants, allowed test resources, credentials and an adapter for each platform. The benchmark must not provision billable resources or touch production systems without explicit approval.

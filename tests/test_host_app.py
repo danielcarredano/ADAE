@@ -233,3 +233,54 @@ def test_host_factory_refuses_cross_layer_enforcement_without_required_mtls(monk
     monkeypatch.setenv("ADAE_REQUIRE_CROSS_LAYER_BINDING", "true")
     with pytest.raises(HostStartupError, match="requires ADAE_REQUIRE_MTLS=true"):
         create_host_app_from_env()
+
+
+def test_host_factory_supports_spiRE_mtls_rotation_without_static_certificate_files(monkeypatch):
+    from ada_ledger.host import create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_WORKLOAD_API_SOCKET", "/run/spire/sockets/agent.sock")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_SVID_ID", "spiffe://example.org/ns/production/sa/adae-gateway")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_NAME", "adae.example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
+    monkeypatch.delenv("ADAE_MTLS_SERVER_CERTFILE", raising=False)
+    monkeypatch.delenv("ADAE_MTLS_SERVER_KEYFILE", raising=False)
+    monkeypatch.delenv("ADAE_MTLS_CA_FILE", raising=False)
+
+    app = create_host_app_from_env()
+    assert app._x509_server_spiffe_id == "spiffe://example.org/ns/production/sa/adae-gateway"
+    assert app._x509_trust_domain == "example.org"
+    assert app._transport_peer_verifier is None
+
+
+def test_host_factory_rejects_spiffe_rotation_identity_from_wrong_trust_domain(monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_WORKLOAD_API_SOCKET", "/run/spire/sockets/agent.sock")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_SVID_ID", "spiffe://other.example/ns/production/sa/adae-gateway")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_NAME", "adae.example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
+    with pytest.raises(HostStartupError, match="must be a workload ID in ADAE_TRANSPORT_TRUST_DOMAIN"):
+        create_host_app_from_env()
+
+
+def test_host_factory_requires_server_dns_name_for_spiffe_rotation(monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_WORKLOAD_API_SOCKET", "/run/spire/sockets/agent.sock")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_SVID_ID", "spiffe://example.org/ns/production/sa/adae-gateway")
+    monkeypatch.delenv("ADAE_MTLS_SERVER_NAME", raising=False)
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
+    with pytest.raises(HostStartupError, match="ADAE_MTLS_SERVER_NAME"):
+        create_host_app_from_env()

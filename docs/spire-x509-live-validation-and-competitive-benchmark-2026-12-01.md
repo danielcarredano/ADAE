@@ -104,7 +104,7 @@ A fair product comparison still needs one approved test tenant per vendor and a 
 
 ## Next interoperability gates
 
-1. Wire refreshed SPIRE X.509 material into an outbound mTLS client adapter and design a controlled, failure-safe inbound listener certificate/trust-store reload path; test overlapping CA rotation and rollback.
+1. Wire refreshed SPIRE X.509 material into an outbound mTLS client adapter; test the inbound SNI listener CA-overlap/prune/rollback sequence against a live SPIRE CA under sustained load and with multiple independently attested client workloads.
 2. Test a live SPIRE policy change that redacts/removes a bundle/SVID and observe real `PermissionDenied`/snapshot behavior end-to-end. The immediate erasure behavior currently has deterministic in-process gRPC regression tests.
 3. Run signed CRL tests through a real SPIRE deployment configured to publish a CRL; define customer policy for absent, stale and revoked CRLs. OCSP is not implemented.
 4. Implement and test the separately versioned WIMSE Workload Identity Token profile before claiming WIMSE conformance. The current RFC 9421 evidence signature module is not itself a WIMSE implementation.
@@ -121,3 +121,13 @@ A fair product comparison still needs one approved test tenant per vendor and a 
 - [Aembit MCP Identity Gateway](https://docs.aembit.io/user-guide/deploy-install/mcp-identity-gateway/)
 - [WIMSE HTTP Message Signatures draft -09](https://datatracker.ietf.org/doc/draft-ietf-wimse-http-signature/)
 - [WIMSE HTTP signature test vectors draft -00](https://datatracker.ietf.org/doc/draft-miao-wimse-http-signature-test-vectors/)
+
+## Follow-on milestone — SNI TLS rotation (2026-12-01)
+
+The subsequent milestone added the Anycorn SNI context router and the current-snapshot peer-verification path. Each handshake is pinned to one complete immutable generation; the current ASGI gate rechecks the client identity against the latest peer trust roots and CRLs. The configured SNI name must exactly match the DNS SAN on the SPIRE server SVID, and its SPIFFE URI SAN must match the configured server workload ID. The router requires client certificates and maintains bounded CA-selection hints while the selected generation's SSLContext and request gate enforce current trust.
+
+**Live interoperability:** `scripts/check_live_spire_tls_rotation.py` passed against a disposable official SPIRE v1.16.0 server/agent and Anycorn 0.20.1. It used a synthetic workload with SPIFFE ID `spiffe://example.org/ns/production/sa/adae-gateway` and DNS SAN `adae.example.org`. The server certificate was loaded from the Workload API, selected by SNI, and used in a successful mTLS request; the ASGI request contained the verified SPIFFE peer and transport connection binding. A second connection without a client certificate was terminated during handshake with `PEER_DID_NOT_RETURN_A_CERTIFICATE`. This disposable SPIRE environment published no CRLs and used one synthetic identity for both client and server roles. See `benchmark-evidence/2026-12-01/live-spire-anycorn-tls-rotation.json`.
+
+**Final full verification:** fresh PostgreSQL 17.12, `scripts/run_verification.sh`, 318 Python/PostgreSQL tests passed, repository-wide Ruff and compile passed, and 309/309 profile-vector executions passed across three repetitions (22 JWT-SVID, 29 delegation, 17 cross-layer binding, 35 revocation-freshness per repetition). Aggregate timing report: `benchmark-evidence/2026-12-01/rotation-benchmark-summary.json`. The four profile timings are sequential in-process reference-verifier measurements; they do not include network or hosted listener latency.
+
+The new rotation tests also exercise CA overlap with old and new clients, server SVID switch, pruning the old CA, rejection of old-root clients, no-SNI rejection, permission-denied fail-closed, safe rollback only while the previous certificate remains current-trust-valid, and signed-CRL revocation of peer/server identities. These synthetic socket tests do not replace a live SPIRE CA rollover or customer CRL publication test.

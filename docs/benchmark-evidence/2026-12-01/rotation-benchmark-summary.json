@@ -1,0 +1,133 @@
+{
+  "benchmark_report_version": "1.0",
+  "suites": [
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process reference verifier; TLS rotation separately socket-tested against SPIRE 1.16 and Anycorn",
+        "label": "ADAE SPIFFE X.509 SNI rotation milestone",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 51,
+      "cases_per_run": 17,
+      "latency_ms_across_all_cases": {
+        "max": 0.526,
+        "mean": 0.139,
+        "min": 0.009,
+        "p50": 0.157,
+        "p95": 0.494,
+        "p99": 0.526
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 51
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b877d63a6d25e1a537e9a6e2f791089821724e7813f880a05e44d4df6d2ee7c5",
+      "suite_id": "adae.cross-layer-binding.v1",
+      "target": "ADAE SPIFFE X.509 SNI rotation milestone",
+      "whole_run_duration_ms": {
+        "mean": 2.524,
+        "p50": 2.509,
+        "p95": 2.658
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process reference verifier; TLS rotation separately socket-tested against SPIRE 1.16 and Anycorn",
+        "label": "ADAE SPIFFE X.509 SNI rotation milestone",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 87,
+      "cases_per_run": 29,
+      "latency_ms_across_all_cases": {
+        "max": 0.721,
+        "mean": 0.261,
+        "min": 0.003,
+        "p50": 0.329,
+        "p95": 0.494,
+        "p99": 0.721
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 87
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "2eb5ab58709fa3cce6a88bf185a018a842bdacfb1c15c8dd0094c8a8eccaacae",
+      "suite_id": "adae.delegation-chain.v1",
+      "target": "ADAE SPIFFE X.509 SNI rotation milestone",
+      "whole_run_duration_ms": {
+        "mean": 7.744,
+        "p50": 7.648,
+        "p95": 8.067
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process reference verifier; TLS rotation separately socket-tested against SPIRE 1.16 and Anycorn",
+        "label": "ADAE SPIFFE X.509 SNI rotation milestone",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 105,
+      "cases_per_run": 35,
+      "latency_ms_across_all_cases": {
+        "max": 0.315,
+        "mean": 0.072,
+        "min": 0.003,
+        "p50": 0.027,
+        "p95": 0.211,
+        "p99": 0.253
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 105
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "f98c04fccaf422d248adb311e0f9ee6711e16cdaddbd651389c1312b550633d5",
+      "suite_id": "adae.revocation-freshness.v1",
+      "target": "ADAE SPIFFE X.509 SNI rotation milestone",
+      "whole_run_duration_ms": {
+        "mean": 2.721,
+        "p50": 2.355,
+        "p95": 3.605
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process reference verifier; TLS rotation separately socket-tested against SPIRE 1.16 and Anycorn",
+        "label": "ADAE SPIFFE X.509 SNI rotation milestone",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 66,
+      "cases_per_run": 22,
+      "latency_ms_across_all_cases": {
+        "max": 0.555,
+        "mean": 0.106,
+        "min": 0.002,
+        "p50": 0.118,
+        "p95": 0.257,
+        "p99": 0.555
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 66
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b711a107ce9979202f11b2247a7a92c6c97480b33c5447798175e72e4534fd01",
+      "suite_id": "adae.spiffe-jwt-svid.v1",
+      "target": "ADAE SPIFFE X.509 SNI rotation milestone",
+      "whole_run_duration_ms": {
+        "mean": 2.513,
+        "p50": 2.558,
+        "p95": 2.655
+      }
+    }
+  ]
+}
