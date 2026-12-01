@@ -64,3 +64,6 @@ jobs:
 
       - name: Run open delegation-chain conformance suite
         run: adae-conformance --profile delegation-chain --verbose --json-out build/adae-delegation-conformance.json --junit-out build/adae-delegation-conformance.xml
+
+      - name: Run open cross-layer binding conformance suite
+        run: adae-conformance --profile cross-layer-binding --verbose --json-out build/adae-cross-layer-conformance.json --junit-out build/adae-cross-layer-conformance.xml
