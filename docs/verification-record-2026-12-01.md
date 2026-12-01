@@ -63,7 +63,7 @@ This is a deterministic TCP fault-proxy integration test, not a cross-region net
 Use a **new, empty, disposable PostgreSQL database** for each full run. The integration fixture applies the repository's migrations and writes test data; do not point it at customer, staging or production databases.
 
 ```bash
-python -m pip install -e ".[test,host]"
+python -m pip install -e ".[test,host,spire]"
 python -m pip install ruff
 export ADA_TEST_DATABASE_URL="postgresql://.../disposable-adae-test"
 PYTHON_BIN=.venv/bin/python ADAE_BENCHMARK_REPETITIONS=3 scripts/run_verification.sh
@@ -85,7 +85,7 @@ A real local asyncio TLS server/client fixture verifies: (1) a valid peer succee
 
 Execution hardening: after the durable execution claim and receipt validation, ADAE revalidates the workload identity outside the adapter exception boundary. If identity revalidation fails before `adapter.execute()` begins, ADAE records a terminal `failed` result (`executor_identity_revalidation_failed`) and confirms the adapter side-effect counter remains zero. Exceptions after adapter invocation begins remain `indeterminate` because an external effect may have occurred.
 
-The current ADAE ASGI host does not expose the transport `SSLObject` to application middleware automatically. Production use therefore still requires a customer-owned TLS transport integration or a separately secured proxy-to-origin identity channel; this patch does not trust forwarded identity headers. The verifier does not yet connect to SPIRE Workload API or implement CRL/OCSP revocation checking.
+The production ASGI host now consumes the pinned Anycorn server-generated TLS peer certificate-chain extension and places the independently verified SPIFFE X.509-SVID in trusted ASGI state. The caller-supplied `X-SPIFFE-ID` and forwarded certificate headers are not trusted. CRL/OCSP certificate revocation checking and hot X.509 trust-bundle/server-certificate rotation are not implemented; changes to the served TLS certificate or X.509 CA bundle require a controlled listener restart.
 
 
 ## Production ASGI mTLS transport integration
@@ -94,7 +94,7 @@ The production host now supports `ADAE_REQUIRE_MTLS=true`, selecting pinned Anyc
 
 Real Anycorn listener tests cover a valid client with a forged `X-SPIFFE-ID` header, a trusted-but-non-allowlisted workload (HTTP 403 before the inner app is called), and a missing client certificate (TLS handshake rejected). Host configuration tests cover mounted cert/trust/key files and reject group/world-readable private keys. Targeted ASGI/host/Supabase tests: 44 passed.
 
-The transport identity is currently made available to downstream MCP/auth middleware as verified request state; this patch does not yet enforce the full cross-layer binding between the transport peer, a separate JWT-SVID and the application delegation principal on every MCP operation. Live SPIRE Workload API retrieval, rotation/reload and certificate revocation/OCSP/CRL handling remain open.
+The transport identity is now bound to a separately verified JWT-SVID, the authenticated OAuth subject and the terminal signed delegation principal on protected MCP authorization/revocation calls. Execution revalidates the current TLS peer/JWT-SVID/OAuth principal and checks it against durable receipt evidence before invoking an adapter. The JWT profile of the SPIRE Workload API now fetches SVIDs and atomically replaces complete trust-bundle snapshots; stale bundle state fails closed. Remaining limits are actual connectivity to a running customer SPIRE agent, X.509 trust-bundle/server-certificate hot reload (controlled listener restart is required), and CRL/OCSP revocation checks.
 
 ## Supabase project bootstrap and security verification
 
@@ -102,18 +102,49 @@ The connected project `xmqsatzatgzblfjmzexe` (dashboard label returned by the AP
 
 Security verification after migration reported: zero unsafe `SECURITY DEFINER` search paths; zero direct ADAE RPC execution grants to `anon`/`authenticated`; zero client grants on internal ADAE sequences; zero `PUBLIC EXECUTE` default grants for future postgres-owned functions. Supabase's full issue scan returned no warnings after two execution trigger functions were given pinned search paths. The project migration history contains one duplicate idempotent `atomic_revocation_action_linearization` record from a repeated apply; it reapplies `CREATE OR REPLACE` definitions and did not create duplicate objects or alter data.
 
-The repository now has `supabase/config.jsonc` and a `supabase/migrations/` mirror aligned to the exact versions in the hosted migration history. `auto_expose_new_tables=false` is set for local Supabase development. `scripts/verify_supabase_bootstrap.sh` is local-only: it rejects non-local hosts and non-empty public schemas. On fresh disposable PostgreSQL 17.12, it applied the baseline and all source migrations, then passed checks for 32 tables, 32 RLS policies, all-table RLS, safe function paths, least-privilege client grants and hardened default ACLs. CI now runs this bootstrap gate on a separate disposable database. GitHub Actions run #115 passed the 281-test/ASGI/Supabase patch: unit/PostgreSQL tests, Ruff, compile, the clean Supabase bootstrap security gate, all four conformance profiles and both scoped official MCP scenarios passed.
+The repository now has `supabase/config.jsonc` and a `supabase/migrations/` mirror aligned to the exact versions in the hosted migration history. `auto_expose_new_tables=false` is set for local Supabase development. `scripts/verify_supabase_bootstrap.sh` is local-only: it rejects non-local hosts and non-empty public schemas. On fresh disposable PostgreSQL 17.12, it applied the baseline and all source migrations, then passed checks for 32 tables, 32 RLS policies, all-table RLS, safe function paths, least-privilege client grants and hardened default ACLs. CI now runs this bootstrap gate on a separate disposable database. GitHub Actions run #115 passed the 281-test/ASGI/Supabase patch: unit/PostgreSQL tests, Ruff, compile, the clean Supabase bootstrap security gate, all four conformance profiles and both scoped official MCP scenarios passed. The current 300-test cross-layer/SPIRE patch is locally verified; its CI run is pending publication.
 
 The ADAE host already accepts `SUPABASE_DB_URL` with `sslmode=verify-full` and a direct/session-pooler endpoint on port 5432. The hosted project database password was not added to source or deployment secrets, and the production ADAE host was not deployed.
+
+
+
+## Cross-layer identity enforcement and SPIRE Workload API milestone
+
+The production MCP path can now require a complete binding across four identities/authorities: (1) the client SPIFFE ID authenticated from the live mTLS certificate chain by the Anycorn ASGI transport; (2) a separately signed JWT-SVID fetched/provided for the exact transport audience and verified against the latest JWT trust bundle from the SPIFFE Workload API; (3) the OAuth `AccessToken.subject` verified by the MCP authentication middleware; and (4) the terminal delegatee in the Ed25519-signed ADAE delegation chain. The JWT-SVID subject must exactly match the TLS peer, the configured relay policy must explicitly authorize the peer-to-OAuth-subject pair, and the terminal delegation principal must equal that OAuth subject.
+
+`adae_authorize_action` verifies the full binding before PostgreSQL authorization and stores the identity and delegation evidence in the durable receipt's signed verification record. `adae_check_revocation` verifies the same transport/application identity and supplied delegation chain before checking revocation. `adae_execute_action` re-verifies the live TLS peer/JWT-SVID/OAuth identity on the execution request; the execution gateway then compares it with the persisted receipt peer, subject, delegation-chain digest and relay-policy id/version before any adapter call. The PostgreSQL authorization backend independently rejects direct authorization/revocation calls that omit or mismatch the required binding when production mode is enabled. Missing/stale/mismatched identity evidence fails closed.
+
+The new `ada_ledger.spiffe_workload_api.SpiffeWorkloadApiClient` uses the official SPIFFE Workload API gRPC protocol over a Unix-domain socket. It fetches JWT-SVIDs through `FetchJWTSVID` and watches `FetchJWTBundles`. Every streamed bundle message replaces the complete JWT trust snapshot atomically; key sets are never merged. The client tracks monotonic freshness (30-second default), fails closed when the most recent bundle expires, reconnects the stream with bounded exponential backoff, and closes its gRPC channel/watcher on runtime shutdown. The standard upstream proto, Apache-2.0 license and generated Python/gRPC bindings are checked in; `grpcio==1.86.0` and `protobuf>=7.35.1,<8` are isolated in the optional `spire` extra.
+
+Local adversarial tests cover: valid mTLS peer + JWT-SVID + OAuth subject + delegation chain; forged `X-SPIFFE-ID`; JWT-SVID peer mismatch; JWT-SVID wrong audience; OAuth subject/delegation terminal mismatch; relay-policy denial; stale bundle denial; direct PostgreSQL authorization/revocation calls without binding; receipt evidence persistence and wrong-chain rejection; and execution denial before the adapter when the live identity is absent/mismatched. An in-process async gRPC test service over a local Unix socket proves JWT-SVID fetch, full bundle replacement (`key-1` removed as `key-2` arrives), successful verification under the rotated bundle, and stale-bundle fail-closed behavior. This does not establish connectivity to a running customer SPIRE agent.
+
+The full fresh disposable PostgreSQL 17.12 verification run on 2026-12-01 passed **300 Python/PostgreSQL tests in 32.08 seconds**, repository-wide Ruff and compile checks. The four open profiles were repeated three times: **309/309 vector executions** passed with zero failures and zero adapter errors. Targeted identity/host/MCP/authorization/Workload API regression tests: **116 passed**. Sequential in-process reference-verifier percentiles from this run:
+
+| Profile | p50 | p95 | p99 |
+|---|---:|---:|---:|
+| SPIFFE JWT-SVID | 0.116 ms | 0.224 ms | 0.402 ms |
+| Delegation chain | 0.325 ms | 0.407 ms | 0.696 ms |
+| Cross-layer binding | 0.156 ms | 0.501 ms | 0.539 ms |
+| Revocation freshness | 0.025 ms | 0.198 ms | 0.806 ms |
+
+These timing figures cover the in-process reference verifier only, not gRPC/UDS latency, live SPIRE, hosted database round trips, cloud ingress, concurrent throughput or customer adapters. The Supabase schema was not changed during this milestone.
+
+### Remaining identity/deployment limits
+
+- The Workload API client currently implements the JWT-SVID/JWT-bundle profile, not X.509 bundle streaming. The Anycorn listener loads its X.509 trust bundle and served server certificate at startup; their rotation requires a controlled listener restart.
+- CRL/OCSP certificate revocation checks are not implemented.
+- The Workload API gRPC client has been tested against an in-process gRPC test service over a local Unix socket, not a running SPIRE agent in a customer trust domain.
+- Root delegation keys and relay policy are host-owned private JSON files loaded at startup. Dynamic signed policy distribution, central policy control, hot policy rotation and two-person policy approval remain open.
+- No production ADAE host or customer execution adapter has been deployed; no customer action has been executed.
 
 ## Not yet verified
 
 - Host restarts with independent pools under sustained load and crash injection at every durable boundary.
-- Full cross-layer binding enforcement that ties the live TLS peer, a separately verified JWT-SVID and the application delegation principal on every MCP request/tool operation.
 - Full MCP tool-invocation and execution-receipt conformance beyond the two scoped upstream scenarios.
 - Hosted end-to-end p50/p95/p99, concurrent throughput, time-to-deny, recovery SLOs and load saturation.
 - AWS AgentCore Identity, Google Agent Identity, Microsoft Entra Agent ID, Aembit or other vendor adapters run against the same versioned corpus and equivalent infrastructure.
-- Live SPIRE Workload API retrieval/rotation, in-process certificate reload and certificate revocation/OCSP/CRL handling.
+- Live connectivity to a running customer SPIRE agent; X.509 trust-bundle/server-certificate hot reload and CRL/OCSP revocation handling.
+- Dynamic signed policy distribution, central relay-policy control and two-person root-key/policy updates.
 - Production ADAE host deployment and connection using a deployment-secret `SUPABASE_DB_URL`.
 - Independent third-party security assessment and signed certification report.
 

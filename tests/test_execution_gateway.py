@@ -230,3 +230,14 @@ async def test_workload_identity_change_after_claim_fails_before_adapter_side_ef
     assert provider.calls == 2
     assert demo.ledger.payment_executor.operation_count == 0
     assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_execution_gateway_with_cross_layer_enforcement_fails_before_adapter_without_identity():
+    demo = EnterpriseDemo()
+    demo.gateway.require_cross_layer_binding = True
+    outcome = await demo.execute(demo.payment_jti)
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "receipt_verification_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"

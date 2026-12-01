@@ -51,7 +51,7 @@ server_tls = peer_verifier.create_server_context(
 # verified_peer = peer_verifier.verify_ssl_object(peer)
 ```
 
-This does not treat `X-SPIFFE-ID`, `X-Forwarded-Client-Cert`, arbitrary ASGI scope fields, or other request metadata as proof. The caller must obtain the `SSLObject` from the actual accepted TLS connection. The current ADAE ASGI host does not automatically expose or bind that object into request authentication; a customer host must integrate this verifier at its TLS transport boundary, or use a separately secured proxy-to-origin identity channel with strict header stripping and origin isolation. A TLS context created elsewhere is intentionally rejected. The verifier does not implement a SPIRE Workload API client, certificate revocation/CRL/OCSP checking, or application delegation binding by itself; the host must refresh trust bundles and enforce its certificate revocation/freshness policy.
+This does not treat `X-SPIFFE-ID`, `X-Forwarded-Client-Cert`, arbitrary ASGI scope fields, or other request metadata as proof. The production ADAE host now selects the pinned Anycorn TLS listener and consumes its server-generated ASGI TLS certificate-chain extension. It stores the verified peer in ASGI request state, alongside a host-derived transport connection identifier. A TLS context created elsewhere is intentionally rejected. The X.509 trust bundle and served HTTPS certificate are currently loaded at listener startup; replacing their files requires a controlled listener restart. CRL/OCSP certificate revocation checking is not yet implemented.
 
 The execution gateway also now distinguishes a failure of the second workload-identity check from an uncertain downstream result. If identity changes or fails validation after the durable claim but before the adapter method begins, ADAE records a terminal `failed` outcome and does not call the adapter. Only exceptions raised after adapter invocation begins are recorded as `indeterminate`, because the external effect may already have happened.
 
@@ -77,7 +77,17 @@ Required mTLS environment variables:
 - `ADAE_MTLS_SERVER_CERTFILE`, `ADAE_MTLS_SERVER_KEYFILE`, `ADAE_MTLS_CA_FILE`
 - `ADAE_TRANSPORT_TRUST_DOMAIN`, `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS`
 
-Private key files must be regular files and not group/world accessible. Certificate and trust-bundle files must be regular files and not group/world writable. The host rejects symlinked or oversized identity files. A deployment must mount/rotate these files from its secret/workload-identity manager. The current patch does not yet implement a SPIRE Workload API client or automatic X.509-SVID rotation; it consumes mounted files and requires a controlled process restart or future in-process reload to rotate them.
+Private key files must be regular files and not group/world accessible. Certificate and trust-bundle files must be regular files and not group/world writable. The host rejects symlinked or oversized identity files. A deployment must mount these files from its secret/workload-identity manager. Automatic hot reload of the X.509 trust bundle and the served HTTPS certificate is not implemented; changes require a controlled listener restart.
+
+### Cross-layer binding and live SPIRE Workload API
+
+When `ADAE_REQUIRE_CROSS_LAYER_BINDING=true`, the host also requires `ADAE_REQUIRE_MTLS=true`, a live Workload API UDS, root delegation keys and a server-owned relay-policy file. The host rejects startup if the relay-policy peer set is not covered by the TLS workload allowlist or if the configured SPIFFE trust domains do not match.
+
+The MCP authorization and revocation tools bind the host-verified TLS peer, a separately signed JWT-SVID, the OAuth `AccessToken.subject`, and the terminal delegatee in the signed ADAE delegation chain. The JWT-SVID is provided as a single `X-SPIFFE-JWT-SVID` credential header but is always cryptographically verified against the current JWT trust bundle from SPIRE; `X-SPIFFE-ID` is ignored. The signed subject must match the TLS certificate's SPIFFE URI SAN and its audience must exactly match `ADAE_TRANSPORT_SVID_AUDIENCE`. A trusted relay-policy entry must authorize the peer workload to represent that OAuth subject.
+
+`adae_authorize_action` records the binding evidence in the durable receipt. `adae_check_revocation` revalidates the supplied delegation chain against the same transport/application identity binding. `adae_execute_action` revalidates the live peer/JWT-SVID/OAuth principal on the execution request, then the execution gateway checks it against the stored receipt evidence before any adapter call. The PostgreSQL authorization backend independently rejects direct calls that omit or mismatch cross-layer proof.
+
+The optional `spire` extra includes `grpcio==1.86.0` and `protobuf>=7.35.1,<8`. The client connects to the local `ADAE_SPIFFE_WORKLOAD_API_SOCKET`, calls `FetchJWTSVID` for the configured ADAE executor SPIFFE ID/audience, and subscribes to `FetchJWTBundles`. Each stream message replaces the full JWT trust-bundle snapshot atomically; keys are not merged. A missing/stale bundle fails closed after 30 seconds by default. Stream reconnect uses bounded exponential backoff. See [the cross-layer identity and Workload API guide](cross-layer-identity-and-spire-workload-api-v1.md) for the exact environment variables and policy-file formats.
 
 ### PostgreSQL: startup preflight, not migration automation
 
@@ -93,7 +103,7 @@ The default production configuration requires `sslmode=verify-full`; configure t
 The preflight does not run SQL migrations. There are two supported database paths:
 
 - **Existing ADAE project:** use the project's migration history. Apply outstanding migrations in order, up through `202611300006_execution_enforcement_v1.sql`; never replay the clean-install baseline over an existing database.
-- **New clean Supabase install:** replay `database/baselines/adae_public_schema_snapshot.sql` once, then apply the post-snapshot feature migrations `202611300002` through `202611300006` in order. The baseline already contains the shared ledger v2 function from migration 001; do not replay migration 001 or other historical migrations already represented by the baseline. This upgrade path was replayed against a disposable PostgreSQL 17 database and passed the runtime preflight.
+- **New clean Supabase install:** use the checked-in versioned `supabase/migrations/` sequence. It starts with the reviewed schema baseline and mirrors the ordered migration history recorded by the connected ADAE Supabase project. The full chain is verified on a clean disposable PostgreSQL 17 database by `scripts/verify_supabase_bootstrap.sh`.
 
 The additional `20261130180033_ada_trust_anchor_challenge_deny_policy_v1.sql` is an idempotent challenge-row policy hardening migration; the current clean-install snapshot already includes the deny policy. Apply it where the project's migration history or schema review shows it is needed. The customer must confirm migration state, tenant RLS and service-role grants in staging before starting the host runtime.
 
@@ -224,7 +234,8 @@ The local reference executors remain test fixtures. This runtime rejects them by
 
 - [ ] Configure OIDC issuer, JWKS, tenant UUID/client/scope claims and resource audience; test issuer, audience, expiry and revoked signing keys.
 - [ ] Provision a dedicated ADAE workload identity in the customer's SPIFFE trust domain and an audience-specific JWT-SVID; authenticate the trust bundle distribution path.
-- [ ] Mount projected token and bundle files read-only with token mode `0400`, or implement a protected SPIRE Workload API source.
+- [ ] Mount the local SPIRE Workload API UDS with least-privilege access; configure `ADAE_REQUIRE_CROSS_LAYER_BINDING=true`, root keys and relay policy files with mode `0600`.
+- [ ] Confirm the SPIRE Workload API returns fresh JWT bundles and audience-bound JWT-SVIDs for the ADAE executor; test key rotation, stale-stream fail-closed behavior and workload restart.
 - [ ] For an existing project, apply outstanding migrations through 006 in its migration history; for a new clean Supabase install, apply the checked-in ordered `supabase/migrations/` chain. Verify tenant RLS and service-role grants independently.
 - [ ] Connect with `sslmode=verify-full` and the managed database CA; confirm the runtime preflight reports TLS active and every required object present.
 - [ ] Register tenant root-authority keys, administrator/principal policy, revocation consumer keys and current acknowledgement watermarks.
@@ -235,4 +246,4 @@ The local reference executors remain test fixtures. This runtime rejects them by
 
 ## Current boundary
 
-The public repository provides the OIDC verifier, refreshable SPIFFE provider contract and file projection source, startup schema/TLS checks, host composition function, reference adapters, and tests using local fixture identities/ledgers. No customer IdP, trust domain, RDS instance, migration, payment provider or cloud API is connected by this code change. A successful local test or hosted CI run is not a production deployment or security certification.
+The repository now provides the OIDC verifier, refreshable SPIFFE provider contract, file projection source, SPIFFE Workload API gRPC client, TLS peer verification, cross-layer MCP enforcement, startup schema/TLS checks, host composition function, reference adapters, and tests using local fixture identities/ledgers. No running customer SPIRE agent, customer IdP, RDS instance, payment provider or cloud API is connected by this code change. A successful local test or hosted CI run is not a production deployment or security certification.

@@ -384,6 +384,8 @@ async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp
         peer = runtime.received_scope["state"]["adae_verified_transport_peer"]
         assert peer.spiffe_id.value == SPIFFE_ID
         assert peer.spiffe_id.value != "spiffe://example.org/ns/attacker/sa/header-only"
+        connection_id = runtime.received_scope["state"]["adae_transport_connection_id"]
+        assert isinstance(connection_id, str) and len(connection_id) == 64
     finally:
         if writer is not None:
             writer.close()

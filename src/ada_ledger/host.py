@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .canonical_json import sha256_json
 from .host_runtime import ProductionHostRuntime
 from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
 
@@ -137,6 +138,7 @@ class ManagedRuntimeASGI:
         *,
         edge_secret: str | None = None,
         transport_peer_verifier: SpiffeX509SvidVerifier | None = None,
+        require_cross_layer_binding: bool = False,
     ) -> None:
         if not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -145,6 +147,9 @@ class ManagedRuntimeASGI:
         self._runtime_factory = runtime_factory
         self._edge_secret = edge_secret
         self._transport_peer_verifier = transport_peer_verifier
+        if not isinstance(require_cross_layer_binding, bool):
+            raise TypeError("require_cross_layer_binding must be boolean")
+        self._require_cross_layer_binding = require_cross_layer_binding
         self._runtime: ProductionHostRuntime | Any | None = None
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -188,7 +193,21 @@ class ManagedRuntimeASGI:
                     state = scope.setdefault("state", {})
                     if not isinstance(state, dict):
                         raise SpiffeX509SvidError("ASGI request state is unavailable")
+                    client_endpoint = scope.get("client")
+                    server_endpoint = scope.get("server")
+                    if (
+                        not isinstance(client_endpoint, (tuple, list))
+                        or len(client_endpoint) < 2
+                        or not isinstance(server_endpoint, (tuple, list))
+                        or len(server_endpoint) < 2
+                    ):
+                        raise SpiffeX509SvidError("live TLS socket endpoints are unavailable")
                     state["adae_verified_transport_peer"] = verified_peer
+                    state["adae_transport_connection_id"] = sha256_json({
+                        "client": [str(client_endpoint[0]), int(client_endpoint[1])],
+                        "server": [str(server_endpoint[0]), int(server_endpoint[1])],
+                        "peer_sha256": verified_peer.sha256_fingerprint,
+                    })
                 except SpiffeX509SvidError:
                     await self._respond(send, 403, b"mutual TLS workload identity required")
                     return
@@ -228,6 +247,17 @@ class ManagedRuntimeASGI:
                     runtime_ledger = getattr(runtime, "ledger", None)
                     if not callable(getattr(runtime_ledger, "health_check", None)):
                         raise HostStartupError("runtime factory must return a ledger with a health check")
+                    if self._require_cross_layer_binding:
+                        if self._transport_peer_verifier is None:
+                            raise HostStartupError("cross-layer runtime requires a live mTLS transport verifier")
+                        cross_layer = getattr(runtime, "cross_layer_verifier", None)
+                        if cross_layer is None:
+                            raise HostStartupError("cross-layer runtime factory did not install a trusted binding verifier")
+                        if getattr(cross_layer, "trust_domain", None) != self._transport_peer_verifier.trust_domain:
+                            raise HostStartupError("cross-layer and mTLS transport trust domains do not match")
+                        relay_peers = set(getattr(cross_layer, "relay_policy", {}))
+                        if not relay_peers or not relay_peers.issubset(self._transport_peer_verifier.allowed_spiffe_ids):
+                            raise HostStartupError("mTLS certificate allowlist does not cover the configured relay policy peers")
                     child_receive = asyncio.Queue()
                     child_send = asyncio.Queue()
                     child_task = asyncio.create_task(runtime.app(scope, child_receive.get, child_send.put))
@@ -292,10 +322,16 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
     if edge_auth_required == "true" and (edge_secret is None or not edge_secret.isascii() or len(edge_secret) < 32):
         raise HostStartupError("ADAE_EDGE_SHARED_SECRET must contain at least 32 ASCII characters when edge authorization is required")
     mtls = _load_host_mtls_config()
+    cross_layer_required = os.environ.get("ADAE_REQUIRE_CROSS_LAYER_BINDING", "false").lower()
+    if cross_layer_required not in {"true", "false", "1", "0", "yes", "no"}:
+        raise HostStartupError("ADAE_REQUIRE_CROSS_LAYER_BINDING must be true or false")
+    if cross_layer_required in {"true", "1", "yes"} and mtls is None:
+        raise HostStartupError("cross-layer identity enforcement requires ADAE_REQUIRE_MTLS=true")
     return ManagedRuntimeASGI(
         load_runtime_factory(specification),
         edge_secret=edge_secret if edge_auth_required == "true" else None,
         transport_peer_verifier=mtls.verifier if mtls is not None else None,
+        require_cross_layer_binding=cross_layer_required in {"true", "1", "yes"},
     )
 
 

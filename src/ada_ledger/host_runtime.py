@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol, Self
 from urllib.parse import parse_qs, urlsplit
 
+from .binding import CrossLayerBindingVerifier
 from .canonical_json import parse_json_strict
 from .enterprise_authorization import PostgresMcpAuthorizationBackend
 from .execution import (
@@ -25,10 +26,41 @@ from .interop import (
 from .mcp_server import create_adae_mcp_server
 from .oidc import OidcJwksTokenVerifier
 from .postgres import PostgresLedger
+from .spiffe_workload_api import SpiffeWorkloadApiClient
 
 
 class HostIntegrationError(RuntimeError):
     """Production host configuration or identity integration is not ready."""
+
+
+def _load_private_runtime_json(path_value: str, *, label: str, maximum_bytes: int = 1024 * 1024) -> Mapping[str, Any]:
+    path = Path(path_value)
+    if not path.is_absolute():
+        raise HostIntegrationError(f"{label} path must be absolute")
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or not 1 <= info.st_size <= maximum_bytes:
+            raise HostIntegrationError(f"{label} file has an invalid type or size")
+        if info.st_mode & 0o077:
+            raise HostIntegrationError(f"{label} file must not be group/world accessible")
+        chunks: list[bytes] = []
+        remaining = maximum_bytes + 1
+        while remaining:
+            chunk = os.read(descriptor, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        content = b"".join(chunks)
+        if len(content) > maximum_bytes:
+            raise HostIntegrationError(f"{label} file exceeds its size limit")
+    finally:
+        os.close(descriptor)
+    decoded = parse_json_strict(content)
+    if not isinstance(decoded, Mapping):
+        raise HostIntegrationError(f"{label} file must contain a JSON object")
+    return decoded
 
 
 class SpiffeJwtSvidMaterialSource(Protocol):
@@ -136,6 +168,12 @@ class ProductionHostConfig:
     executor_trust_domain: str
     executor_spiffe_id: str
     executor_svid_audience: str
+    spire_workload_api_socket: str | None = None
+    transport_trust_domain: str | None = None
+    transport_svid_audience: str | None = None
+    cross_layer_root_keys_file: str | None = field(default=None, repr=False)
+    cross_layer_policy_file: str | None = field(default=None, repr=False)
+    require_cross_layer_binding: bool = False
     tenant_claim: str = "tenant_id"
     client_id_claim: str = "client_id"
     scope_claim: str = "scope"
@@ -189,6 +227,12 @@ class ProductionHostConfig:
             executor_trust_domain=env["ADAE_EXECUTOR_TRUST_DOMAIN"],
             executor_spiffe_id=env["ADAE_EXECUTOR_SPIFFE_ID"],
             executor_svid_audience=env["ADAE_EXECUTOR_SVID_AUDIENCE"],
+            spire_workload_api_socket=env.get("ADAE_SPIFFE_WORKLOAD_API_SOCKET"),
+            transport_trust_domain=env.get("ADAE_TRANSPORT_TRUST_DOMAIN"),
+            transport_svid_audience=env.get("ADAE_TRANSPORT_SVID_AUDIENCE"),
+            cross_layer_root_keys_file=env.get("ADAE_CROSS_LAYER_ROOT_KEYS_FILE"),
+            cross_layer_policy_file=env.get("ADAE_CROSS_LAYER_POLICY_FILE"),
+            require_cross_layer_binding=boolean("ADAE_REQUIRE_CROSS_LAYER_BINDING", False),
             tenant_claim=env.get("ADAE_TENANT_CLAIM", "tenant_id"),
             client_id_claim=env.get("ADAE_CLIENT_ID_CLAIM", "client_id"),
             scope_claim=env.get("ADAE_SCOPE_CLAIM", "scope"),
@@ -253,6 +297,26 @@ class ProductionHostConfig:
             raise HostIntegrationError("executor SPIFFE ID does not match the configured trust domain and service path")
         if not self.executor_svid_audience:
             raise HostIntegrationError("executor SVID audience is required")
+        if not isinstance(self.require_cross_layer_binding, bool):
+            raise HostIntegrationError("require_cross_layer_binding must be boolean")
+        if self.require_cross_layer_binding:
+            required_binding = {
+                "ADAE_SPIFFE_WORKLOAD_API_SOCKET": self.spire_workload_api_socket,
+                "ADAE_TRANSPORT_TRUST_DOMAIN": self.transport_trust_domain,
+                "ADAE_TRANSPORT_SVID_AUDIENCE": self.transport_svid_audience,
+                "ADAE_CROSS_LAYER_ROOT_KEYS_FILE": self.cross_layer_root_keys_file,
+                "ADAE_CROSS_LAYER_POLICY_FILE": self.cross_layer_policy_file,
+            }
+            missing_binding = [name for name, value in required_binding.items() if not value]
+            if missing_binding:
+                raise HostIntegrationError("cross-layer enforcement is missing host settings: " + ", ".join(missing_binding))
+            socket_path = Path(self.spire_workload_api_socket or "")
+            if not socket_path.is_absolute():
+                raise HostIntegrationError("ADAE_SPIFFE_WORKLOAD_API_SOCKET must be an absolute Unix socket path")
+            if not Path(self.cross_layer_root_keys_file or "").is_absolute() or not Path(self.cross_layer_policy_file or "").is_absolute():
+                raise HostIntegrationError("cross-layer root-key and policy file paths must be absolute")
+            if self.transport_trust_domain != self.executor_trust_domain:
+                raise HostIntegrationError("transport and executor SPIFFE trust domains must match for the configured Workload API client")
 
 
 @dataclass(slots=True)
@@ -265,6 +329,8 @@ class ProductionHostRuntime:
     token_verifier: Any
     server: Any
     schema_report: Mapping[str, Any]
+    workload_api_client: SpiffeWorkloadApiClient | None = None
+    cross_layer_verifier: CrossLayerBindingVerifier | None = None
     _app: Any = None
 
     @property
@@ -274,7 +340,11 @@ class ProductionHostRuntime:
         return self._app
 
     async def close(self) -> None:
-        await self.ledger.close()
+        try:
+            if self.workload_api_client is not None:
+                await self.workload_api_client.close()
+        finally:
+            await self.ledger.close()
 
     async def __aenter__(self) -> Self:
         return self
@@ -286,9 +356,10 @@ class ProductionHostRuntime:
 async def create_production_runtime(
     *,
     config: ProductionHostConfig,
-    svid_provider: VerifiedSpiffeJwtSvidProvider,
+    svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
     adapters: Sequence[Any],
     token_verifier: Any | None = None,
+    workload_api_client: SpiffeWorkloadApiClient | None = None,
     database_password_provider: Any | None = None,
     ledger_factory: Any = PostgresLedger,
 ) -> ProductionHostRuntime:
@@ -323,6 +394,25 @@ async def create_production_runtime(
         await ledger.open()
         opened = True
         readiness = await ledger.assert_runtime_schema_ready(require_tls=config.require_database_tls)
+        active_workload_client = workload_api_client
+        if active_workload_client is None and config.spire_workload_api_socket:
+            active_workload_client = SpiffeWorkloadApiClient(
+                socket_path=config.spire_workload_api_socket,
+                spiffe_id=config.executor_spiffe_id,
+            )
+        if active_workload_client is not None:
+            await active_workload_client.start()
+        if svid_provider is None and active_workload_client is not None:
+            svid_provider = RefreshingSpiffeJwtSvidProvider(
+                source=active_workload_client,
+                trust_domain=config.executor_trust_domain,
+                expected_spiffe_id=config.executor_spiffe_id,
+                audience=config.executor_svid_audience,
+            )
+        if svid_provider is None:
+            raise HostIntegrationError("a verified SPIFFE JWT-SVID provider or live Workload API socket is required")
+        if config.require_cross_layer_binding and active_workload_client is None:
+            raise HostIntegrationError("cross-layer enforcement requires a live SPIFFE Workload API client")
         initial_svid = await svid_provider.get_verified_svid()
         if not isinstance(initial_svid, VerifiedSpiffeJwtSvid):
             raise HostIntegrationError("SPIFFE source did not produce a cryptographically verified SVID")
@@ -340,12 +430,56 @@ async def create_production_runtime(
             scope_claim=config.scope_claim,
             algorithms=config.oidc_algorithms,
         )
+        cross_layer_verifier = None
+        if config.require_cross_layer_binding:
+            root_document = _load_private_runtime_json(
+                config.cross_layer_root_keys_file or "", label="cross-layer root-key"
+            )
+            policy_document = _load_private_runtime_json(
+                config.cross_layer_policy_file or "", label="cross-layer relay-policy"
+            )
+            root_keys = root_document.get("keys", root_document)
+            if not isinstance(root_keys, Mapping) or not root_keys:
+                raise HostIntegrationError("cross-layer root-key file must contain a non-empty JWK map")
+            relay_policy = policy_document.get("relay_policy")
+            if not isinstance(relay_policy, Mapping) or not relay_policy:
+                raise HostIntegrationError("cross-layer policy file must contain a relay_policy object")
+            policy_fields = {
+                "policy_id": policy_document.get("policy_id"),
+                "policy_version": policy_document.get("policy_version"),
+                "expected_root_issuer": policy_document.get("expected_root_issuer"),
+                "application_audience": policy_document.get("application_audience"),
+            }
+            invalid_fields = [
+                field for field, value in policy_fields.items()
+                if not isinstance(value, str) or not value
+            ]
+            if invalid_fields:
+                raise HostIntegrationError(
+                    "cross-layer relay-policy file has missing or invalid fields: " + ", ".join(invalid_fields)
+                )
+            policy_id = policy_fields["policy_id"]
+            policy_version = policy_fields["policy_version"]
+            expected_root_issuer = policy_fields["expected_root_issuer"]
+            application_audience = policy_fields["application_audience"]
+            cross_layer_verifier = CrossLayerBindingVerifier(
+                bundle_provider=active_workload_client,
+                trust_domain=str(config.transport_trust_domain),
+                expected_svid_audience=str(config.transport_svid_audience),
+                trusted_root_keys=root_keys,
+                expected_root_issuer=expected_root_issuer,
+                application_audience=application_audience,
+                relay_policy=relay_policy,
+                relay_policy_id=policy_id,
+                relay_policy_version=policy_version,
+            )
         backend = PostgresMcpAuthorizationBackend(
             ledger=ledger,
             executor_svid=initial_svid,
             executor_svid_audience=config.executor_svid_audience,
             executor_svid_provider=svid_provider,
             max_revocation_cache_age_seconds=config.max_revocation_cache_age_seconds,
+            require_cross_layer_binding=config.require_cross_layer_binding,
         )
         gateway = ExecutionGateway(
             ledger=ledger,
@@ -353,6 +487,7 @@ async def create_production_runtime(
             executor_svid_audience=config.executor_svid_audience,
             executor_svid_provider=svid_provider,
             adapters=list(adapters),
+            require_cross_layer_binding=config.require_cross_layer_binding,
         )
         server = create_adae_mcp_server(
             backend=backend,
@@ -361,6 +496,8 @@ async def create_production_runtime(
             resource_server_url=config.resource_server_url,
             allow_insecure_localhost=config.allow_insecure_localhost,
             execution_gateway=gateway,
+            cross_layer_verifier=cross_layer_verifier,
+            require_cross_layer_binding=config.require_cross_layer_binding,
             version="0.20.0",
         )
         return ProductionHostRuntime(
@@ -370,8 +507,12 @@ async def create_production_runtime(
             token_verifier=verifier,
             server=server,
             schema_report=readiness,
+            workload_api_client=active_workload_client,
+            cross_layer_verifier=cross_layer_verifier,
         )
     except Exception:
+        if 'active_workload_client' in locals() and active_workload_client is not None:
+            await active_workload_client.close()
         if opened:
             await ledger.close()
         raise

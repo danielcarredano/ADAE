@@ -48,7 +48,7 @@ jobs:
       - name: Install package and test tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[test,host]" ruff
+          python -m pip install -e ".[test,host,spire]" ruff
 
       - name: Lint
         run: ruff check src tests

@@ -314,3 +314,40 @@ async def test_managed_host_forwards_real_mcp_lifespan_and_closes_database_pool(
     assert shutdown["type"] == "lifespan.shutdown.complete"
     await serving
     assert runtime.ledger.closed is True
+
+
+
+def test_cross_layer_production_config_requires_workload_api_and_policy_files():
+    config = local_config()
+    config = __import__("dataclasses").replace(
+        config,
+        require_cross_layer_binding=True,
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_trust_domain=TRUST_DOMAIN,
+        transport_svid_audience="adae-gateway",
+        cross_layer_root_keys_file="/run/adae/root-keys.json",
+        cross_layer_policy_file="/run/adae/relay-policy.json",
+    )
+    config.validate()
+
+    missing = __import__("dataclasses").replace(
+        config,
+        cross_layer_policy_file=None,
+    )
+    with pytest.raises(HostIntegrationError, match="ADAE_CROSS_LAYER_POLICY_FILE"):
+        missing.validate()
+
+
+def test_cross_layer_config_rejects_workload_api_socket_from_different_trust_domain():
+    config = local_config()
+    config = __import__("dataclasses").replace(
+        config,
+        require_cross_layer_binding=True,
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_trust_domain="other.example",
+        transport_svid_audience="adae-gateway",
+        cross_layer_root_keys_file="/run/adae/root-keys.json",
+        cross_layer_policy_file="/run/adae/relay-policy.json",
+    )
+    with pytest.raises(HostIntegrationError, match="trust domains must match"):
+        config.validate()

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .binding import VerifiedCrossLayerBinding, VerifiedTransportIdentityBinding
 from .canonical_json import sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
@@ -47,6 +48,7 @@ class PostgresMcpAuthorizationBackend:
         policy_version: str = "adae-enterprise-policy/1",
         max_revocation_cache_age_seconds: int = 5,
         clock: Any | None = None,
+        require_cross_layer_binding: bool = False,
     ) -> None:
         if not isinstance(ledger, PostgresLedger) and not all(
             hasattr(ledger, name)
@@ -82,6 +84,9 @@ class PostgresMcpAuthorizationBackend:
         self.policy_version = policy_version
         self.max_revocation_cache_age_seconds = max_revocation_cache_age_seconds
         self.clock = clock or (lambda: datetime.now(UTC))
+        if not isinstance(require_cross_layer_binding, bool):
+            raise TypeError("require_cross_layer_binding must be boolean")
+        self.require_cross_layer_binding = require_cross_layer_binding
 
     @property
     def consumer_id(self) -> str:
@@ -109,6 +114,48 @@ class PostgresMcpAuthorizationBackend:
             raise EnterpriseAuthorizationError("ADAE execution workload SVID has expired")
         if self.executor_svid.audience != (self.executor_svid_audience,):
             raise EnterpriseAuthorizationError("ADAE execution workload SVID audience is invalid")
+
+    def _assert_cross_layer_binding(self, request: McpActionRequest | McpRevocationRequest) -> None:
+        identity = request.cross_layer_identity
+        binding = request.cross_layer_binding
+        if not self.require_cross_layer_binding:
+            return
+        if not isinstance(identity, VerifiedTransportIdentityBinding) or not isinstance(binding, VerifiedCrossLayerBinding):
+            raise _PolicyDenied("cross_layer_identity_required")
+        now = self.clock()
+        if now.tzinfo is None or identity.svid_expires_at <= now.astimezone(UTC):
+            raise _PolicyDenied("cross_layer_identity_expired")
+        if isinstance(request, McpActionRequest):
+            expected_action, expected_resource, expected_audience = request.action, request.resource, request.audience
+        else:
+            terminal = request.delegation_chain[-1].get("payload") if request.delegation_chain else None
+            if not isinstance(terminal, Mapping):
+                raise _PolicyDenied("cross_layer_delegation_chain_invalid")
+            actions, resources, audiences = terminal.get("actions"), terminal.get("resources"), terminal.get("audience")
+            if not all(isinstance(items, list) and items and all(isinstance(item, str) and item for item in items)
+                       for items in (actions, resources, audiences)):
+                raise _PolicyDenied("cross_layer_delegation_chain_invalid")
+            expected_action, expected_resource = min(actions), min(resources)
+            expected_audience = binding.audience
+            if expected_audience not in audiences:
+                raise _PolicyDenied("cross_layer_audience_not_delegated")
+        if (
+            identity.application_principal != request.principal.subject
+            or binding.application_principal != request.principal.subject
+            or identity.transport_peer_spiffe_id != binding.transport_peer_spiffe_id
+            or identity.transport_connection_id != binding.transport_connection_id
+            or identity.relay_policy_id != binding.relay_policy_id
+            or identity.relay_policy_version != binding.relay_policy_version
+            or binding.delegation_chain_digest != request.delegation_digest
+            or binding.action != expected_action
+            or binding.resource != expected_resource
+            or binding.audience != expected_audience
+            or not identity.binding_digest
+            or not binding.binding_digest
+        ):
+            raise _PolicyDenied("cross_layer_identity_binding_mismatch")
+        if not identity.svid_audience:
+            raise _PolicyDenied("cross_layer_svid_evidence_incomplete")
 
     async def _load_principal_policy(self, principal: McpPrincipal) -> dict[str, Any]:
         policy = await self.ledger.get_principal_policy(
@@ -220,6 +267,18 @@ class PostgresMcpAuthorizationBackend:
             "svid_key_id": self.executor_svid.key_id,
             "svid_jti": self.executor_svid.jwt_id,
         }
+        cross_layer_identity = request.cross_layer_identity
+        cross_layer_binding = request.cross_layer_binding
+        if (cross_layer_identity is None) != (cross_layer_binding is None):
+            raise EnterpriseAuthorizationError("cross-layer receipt identity and delegation binding must be supplied together")
+        if cross_layer_binding is not None and (
+            cross_layer_binding.application_principal != request.principal.subject
+            or cross_layer_identity.application_principal != request.principal.subject
+            or cross_layer_binding.transport_peer_spiffe_id != cross_layer_identity.transport_peer_spiffe_id
+            or cross_layer_binding.delegation_chain_digest != request.delegation_digest
+            or cross_layer_identity.binding_digest == ""
+        ):
+            raise EnterpriseAuthorizationError("cross-layer receipt binding does not match the authenticated request")
         result_json = {
             "profile": "adae-mcp-authorization/1",
             "tenant_id": request.principal.tenant_id,
@@ -238,6 +297,42 @@ class PostgresMcpAuthorizationBackend:
             "amount_minor": request.amount_minor,
             "currency": request.currency or terminal.get("currency"),
             "executor_spiffe_id": self.executor_svid.spiffe_id.value,
+            "cross_layer_identity": (
+                {
+                    "profile": "adae-transport-identity-binding/1",
+                    "transport_peer_spiffe_id": cross_layer_identity.transport_peer_spiffe_id,
+                    "application_principal": cross_layer_identity.application_principal,
+                    "jwt_id": cross_layer_identity.jwt_id,
+                    "svid_audience": list(cross_layer_identity.svid_audience),
+                    "svid_expires_at": int(cross_layer_identity.svid_expires_at.timestamp()),
+                    "transport_connection_id": cross_layer_identity.transport_connection_id,
+                    "relay_policy_id": cross_layer_identity.relay_policy_id,
+                    "relay_policy_version": cross_layer_identity.relay_policy_version,
+                    "binding_digest": cross_layer_identity.binding_digest,
+                }
+                if cross_layer_identity is not None else None
+            ),
+            "cross_layer_binding": (
+                {
+                    "profile": cross_layer_binding.profile,
+                    "transport_peer_spiffe_id": cross_layer_binding.transport_peer_spiffe_id,
+                    "application_principal": cross_layer_binding.application_principal,
+                    "root_principal": cross_layer_binding.root_principal,
+                    "delegation_ids": list(cross_layer_binding.delegation_ids),
+                    "delegation_chain_digest": cross_layer_binding.delegation_chain_digest,
+                    "svid_jti": cross_layer_binding.svid_jti,
+                    "svid_audience": list(cross_layer_binding.svid_audience),
+                    "transport_connection_id": cross_layer_binding.transport_connection_id,
+                    "relay_policy_id": cross_layer_binding.relay_policy_id,
+                    "relay_policy_version": cross_layer_binding.relay_policy_version,
+                    "audience": cross_layer_binding.audience,
+                    "action": cross_layer_binding.action,
+                    "resource": cross_layer_binding.resource,
+                    "verified_at": cross_layer_binding.verified_at,
+                    "binding_digest": cross_layer_binding.binding_digest,
+                }
+                if cross_layer_binding is not None else None
+            ),
             "parameters": dict(request.parameters or {}),
             "parameters_digest": sha256_json(dict(request.parameters or {})),
         }
@@ -291,6 +386,14 @@ class PostgresMcpAuthorizationBackend:
             "revocation_acknowledged_epoch": acknowledged_epoch,
             "revocation_fresh": fresh,
             "ledger_evidence": dict(evidence or {}),
+            "cross_layer_identity_digest": (
+                request.cross_layer_identity.binding_digest
+                if request.cross_layer_identity is not None else None
+            ),
+            "cross_layer_binding_digest": (
+                request.cross_layer_binding.binding_digest
+                if request.cross_layer_binding is not None else None
+            ),
         }
         return McpAuthorizationDecision(
             allowed=allowed,
@@ -313,6 +416,7 @@ class PostgresMcpAuthorizationBackend:
 
     async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
         try:
+            self._assert_cross_layer_binding(request)
             await self._refresh_executor_identity()
             if (
                 isinstance(request.amount_minor, bool)
@@ -442,6 +546,7 @@ class PostgresMcpAuthorizationBackend:
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
         now = self.clock()
         try:
+            self._assert_cross_layer_binding(request)
             await self._refresh_executor_identity()
             terminal = request.delegation_chain[-1]["payload"]
             actions = terminal.get("actions")
@@ -451,7 +556,12 @@ class PostgresMcpAuthorizationBackend:
                 raise _PolicyDenied("invalid_delegation_chain")
             action = min(actions)
             resource = min(resources)
-            audience = min(audiences)
+            audience = (
+                request.cross_layer_binding.audience
+                if request.cross_layer_binding is not None else min(audiences)
+            )
+            if audience not in audiences:
+                raise _PolicyDenied("cross_layer_audience_not_delegated")
             _verified_ids, digests, _policy, _terminal = await self._verify_chain(
                 principal=request.principal,
                 chain=request.delegation_chain,

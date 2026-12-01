@@ -222,3 +222,14 @@ def test_edge_origin_auth_can_only_be_disabled_explicitly(monkeypatch):
 def test_edge_secret_must_be_ascii_for_constant_time_comparison():
     with pytest.raises(ValueError, match="ASCII"):
         ManagedRuntimeASGI(lambda: None, edge_secret="界" * 32)
+
+
+def test_host_factory_refuses_cross_layer_enforcement_without_required_mtls(monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_CROSS_LAYER_BINDING", "true")
+    with pytest.raises(HostStartupError, match="requires ADAE_REQUIRE_MTLS=true"):
+        create_host_app_from_env()

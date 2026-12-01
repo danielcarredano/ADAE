@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from ada_ledger.binding import (
+    VerifiedCrossLayerBinding,
+    VerifiedTransportIdentityBinding,
+)
 from ada_ledger.canonical_json import sha256_json
 from ada_ledger.delegation import delegation_digest, sign_delegation
 from ada_ledger.enterprise_authorization import PostgresMcpAuthorizationBackend
@@ -490,3 +495,145 @@ async def test_backend_refreshes_verified_executor_svid_for_every_authorization_
     assert status.state == "clear"
     assert provider.calls == 2
     assert backend.executor_svid.jwt_id == "rotated-2"
+
+
+@pytest.mark.asyncio
+async def test_production_authorization_backend_requires_cross_layer_binding_even_when_called_directly():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = PostgresMcpAuthorizationBackend(
+        ledger=ledger,
+        executor_svid=executor_svid(),
+        executor_svid_audience="adae-mcp-executor",
+        clock=lambda: NOW,
+        require_cross_layer_binding=True,
+    )
+    decision = await backend.authorize_action(action_request(chain))
+    assert decision.allowed is False
+    assert decision.reason == "cross_layer_identity_required"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_production_revocation_backend_requires_cross_layer_binding_even_when_called_directly():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = PostgresMcpAuthorizationBackend(
+        ledger=ledger,
+        executor_svid=executor_svid(),
+        executor_svid_audience="adae-mcp-executor",
+        clock=lambda: NOW,
+        require_cross_layer_binding=True,
+    )
+    request = McpRevocationRequest(
+        principal=McpPrincipal(
+            tenant_id=TENANT, subject="agent:c", client_id="agent-runtime",
+            scopes=frozenset({"adae:connect", "adae:revocation:read"}),
+        ),
+        delegation_chain=chain,
+        delegation_digest=sha256_json(list(chain)),
+        request_id="request-revocation",
+    )
+    status = await backend.check_revocation(request)
+    assert status.state == "unknown"
+    assert status.fresh is False
+    assert status.reason == "delegation_or_policy_verification_failed"
+    assert ledger.revocation_lookups == []
+
+
+@pytest.mark.asyncio
+async def test_cross_layer_binding_is_persisted_in_the_authorization_receipt():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = PostgresMcpAuthorizationBackend(
+        ledger=ledger,
+        executor_svid=executor_svid(),
+        executor_svid_audience="adae-mcp-executor",
+        clock=lambda: NOW,
+        require_cross_layer_binding=True,
+    )
+    request = action_request(chain)
+    peer = "spiffe://example.org/ns/prod/gateway"
+    connection_id = "live-tls-connection-1"
+    identity_binding = VerifiedTransportIdentityBinding(
+        transport_peer_spiffe_id=peer,
+        application_principal=request.principal.subject,
+        jwt_id="svid-jti-1",
+        svid_audience=("adae-gateway",),
+        svid_expires_at=NOW + timedelta(minutes=5),
+        transport_connection_id=connection_id,
+        relay_policy_id="relay-prod",
+        relay_policy_version="v3",
+        binding_digest="c" * 64,
+    )
+    delegation_binding = VerifiedCrossLayerBinding(
+        profile="adae-cross-layer-binding/1",
+        transport_peer_spiffe_id=peer,
+        application_principal=request.principal.subject,
+        root_principal="org:acme",
+        delegation_ids=("root-node", "child-node", "terminal-node"),
+        delegation_chain_digest=request.delegation_digest,
+        svid_jti="svid-jti-1",
+        svid_audience=("adae-gateway",),
+        transport_connection_id=connection_id,
+        relay_policy_id="relay-prod",
+        relay_policy_version="v3",
+        audience=request.audience,
+        action=request.action,
+        resource=request.resource,
+        verified_at=int(NOW.timestamp()),
+        binding_digest="d" * 64,
+    )
+    request = replace(
+        request,
+        cross_layer_identity=identity_binding,
+        cross_layer_binding=delegation_binding,
+    )
+    decision = await backend.authorize_action(request)
+    assert decision.allowed is True
+    assert len(ledger.consume_calls) == 1
+    verification = ledger.consume_calls[0]["verification"]
+    stored = verification["result_json"]
+    assert stored["cross_layer_identity"]["transport_peer_spiffe_id"] == peer
+    assert stored["cross_layer_identity"]["binding_digest"] == "c" * 64
+    assert stored["cross_layer_binding"]["delegation_chain_digest"] == request.delegation_digest
+    assert stored["cross_layer_binding"]["binding_digest"] == "d" * 64
+
+
+@pytest.mark.asyncio
+async def test_authorization_backend_rejects_cross_layer_binding_for_a_different_chain():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = PostgresMcpAuthorizationBackend(
+        ledger=ledger,
+        executor_svid=executor_svid(),
+        executor_svid_audience="adae-mcp-executor",
+        clock=lambda: NOW,
+        require_cross_layer_binding=True,
+    )
+    request = action_request(chain)
+    identity_binding = VerifiedTransportIdentityBinding(
+        transport_peer_spiffe_id="spiffe://example.org/ns/prod/gateway",
+        application_principal=request.principal.subject,
+        jwt_id="svid-jti-2", svid_audience=("adae-gateway",),
+        svid_expires_at=NOW + timedelta(minutes=5),
+        transport_connection_id="connection-2", relay_policy_id="relay-prod",
+        relay_policy_version="v3", binding_digest="e" * 64,
+    )
+    delegation_binding = VerifiedCrossLayerBinding(
+        profile="adae-cross-layer-binding/1",
+        transport_peer_spiffe_id=identity_binding.transport_peer_spiffe_id,
+        application_principal=request.principal.subject,
+        root_principal="org:acme", delegation_ids=("root-node", "child-node", "terminal-node"),
+        delegation_chain_digest="f" * 64, svid_jti="svid-jti-2",
+        svid_audience=("adae-gateway",), transport_connection_id="connection-2",
+        relay_policy_id="relay-prod", relay_policy_version="v3", audience=request.audience,
+        action=request.action, resource=request.resource, verified_at=int(NOW.timestamp()),
+        binding_digest="a" * 64,
+    )
+    decision = await backend.authorize_action(replace(
+        request, cross_layer_identity=identity_binding, cross_layer_binding=delegation_binding
+    ))
+    assert decision.allowed is False
+    assert decision.reason == "cross_layer_identity_binding_mismatch"
+    assert ledger.consume_calls == []
