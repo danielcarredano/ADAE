@@ -50,4 +50,4 @@ async def test_delegation_conformance_report_does_not_disclose_probe_material():
     assert "conformance-private-key-fixture" not in rendered
     assert "private_key" not in rendered
     assert "org:acme" not in rendered
-    assert report["summary"]["fail"] == 1  # the positive control is intentionally rejected
+    assert report["summary"]["fail"] == 2  # both positive controls are intentionally rejected
