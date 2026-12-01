@@ -4,6 +4,7 @@ The following files are made available under the Apache License, Version 2.0, re
 
 - `CONFORMANCE.md`
 - `CONFORMANCE-LICENSES.md`
+- `conformance/requirements.txt`
 - `src/adae_conformance/__init__.py`
 - `src/adae_conformance/runner.py`
 - `src/adae_conformance/spiffe_jwt_svid_v1.json`
