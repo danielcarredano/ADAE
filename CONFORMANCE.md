@@ -12,14 +12,15 @@ ADAE now publishes a versioned adversarial conformance suite for SPIFFE JWT-SVID
 ## Run
 
 ```bash
-python -m pip install -e ".[test]"
-adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
+python -m pip install -r conformance/requirements.txt
+PYTHONPATH=src python -m adae_conformance.runner --target my_adapter:build_target --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
 ```
 
-To test another implementation, provide a Python adapter factory that returns an object with `evaluate(request)`, then run:
+For the ADAE local reference verifier, install the full test extra and use the convenience command:
 
 ```bash
-adae-conformance --target my_adapter:build_target --verbose
+python -m pip install -e ".[test]"
+adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
 ```
 
 The adapter receives one isolated probe at a time. It does not receive the expected decision. Probes use ephemeral test keys and a test-only trust bundle; they must never be connected to production issuer trust or real side-effecting tools.
