@@ -19,7 +19,7 @@ The dedicated ADAE Supabase project was active and had no existing Storage bucke
 - Downloads can be checked against the signed backup manifest's SHA-256 digest.
 - The adapter intentionally has no overwrite or delete method and rejects unsafe object-key path segments.
 - `scripts/run_supabase_storage_drill.py` performs a live encrypted synthetic-object upload, readback, duplicate retry, conflicting-write attempt, overwrite attempt and digest mismatch check.
-- The private bucket provisioning is recorded in the Supabase migration history and mirrored in both repository migration trees.
+- The private bucket provisioning is recorded in the Supabase migration history and mirrored in both repository migration trees. The migration checks for `storage.buckets` and safely no-ops in the local DB-only bootstrap where the Supabase Storage extension is absent.
 
 ## Live verification
 
@@ -43,7 +43,7 @@ Two small synthetic drill objects remain in the private bucket as test artifacts
 
 ## Test coverage
 
-`tests/test_object_storage.py`: **17 passed**. The complete ADAE suite on a fresh PostgreSQL 17.12 database: **384 passed**, zero failures and zero skips, in 60.58 seconds. Repository-wide Ruff, `compileall` across `src`, `tests` and `scripts`, and `git diff --check` also passed. Covers content-addressed key derivation, tenant isolation, path traversal rejection, create-only headers, duplicate idempotency, conflict detection, SHA-256 verification, missing objects, authorization errors and transport-error redaction.
+`tests/test_object_storage.py`: **17 passed**. The complete ADAE suite on a fresh PostgreSQL 17.12 database: **384 passed**, zero failures and zero skips, in 60.58 seconds. Repository-wide Ruff, `compileall` across `src`, `tests` and `scripts`, and `git diff --check` also passed. The clean DB-only Supabase bootstrap passed as well: 32 tables, 32 RLS policies and 37 functions, with the Storage-extension migration correctly skipped. Covers content-addressed key derivation, tenant isolation, path traversal rejection, create-only headers, duplicate idempotency, conflict detection, SHA-256 verification, missing objects, authorization errors and transport-error redaction.
 
 The live drill is opt-in and requires temporary path-scoped INSERT/SELECT RLS policies. It is not run in generic CI because CI must not hold credentials to the user's hosted Supabase project. Unit tests run as part of the normal test suite.
 

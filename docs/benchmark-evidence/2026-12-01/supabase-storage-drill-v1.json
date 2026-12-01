@@ -30,6 +30,13 @@
   "timestamp": "2026-12-01T20:26:50.450728+00:00",
   "upload_created": true,
   "validation": {
+    "clean_supabase_bootstrap_without_storage_extension": {
+      "functions": 37,
+      "postgres_version": "17.12",
+      "result": "passed",
+      "rls_policies": 32,
+      "tables": 32
+    },
     "compileall_src_tests_scripts": "passed",
     "full_adae_suite": {
       "duration_seconds": 60.58,
