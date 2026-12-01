@@ -1,4 +1,4 @@
-# ADAE 0.18.0 — Supabase and Cloudflare hosting profile
+# ADAE 0.19.0 — Supabase and Cloudflare hosting profile
 
 ## Decision
 
@@ -9,7 +9,7 @@ ADAE no longer requires AWS. The recommended no-AWS hosting profile is:
 - **A separate Python ASGI host** for the ADAE MCP server and execution gateway. Cloudflare Worker code is not a replacement for this Python runtime.
 - **Supabase Auth or another customer OIDC provider** may authenticate users/clients, but ADAE continues to validate its own issuer, audience, tenant, client, scopes, delegation evidence, workload SVID, and revocation state.
 
-The Worker is optional defense in depth. It does not grant execution authority and is not trusted as the source of tenant identity.
+The Worker verifies the incoming Access token and adds a separate private origin secret header. The Python host requires that header by default, preventing callers from bypassing the Cloudflare Access policy by calling the host's Railway URL directly. ADAE still verifies the customer's OIDC token and its own workload identity. The shared secret is not an authorization grant; it only proves that the request passed through the configured edge.
 
 ## Supabase database connection
 
@@ -30,6 +30,10 @@ ADAE_DB_POOL_MAX=12
 
 For IPv4-only runtime hosting, use the exact Supavisor session-mode connection string shown in the Supabase project's Connect panel, with port 5432 and `sslmode=verify-full`. Never paste the password into source control, logs, or a public client. The `SupabasePostgresConfig` validator rejects non-Supabase hosts, non-verified TLS, missing passwords, and transaction-pooler port 6543. The production host accepts `SUPABASE_DB_URL` as the database URL.
 
+
+
+**Important for the ADAE TLS startup check:** Supavisor terminates the client TLS connection. Supabase documents that the Postgres backend session can still show `pg_stat_ssl.ssl = false` when SSL enforcement is disabled, even when the application connects to the pooler using TLS. ADAE's startup preflight checks the database-side session TLS state, so an IPv4 session-pooler deployment must have Supabase's **Enforce SSL on incoming connections** setting enabled before ADAE can pass readiness. Enabling that setting restarts the database and disconnects existing clients; schedule it with the database owner and verify after the restart. Do not assume `sslmode=verify-full` alone satisfies this server-side check.
+
 The existing ADAE migrations remain PostgreSQL migrations; no Supabase-specific schema fork is needed. Apply migrations only to a newly provisioned or explicitly approved ADAE database after backup and schema review. This code milestone does not touch any connected Supabase project or run migrations.
 
 ## Identity and authorization
@@ -45,12 +49,18 @@ Configure these Worker variables after creating an Access application:
 - `CF_ACCESS_TEAM_DOMAIN`
 - `CF_ACCESS_AUD`
 - `ADAE_ORIGIN`
+- `ADAE_EDGE_SHARED_SECRET` (stored as a Worker secret and as a Railway service secret; at least 32 bytes).
+- `ADAE_EDGE_SHARED_SECRET` — a random 32-byte-or-longer secret shared with the Python origin; never commit it to Git.
 
 Restrict the Access application to approved customer identities. Configure WAF and rate limits on the MCP route. Keep the Python origin private or restrict it to Cloudflare-origin traffic; a public bypass to the origin would bypass the edge gate. The Worker `/health/live` route reports only Worker liveness, not origin or database readiness.
 
 ## What remains deployment-specific
 
 The Python service still needs a host capable of running Python 3.11+ and the MCP SDK, a trusted SPIRE JWT-SVID source, customer-approved execution adapters, secrets, and a private network path to Supabase. A Cloudflare Worker does not run this Python ASGI service. No hosting platform, Supabase project, Cloudflare Worker, Access application, DNS record, secret, or customer integration was created in this code-only milestone.
+
+## Python service host
+
+The Dockerfile and managed ASGI host are documented in `docs/python-container-hosting-v1.md`. Deploy the container as a persistent service, not a short-lived edge function. The host requires a trusted customer factory to provide the SVID source and explicitly approved adapters.
 
 ## Verification
 
