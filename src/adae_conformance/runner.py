@@ -15,9 +15,10 @@ from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from typing import Any, Protocol
 
-import jwt
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+import jwt
 
 
 
@@ -393,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return asyncio.run(_run_cli(args))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - convert CLI boundary failures to exit status
         print(f"conformance harness error: {type(exc).__name__}", file=sys.stderr)
         return 2
 
