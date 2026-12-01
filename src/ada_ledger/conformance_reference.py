@@ -14,7 +14,6 @@ from ada_ledger.interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
-from ada_ledger.revocation_graph import RevocationGraphError, compute_revocation_cascade
 
 
 class ReferenceSpiffeTarget:
