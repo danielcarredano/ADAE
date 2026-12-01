@@ -41,3 +41,4 @@ packages = ["src/ada_ledger", "src/adae_conformance"]
 "src/adae_conformance/spiffe_jwt_svid_v1.json" = "adae_conformance/spiffe_jwt_svid_v1.json"
 "src/adae_conformance/delegation_chain_v1.json" = "adae_conformance/delegation_chain_v1.json"
 "src/adae_conformance/cross_layer_binding_v1.json" = "adae_conformance/cross_layer_binding_v1.json"
+"src/adae_conformance/revocation_freshness_v1.json" = "adae_conformance/revocation_freshness_v1.json"
