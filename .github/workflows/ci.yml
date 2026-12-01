@@ -59,5 +59,8 @@ jobs:
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
 
-      - name: Run open adversarial conformance suite
-        run: adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
+      - name: Run open SPIFFE JWT-SVID conformance suite
+        run: adae-conformance --profile spiffe-jwt-svid --verbose --json-out build/adae-spiffe-conformance.json --junit-out build/adae-spiffe-conformance.xml
+
+      - name: Run open delegation-chain conformance suite
+        run: adae-conformance --profile delegation-chain --verbose --json-out build/adae-delegation-conformance.json --junit-out build/adae-delegation-conformance.xml
