@@ -154,7 +154,7 @@ def build_delegation_chain_probes() -> list[Probe]:
         max_chain_length = 16
 
         if mutation == "forged_root_signature":
-            chain[0]["signature"] = _b64url(b"\\x00" * 64)
+            chain[0]["signature"] = _b64url(b"\x00" * 64)
         elif mutation == "untrusted_root_key":
             root_jwk = _jwk(keys["rogue"], "root-key")
         elif mutation == "root_issuer_substitution":
