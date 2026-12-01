@@ -3,8 +3,8 @@
 ADAE now publishes a versioned adversarial conformance suite for SPIFFE JWT-SVID verification.
 
 - **Suite:** `adae.spiffe-jwt-svid.v1`
-- **Corpus:** `src/ada_ledger/_conformance_spiffe_jwt_svid_v1.json`
-- **Runner:** `src/ada_ledger/conformance.py`
+- **Corpus:** `src/adae_conformance/spiffe_jwt_svid_v1.json`
+- **Runner:** `src/adae_conformance/runner.py`
 - **Specification:** `docs/adversarial-conformance-v1.md`
 - **Coverage:** 22 positive-control and adversarial test vectors
 - **License for these named conformance assets:** Apache-2.0
