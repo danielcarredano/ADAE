@@ -137,11 +137,13 @@ The next profiles should add tests in these families. Every vector needs a stabl
 
 ### Delegation and confused-deputy resistance
 
-- Child delegation adds actions, resources, audiences, validity, hop depth, calls or spend beyond its parent.
-- Parent digest, signer key, issuer, tenant, root identity or chain order is substituted.
-- Intermediate delegation is removed, duplicated or replayed.
-- A lower-privilege agent asks a higher-privilege agent to relay a request with the original human/user context missing.
-- The identity in a request header conflicts with the identity from authenticated transport or verified token claims.
+**Implemented first static profile:** `adae.delegation-chain.v1` publishes 29 vectors for parent-bound Ed25519 signatures, trusted-root selection, issuer and child-signer binding, action/resource/audience attenuation, validity bounds, hop/call/spend ceilings, currency, duplicate IDs, principal cycles, strict envelope fields and maximum depth. See [the profile specification](delegation-chain-conformance-v1.md).
+
+**Still required in later integration profiles:**
+- Remove, reorder, splice or replay intermediate delegations across multiple tenants and verifier instances.
+- Prove that the authenticated transport peer and application principal are the intended pair; reject identity headers that conflict with the live mTLS peer or verified token claims.
+- Test confused-deputy relays where a higher-privilege agent receives a request without the original user's delegated authority context.
+- Verify the complete chain against live trust-root rotation, policy changes and revocation state at authorization and again at execution.
 
 ### Revocation, replay and TOCTOU
 
@@ -207,9 +209,9 @@ Only after the security gates pass should the suite publish a separate capabilit
 
 ## 8. Proposed execution order
 
-1. **Add the official MCP server conformance gate:** run the pinned `@modelcontextprotocol/conformance` server suite against a local ADAE test host with synthetic identities and non-side-effecting backends. Pin the runner commit and protocol revision.
+1. **Add a scoped official MCP protocol gate:** select only MCP server scenarios implemented by ADAE, pin the `@modelcontextprotocol/conformance` runner commit and protocol revision, and run against a local test host with synthetic identities and non-side-effecting backends. Do not claim full MCP conformance for unsupported resources/prompts features.
 2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
-3. **Profile 2 — Delegation and cross-layer identity:** add parent/child attenuation, root continuity, issuer-key binding, transport/application identity binding and confused-deputy vectors.
+3. **Profile 2 — Cross-layer identity:** extend the shipped static delegation-chain profile with transport/application identity binding, relay authorization and confused-deputy integration tests.
 4. **Profile 3 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL.
 5. **Profile 4 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
 6. **Profile 5 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
