@@ -48,7 +48,7 @@ Configure these Worker variables after creating an Access application:
 - `CF_ACCESS_TEAM_DOMAIN`
 - `CF_ACCESS_AUD`
 - `ADAE_ORIGIN`
-- `ADAE_EDGE_SHARED_SECRET` — a random 32-byte-or-longer secret stored as a Worker secret and Railway service secret; never commit it to Git.
+- `ADAE_EDGE_SHARED_SECRET` — a random 32-character-or-longer secret stored as a Worker secret and Railway service secret; never commit it to Git.
 
 Restrict the Access application to approved customer identities. Configure WAF and rate limits on the MCP route. The Python host requires `X-ADAE-Edge-Authorization` by default; direct calls to the Railway origin without the secret receive 403. The Worker `/health/live` route reports only Worker liveness, not origin or database readiness.
 
