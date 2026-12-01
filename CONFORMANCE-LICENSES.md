@@ -1,0 +1,14 @@
+# Conformance asset licensing
+
+The following files are made available under the Apache License, Version 2.0, reproduced in `CONFORMANCE-LICENSE`:
+
+- `CONFORMANCE.md`
+- `CONFORMANCE-LICENSES.md`
+- `src/ada_ledger/conformance.py`
+- `src/ada_ledger/_conformance_spiffe_jwt_svid_v1.json`
+- `docs/adversarial-conformance-v1.md`
+- `tests/test_conformance.py`
+
+This is a file-level license grant for the conformance runner, corpus, specification and associated tests only. It does **not** relicense the ADAE product core, the rest of this repository, its database migrations, deployment code, or other files. The project's general package metadata remains proprietary unless another file expressly states otherwise.
+
+SPDX identifiers are included in the licensed source files. For the exact grant and conditions, read `CONFORMANCE-LICENSE`.
