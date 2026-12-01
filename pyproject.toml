@@ -25,7 +25,7 @@ adae-conformance = "adae_conformance.runner:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3", "hypothesis>=6.120,<7"]
-mcp = ["mcp>=2.3,<3"]
+mcp = ["mcp>=2.3,<3", "hypothesis>=6.120,<7"]
 host = ["mcp>=2.3,<3", "uvicorn[standard]>=0.31.1,<1", "anycorn==0.20.1"]
 spire = ["grpcio==1.86.0", "protobuf>=7.35.1,<8"]
 aws-kms = ["boto3>=1.40,<2"]
