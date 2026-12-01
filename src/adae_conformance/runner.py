@@ -388,7 +388,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="adae-conformance",
-        description="Run ADAE's open adversarial SPIFFE JWT-SVID conformance suite.",
+        description="Run ADAE's open adversarial identity and delegation conformance suites.",
     )
     parser.add_argument(
         "--target",
