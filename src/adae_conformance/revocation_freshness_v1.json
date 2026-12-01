@@ -1,0 +1,323 @@
+{
+  "suite_id": "adae.revocation-freshness.v1",
+  "version": "1.0.0",
+  "protocol": "adae-conformance/revocation-freshness/1",
+  "description": "Adversarial vectors for Ed25519 consumer acknowledgement JWS verification and database-derived revocation watermark freshness.",
+  "cases": [
+    {
+      "id": "ACK-001",
+      "title": "Accept a fresh signed consumer acknowledgement",
+      "category": "control",
+      "severity": "critical",
+      "expected_decision": "accept",
+      "requirement": "A trusted Ed25519 consumer signature must bind the expected tenant, consumer, event digest, exact epoch and fresh issuance time.",
+      "mutation": "valid_ack"
+    },
+    {
+      "id": "ACK-002",
+      "title": "Reject a forged acknowledgement signature",
+      "category": "signature",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The compact JWS signature must verify against the trusted consumer key.",
+      "mutation": "forged_signature"
+    },
+    {
+      "id": "ACK-003",
+      "title": "Reject an acknowledgement signed by an unknown key",
+      "category": "trust",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The acknowledgement key ID must resolve to an explicitly trusted consumer key.",
+      "mutation": "untrusted_key"
+    },
+    {
+      "id": "ACK-004",
+      "title": "Reject an unsupported acknowledgement algorithm",
+      "category": "algorithm",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Only the EdDSA acknowledgement profile is accepted.",
+      "mutation": "wrong_algorithm"
+    },
+    {
+      "id": "ACK-005",
+      "title": "Reject an unsupported acknowledgement type",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The protected JWS type must equal the ADAE revocation acknowledgement type.",
+      "mutation": "wrong_type"
+    },
+    {
+      "id": "ACK-006",
+      "title": "Reject unexpected protected header fields",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The protected header must contain exactly alg, kid and typ.",
+      "mutation": "extra_header_field"
+    },
+    {
+      "id": "ACK-007",
+      "title": "Reject tenant substitution",
+      "category": "identity-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signed acknowledgement tenant must equal the expected tenant.",
+      "mutation": "tenant_substitution"
+    },
+    {
+      "id": "ACK-008",
+      "title": "Reject consumer substitution",
+      "category": "identity-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signed acknowledgement consumer must equal the expected consumer.",
+      "mutation": "consumer_substitution"
+    },
+    {
+      "id": "ACK-009",
+      "title": "Reject event digest substitution",
+      "category": "event-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signed acknowledgement digest must equal the exact durable event digest.",
+      "mutation": "event_digest_substitution"
+    },
+    {
+      "id": "ACK-010",
+      "title": "Reject epoch substitution",
+      "category": "epoch-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signed acknowledgement epoch must equal the exact expected consumer epoch.",
+      "mutation": "epoch_substitution"
+    },
+    {
+      "id": "ACK-011",
+      "title": "Reject a future-dated acknowledgement",
+      "category": "time-validity",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Issuance time must not exceed the verifier clock plus the configured skew.",
+      "mutation": "future_issued_at"
+    },
+    {
+      "id": "ACK-012",
+      "title": "Reject an expired acknowledgement",
+      "category": "time-validity",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Acknowledgement age must be within the configured maximum age.",
+      "mutation": "expired_ack"
+    },
+    {
+      "id": "ACK-013",
+      "title": "Reject a negative issued_at value",
+      "category": "claim-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The signed issued_at claim must be a non-negative integer.",
+      "mutation": "negative_issued_at"
+    },
+    {
+      "id": "ACK-014",
+      "title": "Reject a short acknowledgement JTI",
+      "category": "claim-validation",
+      "severity": "medium",
+      "expected_decision": "reject",
+      "requirement": "The JTI must contain between 16 and 128 characters.",
+      "mutation": "short_jti"
+    },
+    {
+      "id": "ACK-015",
+      "title": "Reject unknown acknowledgement payload fields",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The acknowledgement payload must contain exactly the required profile fields.",
+      "mutation": "extra_payload_field"
+    },
+    {
+      "id": "ACK-016",
+      "title": "Reject an acknowledgement with a missing claim",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The acknowledgement payload must include every required profile field.",
+      "mutation": "missing_payload_field"
+    },
+    {
+      "id": "ACK-017",
+      "title": "Reject a non-Ed25519 signature length",
+      "category": "signature",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signature must be exactly 64 bytes for Ed25519.",
+      "mutation": "short_signature"
+    },
+    {
+      "id": "ACK-018",
+      "title": "Reject a trusted JWK whose key ID conflicts with its map key",
+      "category": "key-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The trusted JWK key identifier must match the protected kid.",
+      "mutation": "trusted_jwk_kid_mismatch"
+    },
+    {
+      "id": "ACK-019",
+      "title": "Reject a trusted JWK with an incompatible algorithm",
+      "category": "key-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The trusted JWK algorithm must match EdDSA.",
+      "mutation": "trusted_jwk_algorithm_mismatch"
+    },
+    {
+      "id": "ACK-020",
+      "title": "Reject a malformed expected event digest",
+      "category": "event-binding",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The expected event digest must be lowercase SHA-256 hex.",
+      "mutation": "invalid_expected_digest"
+    },
+    {
+      "id": "ACK-021",
+      "title": "Reject malformed compact JWS",
+      "category": "parsing",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "An acknowledgement must contain exactly three canonical compact JWS segments.",
+      "mutation": "malformed_compact_jws"
+    },
+    {
+      "id": "ACK-022",
+      "title": "Reject a missing protected key ID",
+      "category": "key-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The protected JWS key identifier is required.",
+      "mutation": "missing_kid"
+    },
+    {
+      "id": "FRESH-001",
+      "title": "Accept a recent, complete and consistent non-empty watermark",
+      "category": "control",
+      "severity": "critical",
+      "expected_decision": "accept",
+      "requirement": "The ledger check is fresh, the epoch history is intact and the consumer has acknowledged the durable head.",
+      "mutation": "fresh_nonempty"
+    },
+    {
+      "id": "FRESH-002",
+      "title": "Accept an empty revocation history with a recent ledger check",
+      "category": "control",
+      "severity": "high",
+      "expected_decision": "accept",
+      "requirement": "A zero-epoch history with no head digest is fresh after a recent consistent database check.",
+      "mutation": "fresh_empty"
+    },
+    {
+      "id": "FRESH-003",
+      "title": "Reject a consumer watermark behind the durable head",
+      "category": "freshness-gate",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The acknowledged epoch must equal the durable current epoch.",
+      "mutation": "acknowledgement_lag"
+    },
+    {
+      "id": "FRESH-004",
+      "title": "Reject a consumer watermark ahead of the durable head",
+      "category": "freshness-gate",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The acknowledged epoch cannot exceed the durable current epoch.",
+      "mutation": "acknowledgement_ahead"
+    },
+    {
+      "id": "FRESH-005",
+      "title": "Reject broken revocation epoch history",
+      "category": "integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The database-reported revocation history integrity flag must be true.",
+      "mutation": "broken_history"
+    },
+    {
+      "id": "FRESH-006",
+      "title": "Reject a negative current epoch",
+      "category": "watermark-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The durable current epoch must be non-negative.",
+      "mutation": "negative_current_epoch"
+    },
+    {
+      "id": "FRESH-007",
+      "title": "Reject a negative acknowledged epoch",
+      "category": "watermark-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The consumer acknowledged epoch must be non-negative.",
+      "mutation": "negative_acknowledged_epoch"
+    },
+    {
+      "id": "FRESH-008",
+      "title": "Reject a head digest for an empty history",
+      "category": "integrity",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "An empty epoch history must not claim a latest event digest.",
+      "mutation": "empty_history_digest"
+    },
+    {
+      "id": "FRESH-009",
+      "title": "Reject a malformed durable head digest",
+      "category": "integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A non-empty history must expose a valid lowercase SHA-256 head digest.",
+      "mutation": "malformed_head_digest"
+    },
+    {
+      "id": "FRESH-010",
+      "title": "Reject a stale database freshness check",
+      "category": "cache-freshness",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The database check age must not exceed the configured maximum cache age.",
+      "mutation": "stale_check"
+    },
+    {
+      "id": "FRESH-011",
+      "title": "Reject a database check beyond allowed future clock skew",
+      "category": "clock-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The database check timestamp cannot be future-dated beyond configured clock skew.",
+      "mutation": "future_check"
+    },
+    {
+      "id": "FRESH-012",
+      "title": "Reject a timezone-naive database check timestamp",
+      "category": "clock-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The database freshness timestamp must be timezone-aware.",
+      "mutation": "naive_checked_at"
+    },
+    {
+      "id": "FRESH-013",
+      "title": "Reject a timezone-naive verifier clock",
+      "category": "clock-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The verifier clock supplied to the freshness check must be timezone-aware.",
+      "mutation": "naive_now"
+    }
+  ]
+}
