@@ -1233,3 +1233,102 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
             await ledger.close()
 
     asyncio.run(run())
+
+
+def test_concurrent_revocation_claims_and_duplicate_acknowledgements_are_idempotent():
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/concurrent-outbox"
+    _, public_jwk = new_consumer_jwk("concurrent-outbox-key")
+
+    async def seed():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Concurrent Outbox Worker",
+                key_id="concurrent-outbox-key", public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest="b" * 64,
+                signed_event="signed-revocation-event-concurrent-0001",
+            )
+        finally:
+            await ledger.close()
+
+    asyncio.run(seed())
+
+    claim_barrier = threading.Barrier(2)
+
+    def claim_as(worker_id: str):
+        async def run():
+            ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+            await ledger.open()
+            try:
+                claim_barrier.wait(timeout=10)
+                return await ledger.claim_revocation_deliveries(
+                    tenant_id=tenant_id, consumer_id=consumer_id,
+                    worker_id=worker_id, batch_size=1, lease_seconds=60,
+                )
+            finally:
+                await ledger.close()
+        return asyncio.run(run())
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claimed_by_workers = list(executor.map(
+            claim_as, ("concurrent-worker-a", "concurrent-worker-b")
+        ))
+
+    nonempty = [claims for claims in claimed_by_workers if claims]
+    empty = [claims for claims in claimed_by_workers if not claims]
+    assert len(nonempty) == 1
+    assert len(empty) == 1
+    claim = nonempty[0][0]
+    assert claim.attempt_count == 1
+    assert claim.worker_id in {"concurrent-worker-a", "concurrent-worker-b"}
+
+    # Simulate a client retry after the first acknowledgement committed but its
+    # response was lost: both callers submit the same lease and acknowledgement.
+    complete_barrier = threading.Barrier(2)
+
+    def complete_same_ack(_worker_number: int):
+        async def run():
+            ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+            await ledger.open()
+            try:
+                complete_barrier.wait(timeout=10)
+                return await ledger.complete_revocation_delivery(
+                    claim=claim, ack_digest="c" * 64,
+                    signed_ack="signed-consumer-ack-concurrent-0001",
+                )
+            finally:
+                await ledger.close()
+        return asyncio.run(run())
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        acknowledgement_ids = list(executor.map(complete_same_ack, (1, 2)))
+
+    assert acknowledgement_ids[0] == acknowledgement_ids[1]
+    with psycopg.connect(DSN) as conn:
+        outbox = conn.execute(
+            """SELECT status,attempt_count,worker_id,lease_until
+               FROM public.ada_revocation_delivery_outbox
+               WHERE tenant_id=%s AND consumer_id=%s""",
+            (tenant_id, consumer_id),
+        ).fetchone()
+        assert outbox[0] == "delivered"
+        assert outbox[1] == 1
+        assert outbox[2] is None and outbox[3] is None
+        assert conn.execute(
+            """SELECT count(*) FROM public.ada_revocation_delivery_acks
+               WHERE tenant_id=%s AND consumer_id=%s AND event_digest=%s""",
+            (tenant_id, consumer_id, "b" * 64),
+        ).fetchone()[0] == 1
+        outcomes = dict(conn.execute(
+            """SELECT outcome,count(*) FROM public.ada_revocation_delivery_attempts
+               WHERE tenant_id=%s AND consumer_id=%s GROUP BY outcome""",
+            (tenant_id, consumer_id),
+        ).fetchall())
+        assert outcomes == {"claimed": 1, "delivered": 1}
