@@ -398,3 +398,41 @@ async def test_empty_chain_fails_closed_without_backend_call(monkeypatch):
     assert result["decision"] == "indeterminate"
     assert result["allowed"] is False
     assert backend.calls == 0
+
+@pytest.mark.asyncio
+async def test_authenticated_streamable_http_call_reaches_adae_backend():
+    import httpx2
+    from mcp.client.streamable_http import streamable_http_client
+
+    backend = FakeBackend()
+    app = make_server(backend).streamable_http_app()
+    http_client = httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url="https://adae.example.com",
+        headers={"Authorization": "Bearer valid-test-token"},
+    )
+    try:
+        async with app.router.lifespan_context(app), Client(
+            streamable_http_client(
+                "https://adae.example.com/mcp", http_client=http_client
+            )
+        ) as client:
+            tools = await client.list_tools()
+            assert {tool.name for tool in tools.tools} == {
+                "adae_authorize_action",
+                "adae_check_revocation",
+            }
+            result = await client.call_tool(
+                "adae_authorize_action",
+                {
+                    "action": "payment:read",
+                    "resource": "account:123",
+                    "audience": "payments-api",
+                    "delegation_chain": CHAIN,
+                },
+            )
+            assert result.structured_content["allowed"] is True
+            assert backend.action_request is not None
+            assert backend.action_request.principal.subject == "user:42"
+    finally:
+        await http_client.aclose()

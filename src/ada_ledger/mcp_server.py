@@ -16,6 +16,7 @@ try:
     from mcp.server.auth.middleware.auth_context import get_access_token
     from mcp.server.auth.provider import AccessToken, TokenVerifier
     from mcp.server.auth.settings import AuthSettings
+    from mcp.server.transport_security import TransportSecuritySettings
     from pydantic import AnyHttpUrl
 except ImportError as exc:  # pragma: no cover - covered by optional-extra install test
     raise ImportError(
@@ -34,6 +35,31 @@ _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 
 class McpIntegrationError(RuntimeError):
     """An invalid ADAE MCP integration contract or backend response."""
+
+
+class _ADAEHTTPServer(MCPServer):
+    """MCP server with DNS-rebinding allowlists derived from its public URL."""
+
+    def __init__(self, *, public_resource_url: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        parsed = urlsplit(public_resource_url)
+        allowed_hosts = list(dict.fromkeys((parsed.netloc, parsed.hostname or "")))
+        self._adae_transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[host for host in allowed_hosts if host],
+            allowed_origins=[f"{parsed.scheme}://{parsed.netloc}"],
+        )
+
+    def streamable_http_app(
+        self,
+        *,
+        transport_security: TransportSecuritySettings | None = None,
+        **kwargs: Any,
+    ):
+        return super().streamable_http_app(
+            transport_security=transport_security or self._adae_transport_security,
+            **kwargs,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,7 +301,8 @@ def create_adae_mcp_server(
     )
     resource_value = str(resource)
 
-    server = MCPServer(
+    server = _ADAEHTTPServer(
+        public_resource_url=resource_value,
         name="ADAE",
         title="ADAE Delegated Authority Gateway",
         description="Verifies delegated authority and checks revocation through ADAE.",

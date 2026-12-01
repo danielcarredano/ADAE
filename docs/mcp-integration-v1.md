@@ -46,6 +46,8 @@ The host supplies the MCP SDK's `TokenVerifier`. It must verify tokens using the
 - granted `scopes`, and
 - `resource` equal to the configured `resource_server_url`.
 
+The server derives its DNS-rebinding `Host` and browser `Origin` allowlists from the configured public resource URL. It keeps the SDK DNS-rebinding defense enabled; deployments must route traffic using that exact host/origin or explicitly pass a reviewed `TransportSecuritySettings` override.
+
 The adapter does not issue tokens and does not own login or consent. Configure issuer/audience/resource, accepted signing algorithms, token expiry, key rotation, and tenant claim mapping in the host verifier. Never accept unsigned tokens, caller-provided identity headers, or a tenant identifier supplied by an LLM tool argument.
 
 ## Minimal host wiring
