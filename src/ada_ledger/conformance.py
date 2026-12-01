@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
 import argparse
@@ -159,8 +160,15 @@ def build_spiffe_jwt_svid_probes() -> list[Probe]:
         elif mutation == "untrusted_jose_header":
             header["x5u"] = "https://untrusted.invalid/jwks"
         elif mutation == "unsupported_algorithm":
+            import json as json_module
+            header_segment = _b64url(
+                json_module.dumps({"alg": "none", "kid": kid}).encode("utf-8")
+            )
+            payload_segment = _b64url(
+                json_module.dumps(claims, separators=(",", ":")).encode("utf-8")
+            )
             return {
-                "token": jwt.encode(claims, key="", algorithm="none", headers={"kid": kid}),
+                "token": f"{header_segment}.{payload_segment}.{_b64url(b'fake-signature')}",
                 "trust_domain": trust_domain,
                 "bundle": bundle,
                 "audience": audience,
