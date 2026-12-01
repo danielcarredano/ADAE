@@ -36,6 +36,7 @@ class Probe:
     expected: str
     requirement: str
     request: Mapping[str, Any]
+    suite_id: str = "adae.spiffe-jwt-svid.v1"
 
 
 def _b64url(value: bytes) -> str:
@@ -306,7 +307,7 @@ async def run_conformance_suite(
     target_name = target.__class__.__name__
     return {
         "report_version": "1.0",
-        "suite_id": "adae.spiffe-jwt-svid.v1",
+        "suite_id": selected[0].suite_id,
         "target": str(target_name),
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
@@ -356,7 +357,13 @@ def _write(path: str, value: str) -> None:
 
 async def _run_cli(args: argparse.Namespace) -> int:
     target = load_target(args.target)
-    report = await run_conformance_suite(target)
+    if args.profile == "spiffe-jwt-svid":
+        probes = build_spiffe_jwt_svid_probes()
+    else:
+        from .delegation_chain_v1 import build_delegation_chain_probes
+
+        probes = build_delegation_chain_probes()
+    report = await run_conformance_suite(target, probes=probes)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
         _write(args.json_out, rendered + "\n")
@@ -387,6 +394,12 @@ def main(argv: list[str] | None = None) -> int:
         "--target",
         default="ada_ledger.conformance_reference:reference_target",
         help="target adapter factory in module:function form",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=("spiffe-jwt-svid", "delegation-chain"),
+        default="spiffe-jwt-svid",
+        help="select the versioned conformance profile",
     )
     parser.add_argument("--json-out", help="write a redacted JSON report")
     parser.add_argument("--junit-out", help="write a JUnit XML report")
