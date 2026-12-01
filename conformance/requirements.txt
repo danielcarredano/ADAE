@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+cryptography>=44,<47
+PyJWT[crypto]>=2.10,<3
