@@ -99,7 +99,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
   const length = Number(request.headers.get("content-length") || "0");
   if (isMcpRoute && request.method === "POST" && length > MAX_POST_BYTES) return jsonError(413, "request_too_large");
   const edgeSecret = env.ADAE_EDGE_SHARED_SECRET;
-  if (typeof edgeSecret !== "string" || new TextEncoder().encode(edgeSecret).length < 32) return jsonError(503, "edge_origin_auth_not_configured");
+  if (typeof edgeSecret !== "string" || edgeSecret.length < 32 || Array.from(edgeSecret).some((character) => character.charCodeAt(0) < 33 || character.charCodeAt(0) > 126)) return jsonError(503, "edge_origin_auth_not_configured");
   const assertion = request.headers.get("cf-access-jwt-assertion");
   if (!(await verifyAccessAssertion(assertion, env, fetcher))) return jsonError(401, "access_denied");
 
