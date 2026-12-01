@@ -1332,3 +1332,91 @@ def test_concurrent_revocation_claims_and_duplicate_acknowledgements_are_idempot
             (tenant_id, consumer_id),
         ).fetchall())
         assert outcomes == {"claimed": 1, "delivered": 1}
+
+
+def test_action_acceptance_and_revocation_append_share_one_linearization_lock():
+    tenant_id = new_tenant()
+    consumer_id = "test-consumer"
+    _, public_jwk = new_consumer_jwk("linearization-consumer-key")
+
+    async def register_consumer():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Linearization Test Consumer",
+                key_id="linearization-consumer-key", public_jwk=public_jwk,
+            )
+        finally:
+            await ledger.close()
+
+    asyncio.run(register_consumer())
+    barrier = threading.Barrier(2)
+
+    def accept_action():
+        try:
+            call_bundle(
+                tenant_id=tenant_id,
+                nonce="linearization-action-nonce-0001",
+                agent="linearization-agent",
+                child_digest="1" * 64,
+                action_jti="linearization-action-jti-0001",
+                action_digest="2" * 64,
+                delegations=[{"delegation_digest": "1" * 64, "max_calls": 2}],
+                barrier=barrier,
+            )
+            return "accepted"
+        except psycopg.Error as exc:
+            return getattr(exc, "sqlstate", "unknown")
+
+    def append_revocation():
+        barrier.wait(timeout=10)
+        try:
+            with psycopg.connect(DSN) as conn:
+                conn.execute(
+                    """SELECT public.ada_append_revocation_event(
+                         %s,0,%s,'operator_action',clock_timestamp(),%s,%s::text
+                       )""",
+                    (tenant_id, "3" * 64, "4" * 64,
+                     "signed-revocation-event-linearization-0001"),
+                )
+            return "appended"
+        except psycopg.Error as exc:
+            return getattr(exc, "sqlstate", "unknown")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        action_future = executor.submit(accept_action)
+        revocation_future = executor.submit(append_revocation)
+        action_result = action_future.result()
+        revocation_result = revocation_future.result()
+
+    assert revocation_result == "appended"
+    assert action_result in {"accepted", "P0001"}
+
+    with psycopg.connect(DSN) as conn:
+        action_row = conn.execute(
+            """SELECT accepted_at FROM public.ada_accepted_actions
+               WHERE tenant_id=%s AND action_jti='linearization-action-jti-0001'""",
+            (tenant_id,),
+        ).fetchone()
+        event_row = conn.execute(
+            """SELECT created_at FROM public.ada_revocation_events
+               WHERE tenant_id=%s AND event_digest=%s""",
+            (tenant_id, "4" * 64),
+        ).fetchone()
+        nonce_count = conn.execute(
+            """SELECT count(*) FROM public.ada_request_nonces
+               WHERE tenant_id=%s AND nonce=%s""",
+            (tenant_id, "linearization-action-nonce-0001"),
+        ).fetchone()[0]
+
+    if action_result == "accepted":
+        assert action_row is not None
+        assert nonce_count == 1
+        # The action held the shared tenant lock first, so it must be durably
+        # timestamped before the revocation event that acquired the lock next.
+        assert action_row[0] <= event_row[0]
+    else:
+        assert action_row is None
+        assert nonce_count == 0
