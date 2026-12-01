@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-delegation-attestation-ledger"
-version = "0.18.0"
+version = "0.19.0"
 description = "Enterprise delegation authorization, one-time tool execution enforcement, and verifiable evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,10 +20,12 @@ dependencies = [
 [project.scripts]
 adae-demo = "ada_ledger.demo:main"
 adae-verify-evidence = "ada_ledger.verify_evidence:main"
+adae-host = "ada_ledger.host:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3"]
 mcp = ["mcp>=2.3,<3"]
+host = ["mcp>=2.3,<3", "uvicorn[standard]>=0.31.1,<1"]
 aws-kms = ["boto3>=1.40,<2"]
 aws-rds = ["boto3>=1.40,<2"]
 
@@ -33,4 +35,3 @@ testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ada_ledger"]
-
