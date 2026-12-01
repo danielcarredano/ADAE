@@ -1,0 +1,194 @@
+# ADAE competitive and independent conformance benchmark plan v1
+
+**Status:** benchmark plan; external vendors have not been tested  
+**Snapshot date:** 2026-11-30  
+**Scope:** agent identity, workload attestation, delegated authority, runtime authorization, revocation, and verifiable execution evidence
+
+## 1. Purpose and rules
+
+ADAE must demonstrate interoperability and measurable security outcomes against public standards, open implementations, and commercial products. The benchmark must be reproducible and fair. Passing ADAE's own tests is not evidence that ADAE outperforms another vendor.
+
+This plan distinguishes four kinds of evidence:
+
+1. **Normative conformance:** behavior required by a published RFC or stable specification.
+2. **Draft-profile alignment:** behavior mapped to a version-pinned IETF Internet-Draft. Draft results are labeled as draft alignment, never final standards certification.
+3. **Black-box product test:** observed behavior in a vendor-approved, isolated test tenant, using that vendor's supported integration surface.
+4. **Documented capability:** a vendor-published capability that has not been independently exercised. Documentation is not reported as a test pass.
+
+Only isolated lab tenants, synthetic identities, dummy tools and non-production resources may be used. No test may access real customer data, invoke production side effects, or bypass a vendor's access controls. Vendor systems are tested only with written permission or under their published testing terms.
+
+## 2. Standards and external test baselines
+
+### SPIFFE / SPIRE
+
+Use the stable SPIFFE ID, X.509-SVID and JWT-SVID specifications as the workload identity foundation. The existing `adae.spiffe-jwt-svid.v1` suite is the first profile, not a complete SPIFFE/SPIRE implementation certification.
+
+Official references:
+- [SPIFFE specifications](https://spiffe.io/docs/latest/spiffe-specs/)
+- [JWT-SVID](https://spiffe.io/docs/latest/spiffe-specs/jwt-svid/)
+- [SPIRE](https://spiffe.io/docs/latest/spire-about/)
+
+### IETF WIMSE and AI Identity Management System
+
+The WIMSE working group has active drafts for architecture, identifiers, workload credentials, mTLS, workload proof tokens, and HTTP signatures. The WIMSE AI Identity Management System (AIMS) document is an active Internet-Draft, not a final RFC. Pin the exact draft revision for every draft-alignment test and rerun when the draft changes.
+
+AIMS describes a layered model: identifiers, credentials, provisioning, authentication, authorization, monitoring/observability/remediation, and policy. It calls for durable, tamper-evident audit records and reconstructable execution chains. ADAE should publish a traceable implementation and test mapping to those layers.
+
+References:
+- [WIMSE working-group documents](https://datatracker.ietf.org/wg/wimse/documents/)
+- [AI Identity Management System draft](https://datatracker.ietf.org/doc/draft-ietf-wimse-aims/)
+- [WIMSE HTTP Signatures draft](https://datatracker.ietf.org/doc/draft-ietf-wimse-http-signature/)
+
+### OAuth / OpenID
+
+Use RFC 8693 Token Exchange and the applicable OAuth/OIDC/MCP profiles for token subject/actor binding, audience restriction, client authentication, authorization code security, and credential exchange.
+
+The OpenID Foundation offers an open-source conformance suite for supported OpenID profiles. Its public documentation says the suite is free to use, while certification has a fee. It also regression-tests its suite against vendor cloud environments. This is a strong model for public reproducibility. However, the OpenID suite is not a universal certification suite for arbitrary agent gateways; select only plans that match the exact OAuth/OIDC role and profile ADAE implements.
+
+References:
+- [OpenID conformance suite](https://openid.net/certification/about-conformance-suite/)
+- [OpenID certification](https://openid.net/certification/)
+- [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)
+- [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+
+### OWASP agentic security
+
+Map the red-team catalog to the OWASP Top 10 for Agentic Applications 2026, especially:
+- ASI03 Identity and Privilege Abuse
+- ASI07 Insecure Inter-Agent Communication
+- ASI10 Rogue Agents
+- ASI02 Tool Misuse and Exploitation
+- ASI04 Agentic Supply Chain Vulnerabilities
+
+ASI03 directly identifies unscoped privilege inheritance, memory-based credential retention, cross-agent confused-deputy behavior, time-of-check/time-of-use failures, and synthetic identity injection. Those become explicit ADAE scenarios rather than vague security claims.
+
+References:
+- [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/)
+- [OWASP ASI03 Identity and Privilege Abuse](https://genai.owasp.org/agentic-applications-2026/asi03-identity-and-privilege-abuse/)
+
+## 3. Competitive landscape (documented capability, not test result)
+
+| Platform | Publicly documented focus | ADAE benchmark / integration angle |
+|---|---|---|
+| Google Cloud Agent Identity | SPIFFE-based agent identity, strongly attested identity, X.509 certificates, delegated identity and an auth manager for credentials | Test identity provenance, delegated user context, cross-cloud/action authorization and independent execution evidence |
+| AWS Bedrock AgentCore Identity | Agent workload identities, authentication/authorization, credential providers, consent portal and inbound JWT authorizer | Test portability across non-AWS workloads, independent revocation/authorization evidence and execution-bound receipts |
+| Microsoft Entra Agent ID | Agent identity constructs, blueprints, OAuth flows, governance, lifecycle, Conditional Access and agent administration | Test integration as an identity authority while ADAE handles per-action delegation verification, durable revocation and evidence |
+| Aembit IAM for Agentic AI | Blended agent/user identity, OAuth 2.1 for MCP, per-request credential exchange, JIT scoped access, instant revocation and audit logs | Direct runtime control-plane comparison for MCP authorization, revocation latency, proof of delegated scope and evidence integrity |
+| Cyera + Oasis Security | Agentic access management and NHI governance combined with data security; acquisition announced as completed at a reported $1B valuation in September 2026 | Potential strategic competitor/partner in data-aware agent authorization; test external enforcement and audit integration only with approved access |
+| Cisco + Astrix Security | Agent/NHI discovery and security capabilities integrated into Cisco's identity/security direction; Astrix announced as part of Cisco and ended standalone new-license sales | Potential ecosystem partner or suite-level competitor; test supported Cisco interfaces rather than a discontinued standalone product |
+
+Vendor product pages and announcements are source material for this landscape table, not evidence that the vendors passed or failed an ADAE scenario. Product maturity, availability, pricing, and interfaces can change; record product version, date, contract tier, region and test configuration for each run.
+
+## 4. ADAE readiness against the AIMS layers
+
+| Layer | Current ADAE state | What remains before enterprise claim |
+|---|---|---|
+| Identifier | SPIFFE ID parsing and identity binding code; expected SPIFFE identity is configured in the host | Production identity registry, lifecycle ownership, discovery and provisioning integrations |
+| Credentials | JWT-SVID verifier and reference file-backed SVID source; OIDC/JWKS and HTTP-signature code paths | Live SPIRE Workload API integration, X.509-SVID support in host, WIMSE WPT profile, secure key custody and measured rotation |
+| Provisioning | Not a complete ADAE service today | Enrollment, issuance/federation, renewal, deprovisioning and posture-driven credential changes |
+| Authentication | JWT-SVID, OIDC, HTTP message-signature and cross-layer binding modules exist | Production TLS/mTLS peer adapter, end-to-end WIMSE profile and tested identity-source failure handling |
+| Authorization | Delegation-chain attenuation, action/resource/audience checks, PostgreSQL authorization backend and atomic action reservation exist | Customer policy adapters, external integration coverage, independent tests and an operational customer host factory |
+| Monitoring / remediation | Revocation graph/outbox, freshness logic, evidence and transparency primitives exist | Deployed delivery workers/transports, independent witnesses, alerting, dashboards, support runbooks and measured propagation SLAs |
+| Policy / compliance | Versioned code/configuration and ledger-enforced rules exist | Customer-facing policy lifecycle, approval workflows, regulatory mappings, independent assessment and certifications |
+| Execution boundary | Durable receipt claim and execution-attempt state machine exist; local reference executors are demonstrations | Real customer adapters, idempotency/reconciliation contracts and production evidence from actual integrated tools |
+
+This is a code/readiness map, not a claim that every code path is operational in a hosted production service. The current deployment work still depends on a dedicated ADAE database, host factory, trusted SPIFFE source, customer-specific adapters and separately provisioned hosting resources.
+
+## 5. Red-team scenario catalog
+
+The next profiles should add tests in these families. Every vector needs a stable ID, attack preconditions, expected decision, severity, source requirement, fixture, cleanup procedure and evidence field.
+
+### Identity and credential validation
+
+- Forged signature, wrong key, unknown or ambiguous `kid`, wrong JWK `use`, unsafe JOSE parameters and algorithm downgrade.
+- Wrong subject, trust domain, audience, issuer, token type, expiry, not-before and clock-skew edge cases.
+- Key rotation overlap, stale JWKS/bundle, revoked key and compromised issuer.
+- X.509-SVID, JWT-SVID and WIMSE WPT proof-of-possession profiles; never infer hardware attestation from a valid bearer token.
+
+### Delegation and confused-deputy resistance
+
+- Child delegation adds actions, resources, audiences, validity, hop depth, calls or spend beyond its parent.
+- Parent digest, signer key, issuer, tenant, root identity or chain order is substituted.
+- Intermediate delegation is removed, duplicated or replayed.
+- A lower-privilege agent asks a higher-privilege agent to relay a request with the original human/user context missing.
+- The identity in a request header conflicts with the identity from authenticated transport or verified token claims.
+
+### Revocation, replay and TOCTOU
+
+- Revoke a parent, child, key, workload or policy while a multi-step action is in flight.
+- Revoke after authorization but before execution; execution must re-check the durable receipt and current revocation epoch.
+- Replay the same nonce or execution receipt concurrently across separate verifier instances and after process restart.
+- Submit stale, missing, out-of-order or forged consumer acknowledgements.
+- Delay, drop, duplicate and reorder revocation events; verify bounded retry, dead-letter handling and fail-closed execution.
+- Disconnect the identity provider, JWKS source, database or revocation transport at each relevant phase.
+
+### Tenant isolation and edge enforcement
+
+- Cross-tenant token, key, nonce, delegation, receipt, action-chain head and audit-record substitution.
+- Direct-origin requests that bypass the edge, spoofed forwarded identity headers, malformed Access assertions and path/method smuggling.
+- Verify no data or authorization decision is reused across tenants.
+
+### Execution and audit integrity
+
+- No external side effect without a valid, unconsumed, scope-matching authorization receipt.
+- Mutate action, resource, request body, parameter digest, spend/call count or executor identity after approval.
+- Replay an execution receipt; simulate timeout/crash after claim and verify an indeterminate result is reconciled rather than blindly retried.
+- Modify evidence bytes, chain ordering, audit sequence or Merkle checkpoint; independent verification must detect tampering.
+- Verify a complete trace from user/delegator → agent → child agent → tool → resource, including decisions, intermediate calls, and revocation/remediation causes.
+
+## 6. Comparative benchmark methodology
+
+### Adapter model
+
+Use one adapter per system. The adapter translates ADAE's neutral scenario request into the supported vendor API/configuration, creates a test identity/resource, triggers the request, captures the outcome, and cleans up the fixture. The adapter must not receive the expected decision. The runner records only fixed, normalized outcomes; it does not trust arbitrary adapter-supplied report text.
+
+Record for every run:
+- Product, edition/tier, region, version/release, API surface and configuration.
+- Standard/profile revision and exact scenario corpus SHA-256.
+- Whether the behavior was exercised, documented only, unsupported, or not testable.
+- Raw request/response evidence in the secured lab, with published reports redacted.
+
+Do not treat unavailable product capabilities as a failed test unless the product explicitly claims that capability. Mark them unsupported/not applicable and keep feature coverage separate from security correctness.
+
+### Performance and reliability measurements
+
+Measure, not estimate:
+- Authorization decision latency: p50, p95 and p99.
+- Sustainable requests/second and maximum tested concurrency.
+- Error rate and fail-open/fail-closed behavior during dependency outages.
+- Revocation propagation and time-to-deny: p50/p95/p99.
+- Stale-token rejection, replay rejection and cross-instance consistency.
+- Audit completeness, evidence verification time, and chain reconstruction completeness.
+- Recovery time after database, identity source, queue or process restart.
+
+Run each load scenario at multiple fixed concurrency levels, in the same region and resource class, with warm-up and at least three measured repetitions. Publish raw data, test harness version, environment, exclusions and confidence intervals. No latency or throughput claim is publishable until measured against a named configuration.
+
+### Hard security gates
+
+Regardless of weighted feature scoring:
+- A forged identity accepted as trusted is a critical failure.
+- A privilege-escalating delegation accepted is a critical failure.
+- A revoked or stale authorization accepted after its enforcement deadline is a critical failure.
+- A duplicate real side effect caused by replay is a critical failure.
+- Cross-tenant disclosure or authorization crossover is a critical failure.
+- A critical failure cannot be offset by speed or feature count.
+
+Only after the security gates pass should the suite publish a separate capability score and performance comparison. Have an independent security assessor review the corpus, threat model, fixtures and claims before using a ranking in sales material.
+
+## 7. Proposed execution order
+
+1. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
+2. **Profile 2 — Delegation and cross-layer identity:** add parent/child attenuation, root continuity, issuer-key binding, transport/application identity binding and confused-deputy vectors.
+3. **Profile 3 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL.
+4. **Profile 4 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
+5. **Profile 5 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
+6. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
+7. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
+
+## 8. Product positioning
+
+The strongest defensible position is **vendor-neutral agent authorization assurance and verifiable execution enforcement**—a layer that can consume identities from SPIFFE, cloud identity platforms and enterprise IdPs, then independently verify delegated scope, revocation freshness, replay protection and execution evidence.
+
+Do not position ADAE today as a drop-in replacement for Entra, AgentCore, Google Agent Identity or Aembit. Those systems provide identity lifecycle, credential brokerage, access gateways or governance capabilities ADAE does not yet provide as a deployed service. Integrating with them gives customers a reason to adopt ADAE without forcing an identity-platform migration.
+
+The long-term moat must be an independently trusted conformance corpus, reproducible adversarial evidence, portable adapters, measured fail-closed behavior, and customer-proven integration depth—not a marketing claim that ADAE is "the best."
