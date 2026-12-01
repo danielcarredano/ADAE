@@ -75,6 +75,8 @@ The script runs compile checks, Ruff, all pytest tests, warms each profile once,
 
 GitHub Actions run **#111** passed the exact network-fault milestone commit `7aa55027fa43991d2e475866f269d9f0860aada726f7d87c1bfc37a59d8e4f17`. CI reported 263 Python/PostgreSQL tests passed in 18.14 seconds, Ruff and compile checks passed, all 103 conformance vectors passed, and both scoped upstream MCP scenarios passed 1/1 with zero failures and zero warnings.
 
+GitHub Actions run **#113** passed the X.509-SVID/mTLS and execution-boundary milestone commit `e2b62e5eb63f358fa9620fe675a391c690bc1d35fbe650d22765fad1271ecf1f`. CI reported 270 Python/PostgreSQL tests passed in 33.54 seconds, Ruff and compile checks passed, all four conformance profiles passed (103 vectors), and both scoped upstream MCP scenarios passed (1/1 each, zero failures and zero warnings).
+
 ## Live X.509-SVID and execution-boundary tests added
 
 The new `ada_ledger.x509_svid.SpiffeX509SvidVerifier` creates a TLS server context pinned to an operator-supplied SPIFFE X.509 trust bundle and requires a client certificate. Its verifier accepts only the live `SSLObject` from that exact context, reads the peer DER certificate from the TLS session, and validates the single SPIFFE URI SAN against the exact configured trust domain and workload ID, certificate validity, leaf CA constraint, digital-signature KeyUsage and client-auth EKU. It returns a `VerifiedSpiffeX509Svid` with serial, validity window and SHA-256 fingerprint.
