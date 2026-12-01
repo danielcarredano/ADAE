@@ -45,7 +45,7 @@ def _payload(
         "issuer": issuer,
         "issuer_key_id": issuer_key_id,
         "delegatee": delegatee,
-        "audience": ["payments-api"] if hop == 0 else ["payments-api"],
+        "audience": ["payments-api"],
         "actions": ["payment:read", "payment:create"] if hop == 0 else ["payment:read"],
         "resources": ["account:123"],
         "not_before": now_epoch - 60,
