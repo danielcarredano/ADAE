@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import uvicorn
-
 from mcp.server.auth.provider import AccessToken
 
 from ada_ledger.mcp_server import create_adae_mcp_server
