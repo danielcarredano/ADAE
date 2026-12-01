@@ -334,7 +334,30 @@ class ExecutionGateway:
                 event_digest=str(completed["event_digest"]),
             )
         try:
+            # Revalidate identity after the durable claim but before entering the
+            # adapter call. Failure here is known to precede the external effect,
+            # so it must not be mislabeled as an indeterminate provider outcome.
             await self._refresh_workload_identity()
+        except Exception:  # noqa: BLE001 - no adapter call has started at this point
+            result = {"status": "failed", "reason_code": "executor_identity_revalidation_failed"}
+            completed = await self.ledger.complete_action_execution(
+                tenant_id=principal.tenant_id,
+                action_jti=action_jti,
+                status="failed",
+                result=result,
+                failure_code="executor_identity_revalidation_failed",
+            )
+            return ExecutionOutcome(
+                status="failed",
+                action_jti=action_jti,
+                action_digest=action_digest,
+                attempt_id=attempt_id,
+                idempotency_key=idempotency_key,
+                result=result,
+                result_digest=str(completed["result_digest"]),
+                event_digest=str(completed["event_digest"]),
+            )
+        try:
             downstream_result = await adapter.execute(
                 resource=str(action["resource"]),
                 parameters=parameters,

@@ -29,6 +29,32 @@ For deployments using SPIRE Workload API over its Unix socket, implement `Spiffe
 
 The authorization backend and execution gateway each refresh the SVID before use and again before adapter invocation. The workload SPIFFE ID must remain stable during rotation; only the short-lived JWT-SVID and signing key may rotate. A failed refresh, wrong audience, changed identity, stale/expired token, or bundle verification failure blocks the operation.
 
+### Transport workload identity: SPIFFE X.509-SVID over live mTLS
+
+`SpiffeX509SvidVerifier` adds a receiver-side mTLS verifier for X.509-SVID client certificates. It creates a TLS server context that requires a client certificate and trusts only the operator-supplied SPIFFE X.509 bundle. TLS performs certificate-chain and validity checks during the handshake. After the handshake, `verify_ssl_object()` accepts only the live `SSLObject` created by that exact context, reads the peer certificate from the TLS session, and validates its SPIFFE URI SAN, trust domain, exact configured SPIFFE ID, validity interval, leaf CA bit, digital-signature key usage and TLS client-auth EKU. The returned `VerifiedSpiffeX509Svid` includes the parsed ID, certificate serial, validity window and SHA-256 fingerprint.
+
+```python
+from ada_ledger import SpiffeX509SvidVerifier
+
+peer_verifier = SpiffeX509SvidVerifier(
+    trust_bundle_pem=trusted_spiffe_x509_bundle_pem,
+    trust_domain="example.org",
+    expected_spiffe_id="spiffe://example.org/ns/prod/sa/adae-client",
+)
+server_tls = peer_verifier.create_server_context(
+    certificate_chain_file="/run/tls/server-chain.pem",
+    private_key_file="/run/tls/server-key.pem",
+)
+
+# In a TLS server callback with direct access to the accepted connection:
+# peer = writer.get_extra_info("ssl_object")
+# verified_peer = peer_verifier.verify_ssl_object(peer)
+```
+
+This does not treat `X-SPIFFE-ID`, `X-Forwarded-Client-Cert`, arbitrary ASGI scope fields, or other request metadata as proof. The caller must obtain the `SSLObject` from the actual accepted TLS connection. The current ADAE ASGI host does not automatically expose or bind that object into request authentication; a customer host must integrate this verifier at its TLS transport boundary, or use a separately secured proxy-to-origin identity channel with strict header stripping and origin isolation. A TLS context created elsewhere is intentionally rejected. The verifier does not implement a SPIRE Workload API client, certificate revocation/CRL/OCSP checking, or application delegation binding by itself; the host must refresh trust bundles and enforce its certificate revocation/freshness policy.
+
+The execution gateway also now distinguishes a failure of the second workload-identity check from an uncertain downstream result. If identity changes or fails validation after the durable claim but before the adapter method begins, ADAE records a terminal `failed` outcome and does not call the adapter. Only exceptions raised after adapter invocation begins are recorded as `indeterminate`, because the external effect may already have happened.
+
 ### PostgreSQL: startup preflight, not migration automation
 
 `PostgresLedger.assert_runtime_schema_ready()` checks:

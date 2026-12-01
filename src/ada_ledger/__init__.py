@@ -107,6 +107,11 @@ from .trust import (
     verify_ed25519_proof,
     verify_revocation_jws,
 )
+from .x509_svid import (
+    SpiffeX509SvidError,
+    SpiffeX509SvidVerifier,
+    VerifiedSpiffeX509Svid,
+)
 
 __all__ = [
     "ADAE_HTTP_COVERED_COMPONENTS",
@@ -150,6 +155,8 @@ __all__ = [
     "RevocationWorkerService",
     "RevocationWorkerTenantResult",
     "SpiffeId",
+    "SpiffeX509SvidError",
+    "SpiffeX509SvidVerifier",
     "SupabaseAccessTokenVerifier",
     "SupabaseConfigurationError",
     "SupabasePostgresConfig",
@@ -163,6 +170,7 @@ __all__ = [
     "VerifiedRevocationAck",
     "VerifiedSpiffeJwtSvid",
     "VerifiedSpiffeJwtSvidProvider",
+    "VerifiedSpiffeX509Svid",
     "VerifiedWitnessCheckpoint",
     "approval_digest",
     "assert_revocation_event_claims",

@@ -16,7 +16,7 @@ This record covers the current local working-tree verification for the ADAE draf
 
 | Gate | Result |
 |---|---:|
-| Complete Python + PostgreSQL suite | 263 passed; 0 failed; 22.29 s |
+| Complete Python + PostgreSQL suite | 270 passed; 0 failed; 32.08 s |
 | Repository-wide Ruff | Passed |
 | Python compile checks | Passed |
 | SPIFFE JWT-SVID profile | 22/22 per run; 3 runs |
@@ -29,10 +29,10 @@ This record covers the current local working-tree verification for the ADAE draf
 
 | Profile | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| SPIFFE JWT-SVID | 0.134 ms | 0.243 ms | 0.485 ms |
-| Delegation chain | 0.351 ms | 0.451 ms | 0.790 ms |
-| Cross-layer binding | 0.167 ms | 0.537 ms | 0.597 ms |
-| Revocation freshness | 0.025 ms | 0.213 ms | 0.907 ms |
+| SPIFFE JWT-SVID | 0.132 ms | 0.202 ms | 0.490 ms |
+| Delegation chain | 0.352 ms | 0.446 ms | 0.660 ms |
+| Cross-layer binding | 0.158 ms | 0.574 ms | 0.685 ms |
+| Revocation freshness | 0.026 ms | 0.163 ms | 0.215 ms |
 
 The latency percentiles aggregate the per-probe adapter-call durations across three warmed repetitions. The target is ADAE's in-process reference verifier. These figures do not include a network hop, cloud ingress, hosted database round trip, concurrent load, or customer execution adapter. They are not directly comparable to vendor marketing benchmarks or production service SLOs.
 
@@ -75,10 +75,20 @@ The script runs compile checks, Ruff, all pytest tests, warms each profile once,
 
 GitHub Actions run **#111** passed the exact network-fault milestone commit `7aa55027fa43991d2e475866f269d9f0860aada726f7d87c1bfc37a59d8e4f17`. CI reported 263 Python/PostgreSQL tests passed in 18.14 seconds, Ruff and compile checks passed, all 103 conformance vectors passed, and both scoped upstream MCP scenarios passed 1/1 with zero failures and zero warnings.
 
+## Live X.509-SVID and execution-boundary tests added
+
+The new `ada_ledger.x509_svid.SpiffeX509SvidVerifier` creates a TLS server context pinned to an operator-supplied SPIFFE X.509 trust bundle and requires a client certificate. Its verifier accepts only the live `SSLObject` from that exact context, reads the peer DER certificate from the TLS session, and validates the single SPIFFE URI SAN against the exact configured trust domain and workload ID, certificate validity, leaf CA constraint, digital-signature KeyUsage and client-auth EKU. It returns a `VerifiedSpiffeX509Svid` with serial, validity window and SHA-256 fingerprint.
+
+A real local asyncio TLS server/client fixture verifies: (1) a valid peer succeeds even when the HTTP identity header forges a different SPIFFE ID; (2) a trusted certificate with the wrong SPIFFE ID is rejected; (3) a server-only EKU is rejected; (4) an untrusted issuer is rejected by the TLS handshake; (5) an expired certificate is rejected by the TLS handshake; and (6) a missing client certificate is rejected. These are locally generated PKI fixtures and real local TLS handshakes, not a live SPIRE deployment.
+
+Execution hardening: after the durable execution claim and receipt validation, ADAE revalidates the workload identity outside the adapter exception boundary. If identity revalidation fails before `adapter.execute()` begins, ADAE records a terminal `failed` result (`executor_identity_revalidation_failed`) and confirms the adapter side-effect counter remains zero. Exceptions after adapter invocation begins remain `indeterminate` because an external effect may have occurred.
+
+The current ADAE ASGI host does not expose the transport `SSLObject` to application middleware automatically. Production use therefore still requires a customer-owned TLS transport integration or a separately secured proxy-to-origin identity channel; this patch does not trust forwarded identity headers. The verifier does not yet connect to SPIRE Workload API or implement CRL/OCSP revocation checking.
+
 ## Not yet verified
 
 - Host restarts with independent pools under sustained load and crash injection at every durable boundary.
-- X.509-SVID/mTLS peer extraction from a real TLS socket and SPIRE integration.
+- Live SPIRE Workload API integration and production mTLS transport wiring into the ADAE ASGI host; local TLS-socket X.509-SVID verification is now covered.
 - Full MCP tool-invocation and execution-receipt conformance beyond the two scoped upstream scenarios.
 - Hosted end-to-end p50/p95/p99, concurrent throughput, time-to-deny, recovery SLOs and load saturation.
 - AWS AgentCore Identity, Google Agent Identity, Microsoft Entra Agent ID, Aembit or other vendor adapters run against the same versioned corpus and equivalent infrastructure.

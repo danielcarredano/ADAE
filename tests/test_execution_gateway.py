@@ -201,3 +201,32 @@ async def test_execution_gateway_rejects_changed_spiiffe_identity_before_receipt
         await demo.execute(demo.payment_jti)
     assert demo.payment_jti not in demo.ledger.attempts
     assert demo.ledger.payment_executor.operation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_workload_identity_change_after_claim_fails_before_adapter_side_effect():
+    demo = EnterpriseDemo()
+
+    class IdentityChangesOnSecondCheck:
+        def __init__(self):
+            self.calls = 0
+
+        async def get_verified_svid(self):
+            self.calls += 1
+            current = demo.gateway.executor_svid
+            if self.calls == 1:
+                return current
+            return replace(
+                current,
+                spiffe_id=replace(current.spiffe_id, path="/ns/untrusted/sa/attacker"),
+            )
+
+    provider = IdentityChangesOnSecondCheck()
+    demo.gateway.executor_svid_provider = provider
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "executor_identity_revalidation_failed"
+    assert provider.calls == 2
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
