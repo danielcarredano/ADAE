@@ -11,7 +11,6 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from ada_ledger.revocation_delivery import create_revocation_ack_jws
 from .runner import Probe
 
 
@@ -120,7 +119,7 @@ def build_revocation_freshness_probes() -> list[Probe]:
             values["trusted_consumer_keys"] = {}
         elif mutation == "wrong_algorithm":
             header = {"alg": "HS256", "kid": "consumer-key-1", "typ": "adae-revocation-ack+jws"}
-            payload = _payload_from(values, key)
+            payload = _payload_from(values)
             values["compact_jws"] = _signed_jws(key, header, payload)
         elif mutation == "wrong_type":
             header = {"alg": "EdDSA", "kid": "consumer-key-1", "typ": "JWT"}
@@ -244,8 +243,7 @@ def build_revocation_freshness_probes() -> list[Probe]:
     return probes
 
 
-def _payload_from(values: dict[str, Any], key: Ed25519PrivateKey) -> dict[str, Any]:
-    del key
+def _payload_from(values: dict[str, Any]) -> dict[str, Any]:
     parts = values["compact_jws"].split(".")
     raw = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
     return json.loads(raw)
