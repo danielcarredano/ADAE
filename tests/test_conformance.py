@@ -7,12 +7,12 @@ from importlib.resources import files
 
 import pytest
 
+from ada_ledger.conformance_reference import ReferenceSpiffeTarget
 from adae_conformance.runner import (
     build_spiffe_jwt_svid_probes,
     junit_xml,
     run_conformance_suite,
 )
-from ada_ledger.conformance_reference import ReferenceSpiffeTarget
 
 
 @pytest.mark.asyncio
