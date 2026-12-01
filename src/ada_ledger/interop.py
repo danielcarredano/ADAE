@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from .canonical_json import parse_json_strict
@@ -35,6 +35,12 @@ class VerifiedSpiffeJwtSvid:
     algorithm: str
     jwt_id: str | None
     claims: Mapping[str, Any]
+
+
+class VerifiedSpiffeJwtSvidProvider(Protocol):
+    """Host adapter that fetches and verifies a fresh workload JWT-SVID per operation."""
+
+    async def get_verified_svid(self) -> VerifiedSpiffeJwtSvid: ...
 
 
 @dataclass(frozen=True)

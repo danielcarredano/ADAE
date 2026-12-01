@@ -1,6 +1,7 @@
 """Agent Delegation Attestation Engine: trust and evidence adapters."""
 
 from .aws_kms import KmsEd25519Signer, KmsKeyConfigurationError
+from .aws_rds import RdsIamConfigurationError, RdsIamDatabasePasswordProvider
 from .binding import (
     CrossLayerBindingError,
     VerifiedCrossLayerBinding,
@@ -43,10 +44,12 @@ from .interop import (
     OAuth8693Context,
     SpiffeId,
     VerifiedSpiffeJwtSvid,
+    VerifiedSpiffeJwtSvidProvider,
     extract_oauth8693_context,
     parse_spiffe_id,
     verify_jwt_svid,
 )
+from .oidc import OidcJwksTokenVerifier, OidcTokenVerificationError
 from .postgres import LedgerConflict, LedgerRejected, PostgresLedger, ReplayDetected
 from .responsibility import (
     ResponsibilityBindingError,
@@ -126,8 +129,12 @@ __all__ = [
     "LedgerRejected",
     "OAuth8693Actor",
     "OAuth8693Context",
+    "OidcJwksTokenVerifier",
+    "OidcTokenVerificationError",
     "PaymentReferenceExecutor",
     "PostgresLedger",
+    "RdsIamConfigurationError",
+    "RdsIamDatabasePasswordProvider",
     "ReplayDetected",
     "ResponsibilityBindingError",
     "RevocationDeliveryClaim",
@@ -152,6 +159,7 @@ __all__ = [
     "VerifiedResponsibilityRecord",
     "VerifiedRevocationAck",
     "VerifiedSpiffeJwtSvid",
+    "VerifiedSpiffeJwtSvidProvider",
     "VerifiedWitnessCheckpoint",
     "approval_digest",
     "assert_revocation_event_claims",

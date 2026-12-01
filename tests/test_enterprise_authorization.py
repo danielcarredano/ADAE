@@ -442,3 +442,51 @@ def test_backend_fails_closed_for_expired_executor_identity():
             executor_svid_audience="adae-mcp-executor",
             clock=lambda: NOW,
         )
+
+
+@pytest.mark.asyncio
+async def test_backend_refreshes_verified_executor_svid_for_every_authorization_and_revocation_check():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+
+    class RotatingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def get_verified_svid(self):
+            self.calls += 1
+            return VerifiedSpiffeJwtSvid(
+                spiffe_id=SpiffeId("example.org", "/ns/prod/adae-executor"),
+                audience=("adae-mcp-executor",),
+                expires_at=NOW + timedelta(minutes=5),
+                key_id="executor-svid-key",
+                algorithm="RS256",
+                jwt_id=f"rotated-{self.calls}",
+                claims={"sub": EXECUTOR_ID},
+            )
+
+    provider = RotatingProvider()
+    backend = PostgresMcpAuthorizationBackend(
+        ledger=ledger,
+        executor_svid=executor_svid(),
+        executor_svid_audience="adae-mcp-executor",
+        executor_svid_provider=provider,
+        clock=lambda: NOW,
+    )
+    allowed = await backend.authorize_action(action_request(chain))
+    status = await backend.check_revocation(
+        McpRevocationRequest(
+            principal=McpPrincipal(
+                TENANT, "agent:c", "agent-runtime",
+                frozenset({"adae:connect", "adae:revocation:read"}),
+            ),
+            delegation_chain=chain,
+            delegation_digest=sha256_json(list(chain)),
+            request_id="revocation-rotating-svid",
+        )
+    )
+
+    assert allowed.allowed is True
+    assert status.state == "clear"
+    assert provider.calls == 2
+    assert backend.executor_svid.jwt_id == "rotated-2"

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from .canonical_json import canonicalize_json, canonicalize_json_text, sha256_json
 from .http_signatures import (
@@ -52,6 +54,7 @@ class PostgresLedger:
         min_size: int = 1,
         max_size: int = 10,
         pool_factory: Callable[..., Any] | None = None,
+        password_provider: Callable[[], Any] | None = None,
     ) -> None:
         if not conninfo or not conninfo.strip():
             raise ValueError("PostgreSQL connection string is required")
@@ -65,12 +68,34 @@ class PostgresLedger:
                     "Install the package dependency: pip install agent-delegation-attestation-ledger"
                 ) from exc
             pool_factory = AsyncConnectionPool
+        # Psycopg's pool resolves callable kwargs for every new connection. This
+        # supports short-lived cloud DB credentials (for example RDS IAM tokens)
+        # without caching a token in the pool's static connection parameters.
+        if password_provider is not None:
+            if not callable(password_provider):
+                raise TypeError("password_provider must be callable")
+            parsed_url = urlsplit(conninfo) if conninfo.startswith(("postgres://", "postgresql://")) else None
+            url_has_password = bool(parsed_url and (parsed_url.password is not None or "password" in parse_qs(parsed_url.query)))
+            if re.search(r"(?i)(?:^|\s)password\s*=", conninfo) or url_has_password:
+                raise ValueError("do not embed a static password when password_provider is configured")
+
+            async def resolve_connection_kwargs() -> dict[str, Any]:
+                password = password_provider()
+                if inspect.isawaitable(password):
+                    password = await password
+                if not isinstance(password, str) or not password:
+                    raise ValueError("database password provider returned an empty or invalid password")
+                return {"prepare_threshold": None, "password": password}
+
+            pool_kwargs: Any = resolve_connection_kwargs
+        else:
+            pool_kwargs = {"prepare_threshold": None}
         # prepare_threshold=None is compatible with Supavisor transaction pooling.
         self._pool = pool_factory(
             conninfo,
             min_size=min_size,
             max_size=max_size,
-            kwargs={"prepare_threshold": None},
+            kwargs=pool_kwargs,
             open=False,
         )
 
@@ -80,6 +105,70 @@ class PostgresLedger:
 
     async def close(self) -> None:
         await self._pool.close()
+
+    async def assert_runtime_schema_ready(self, *, require_tls: bool = True) -> dict[str, Any]:
+        """Fail startup unless the PostgreSQL version, TLS, schema and RPCs are ready."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT current_setting('server_version_num')::integer,
+                          COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),false)"""
+            )
+            version_num, tls_active = await cursor.fetchone()
+            if int(version_num) < 150000:
+                raise LedgerRejected("ADAE requires PostgreSQL 15 or newer")
+            if require_tls and not tls_active:
+                raise LedgerRejected("database connection is not protected by PostgreSQL TLS")
+
+            required_relations = (
+                "ada_trust_anchors",
+                "ada_principal_policies",
+                "ada_revocations",
+                "ada_revocation_events",
+                "ada_revocation_epochs",
+                "ada_revocation_consumers",
+                "ada_revocation_consumer_keys",
+                "ada_accepted_actions",
+                "ada_action_receipt_context",
+                "ada_action_execution_attempts",
+                "ada_action_execution_events",
+            )
+            missing_relations: list[str] = []
+            for relation in required_relations:
+                cursor = await conn.execute(
+                    "SELECT to_regclass(%s) IS NOT NULL", (f"public.{relation}",)
+                )
+                exists, = await cursor.fetchone()
+                if not exists:
+                    missing_relations.append(relation)
+
+            required_functions = (
+                "ada_consume_action_bundle_v3",
+                "ada_claim_action_execution_v1",
+                "ada_complete_action_execution_v1",
+            )
+            missing_functions: list[str] = []
+            for function in required_functions:
+                cursor = await conn.execute(
+                    """SELECT EXISTS(
+                         SELECT 1 FROM pg_proc p
+                         JOIN pg_namespace n ON n.oid=p.pronamespace
+                         WHERE n.nspname='public' AND p.proname=%s
+                       )""",
+                    (function,),
+                )
+                exists, = await cursor.fetchone()
+                if not exists:
+                    missing_functions.append(function)
+        if missing_relations or missing_functions:
+            missing = [*(f"table:{item}" for item in missing_relations),
+                       *(f"function:{item}" for item in missing_functions)]
+            raise LedgerRejected("ADAE database migrations are incomplete: " + ", ".join(missing))
+        return {
+            "postgres_version_num": int(version_num),
+            "tls_active": bool(tls_active),
+            "relations_checked": list(required_relations),
+            "functions_checked": list(required_functions),
+        }
 
     async def resolve_delegation_root_keys(
         self, *, tenant_id: str, issuer: str

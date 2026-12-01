@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import base64
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from ada_ledger.host_runtime import (
+    FileSpiffeJwtSvidSource,
+    HostIntegrationError,
+    ProductionHostConfig,
+    RefreshingSpiffeJwtSvidProvider,
+    create_production_runtime,
+)
+from ada_ledger.interop import (
+    InteropCredentialError,
+    VerifiedSpiffeJwtSvid,
+    parse_spiffe_id,
+)
+
+TRUST_DOMAIN = "example.org"
+SPIFFE_ID = "spiffe://example.org/ns/production/sa/adae-gateway"
+AUDIENCE = "adae://execution-gateway"
+
+
+def b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+class SvidIssuer:
+    def __init__(self):
+        self.private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        numbers = self.private.public_key().public_numbers()
+        self.bundle = {"keys": [{
+            "kty": "RSA", "n": b64url(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
+            "e": b64url(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big")),
+            "kid": "spiffe-key-1", "alg": "RS256", "use": "jwt-svid", "key_ops": ["verify"],
+        }]}
+        self.sequence = 0
+
+    def issue(self, *, subject: str = SPIFFE_ID, audience: str = AUDIENCE) -> str:
+        self.sequence += 1
+        now = datetime.now(UTC)
+        return jwt.encode(
+            {"sub": subject, "aud": audience, "iat": int(now.timestamp()),
+             "exp": int((now + timedelta(minutes=2)).timestamp()), "jti": f"svid-{self.sequence}"},
+            self.private, algorithm="RS256", headers={"kid": "spiffe-key-1", "typ": "JWT"},
+        )
+
+
+class RotatingSource:
+    def __init__(self, issuer: SvidIssuer, *, subject: str = SPIFFE_ID):
+        self.issuer = issuer
+        self.subject = subject
+        self.calls = 0
+
+    async def fetch(self, *, audience: str):
+        self.calls += 1
+        return self.issuer.issue(subject=self.subject, audience=audience), self.issuer.bundle
+
+
+class FixedAudienceSource(RotatingSource):
+    async def fetch(self, *, audience: str):
+        self.calls += 1
+        return self.issuer.issue(subject=self.subject, audience=AUDIENCE), self.issuer.bundle
+
+
+@pytest.mark.asyncio
+async def test_svid_provider_fetches_and_verifies_fresh_identity_every_time():
+    issuer = SvidIssuer()
+    source = RotatingSource(issuer)
+    provider = RefreshingSpiffeJwtSvidProvider(
+        source=source, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID, audience=AUDIENCE,
+    )
+    first = await provider.get_verified_svid()
+    second = await provider.get_verified_svid()
+    assert first.spiffe_id.value == second.spiffe_id.value == SPIFFE_ID
+    assert first.jwt_id == "svid-1"
+    assert second.jwt_id == "svid-2"
+    assert source.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_svid_provider_rejects_wrong_spiffe_subject_and_wrong_audience():
+    issuer = SvidIssuer()
+    wrong_subject = RefreshingSpiffeJwtSvidProvider(
+        source=RotatingSource(issuer, subject="spiffe://example.org/ns/staging/sa/other"),
+        trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID, audience=AUDIENCE,
+    )
+    with pytest.raises(HostIntegrationError):
+        await wrong_subject.get_verified_svid()
+    wrong_audience = RefreshingSpiffeJwtSvidProvider(
+        source=FixedAudienceSource(issuer), trust_domain=TRUST_DOMAIN,
+        expected_spiffe_id=SPIFFE_ID, audience="adae://wrong-audience",
+    )
+    with pytest.raises(InteropCredentialError):
+        await wrong_audience.get_verified_svid()
+
+
+def test_file_svid_source_requires_private_regular_token_file(tmp_path: Path):
+    token_path = tmp_path / "svid.jwt"
+    bundle_path = tmp_path / "bundle.json"
+    token_path.write_text("abc.def.ghi", encoding="ascii")
+    token_path.chmod(0o644)
+    bundle_path.write_text(json.dumps({"keys": []}), encoding="utf-8")
+    source = FileSpiffeJwtSvidSource(token_path=token_path, bundle_path=bundle_path)
+    with pytest.raises(HostIntegrationError, match="group/world accessible"):
+        source._read_regular_file(token_path, maximum_bytes=16 * 1024, secret=True)
+    token_path.chmod(0o400)
+    assert source._read_regular_file(token_path, maximum_bytes=16 * 1024, secret=True) == b"abc.def.ghi"
+
+
+def local_config(**overrides) -> ProductionHostConfig:
+    values = {
+        "database_url": "postgresql://postgres:postgres@localhost:5432/adae_test?sslmode=disable",
+        "oidc_issuer_url": "http://localhost:9000/issuer",
+        "oidc_jwks_url": "http://localhost:9000/jwks",
+        "resource_server_url": "http://localhost:8765/mcp",
+        "authorization_server_url": "http://localhost:9000/issuer",
+        "executor_trust_domain": TRUST_DOMAIN,
+        "executor_spiffe_id": SPIFFE_ID,
+        "executor_svid_audience": AUDIENCE,
+        "require_database_tls": False,
+        "allow_insecure_localhost": True,
+    }
+    values.update(overrides)
+    return ProductionHostConfig(**values)
+
+
+def test_host_config_allows_only_explicit_local_insecure_settings():
+    local_config().validate()
+    with pytest.raises(HostIntegrationError, match="sslmode=verify-full"):
+        local_config(require_database_tls=True).validate()
+    with pytest.raises(HostIntegrationError, match="HTTPS"):
+        local_config(allow_insecure_localhost=False, require_database_tls=True, database_url="postgresql://postgres:postgres@localhost:5432/adae_test?sslmode=verify-full").validate()
+    with pytest.raises(HostIntegrationError, match="SPIFFE ID"):
+        local_config(executor_spiffe_id="spiffe://elsewhere.org/service/adae").validate()
+
+
+def test_environment_config_requires_core_host_settings_and_hides_database_url():
+    env = {
+        "ADAE_DATABASE_URL": "postgresql://user:password@db.example.net/adae?sslmode=verify-full",
+        "ADAE_OIDC_ISSUER_URL": "https://id.example.net/",
+        "ADAE_OIDC_JWKS_URL": "https://id.example.net/jwks",
+        "ADAE_RESOURCE_SERVER_URL": "https://adae.example.net/mcp",
+        "ADAE_EXECUTOR_TRUST_DOMAIN": TRUST_DOMAIN,
+        "ADAE_EXECUTOR_SPIFFE_ID": SPIFFE_ID,
+        "ADAE_EXECUTOR_SVID_AUDIENCE": AUDIENCE,
+    }
+    config = ProductionHostConfig.from_env(env)
+    assert config.db_pool_min == 2
+    assert "password" not in repr(config)
+    with pytest.raises(HostIntegrationError, match="missing required"):
+        ProductionHostConfig.from_env({})
+
+
+class FakeLedger:
+    def __init__(self, *_args, **_kwargs):
+        self.opened = False
+        self.closed = False
+        self.init_args = _args
+        self.init_kwargs = _kwargs
+
+    async def open(self):
+        self.opened = True
+
+    async def close(self):
+        self.closed = True
+
+    async def assert_runtime_schema_ready(self, *, require_tls=True):
+        assert require_tls is False
+        return {"postgres_version_num": 170000, "tls_active": False}
+
+    async def get_principal_policy(self, **_kwargs): pass
+    async def resolve_delegation_root_keys(self, **_kwargs): pass
+    async def get_effective_revoked_digests(self, **_kwargs): pass
+    async def get_revocation_freshness(self, **_kwargs): pass
+    async def get_active_revocation_consumer_keys(self, **_kwargs): pass
+    async def consume_authorized_action(self, **_kwargs): pass
+    async def claim_action_execution(self, **_kwargs): pass
+    async def complete_action_execution(self, **_kwargs): pass
+
+
+class FakeSvidProvider:
+    async def get_verified_svid(self):
+        return VerifiedSpiffeJwtSvid(
+            spiffe_id=parse_spiffe_id(SPIFFE_ID), audience=(AUDIENCE,),
+            expires_at=datetime.now(UTC) + timedelta(minutes=2),
+            key_id="test-key", algorithm="EdDSA", jwt_id="test-svid", claims={},
+        )
+
+
+class FakeAdapter:
+    action_name = "example.apply"
+    audiences = frozenset({"adae://example/action"})
+
+    async def execute(self, **_kwargs):
+        return {"simulated": True}
+
+
+class FakeVerifier:
+    async def verify_token(self, _token):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_runtime_composes_host_and_closes_ledger_after_success():
+    async def database_password_provider():
+        return "short-lived-database-token"
+
+    runtime = await create_production_runtime(
+        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(), database_password_provider=database_password_provider,
+        ledger_factory=FakeLedger,
+    )
+    assert runtime.schema_report["postgres_version_num"] == 170000
+    assert runtime.ledger.init_kwargs["password_provider"] is database_password_provider
+    assert runtime.authorization_backend.consumer_id == SPIFFE_ID
+    assert runtime.execution_gateway.executor_id == SPIFFE_ID
+    assert runtime.app is runtime.app
+    await runtime.close()
+    assert runtime.ledger.closed
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_failure():
+    from ada_ledger.execution import PaymentReferenceExecutor
+
+    ledger_instances = []
+    class TrackingLedger(FakeLedger):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            ledger_instances.append(self)
+
+    with pytest.raises(HostIntegrationError, match="reference simulators"):
+        await create_production_runtime(
+            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
+            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        )
+    assert not ledger_instances
+
+    class BrokenProvider:
+        async def get_verified_svid(self):
+            raise RuntimeError("identity source unavailable")
+
+    with pytest.raises(RuntimeError, match="identity source unavailable"):
+        await create_production_runtime(
+            config=local_config(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
+            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        )
+    assert ledger_instances[0].closed

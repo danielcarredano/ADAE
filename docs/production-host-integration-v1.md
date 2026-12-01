@@ -1,0 +1,188 @@
+# ADAE 0.17.0 Production Host Integration v1
+
+ADAE 0.17.0 provides a production-host composition path for its existing authorization and execution engine. The runtime connects a fixed-issuer OIDC access-token verifier, a refreshable SPIFFE JWT-SVID provider, PostgreSQL readiness checks, the tenant-bound authorization backend, the receipt-verifying execution gateway, and customer-owned tool adapters.
+
+This release is a host integration library, not a deployed service. It does not create cloud resources, run migrations, enroll SPIRE workloads, provision customer trust roots, configure an identity provider, or call a payment processor. A customer remains responsible for those environment-specific steps and for a security review before a pilot.
+
+## Security boundaries
+
+### Agent identity: fixed-issuer OIDC/JWKS
+
+`OidcJwksTokenVerifier` implements the MCP SDK's `TokenVerifier` interface. It pins the issuer, JWKS URI, resource audience, claim names, and asymmetric algorithm allowlist supplied by host configuration. It verifies the JWT signature and issuer/audience/time claims before constructing the MCP `AccessToken`.
+
+The default token profile requires:
+
+- `iss`, `sub`, `aud`, `iat`, and `exp`;
+- an application-configured UUID tenant claim (default `tenant_id`);
+- an application-configured client identity claim (default `client_id`);
+- a scope claim (`scope` space-delimited string, or `scp` when the default is used).
+
+The configured resource URL must exactly match the audience. A multi-audience token also needs a matching `azp`/client ID. The token cannot choose a `jku`, `x5u`, issuer, or JWKS endpoint. Network JWKS fetches use the configured HTTPS endpoint and run off the MCP event loop. Invalid credentials return `None` to the MCP authentication layer. The verifier validates JWT signature and expiry; it does not query the IdP's token-introspection/revocation endpoint. Use short-lived access tokens or inject a customer `TokenVerifier` that also enforces immediate IdP-side token revocation. Configure alternative claim names or supply a separately verified `TokenVerifier` for an IdP with a different access-token profile; do not weaken issuer, audience, tenant, client, or scope validation to make a token fit.
+
+### ADAE workload identity: refreshed SPIFFE JWT-SVID
+
+`RefreshingSpiffeJwtSvidProvider` calls a host-owned `SpiffeJwtSvidMaterialSource` on every protected operation. It verifies the returned JWT-SVID with the existing `verify_jwt_svid` function against an explicitly trusted bundle, exact trust domain, configured full SPIFFE service ID, and exact service audience. The provider rejects an unexpected SPIFFE subject and does not accept a trust bundle URL from JWT content.
+
+`FileSpiffeJwtSvidSource` is a reference source for a workload agent or sidecar that projects a current JWT-SVID token and a trust bundle into regular files. It re-reads both files on each operation, rejects symlinks and oversized files, requires the token file not be group/world accessible, and rejects a bundle writable by group/others. Mount the projection read-only and restrict the parent directory to the ADAE process. The reference reader deliberately requires regular file paths and rejects symlinks; a platform projection that uses symlinks needs a trusted sidecar that copies refreshed material into a protected regular-file location, or a dedicated Workload API adapter. The trust bundle must be obtained from the trusted SPIRE installation or another operator-authenticated distribution path; a JSON file is not inherently an authenticated bundle.
+
+For deployments using SPIRE Workload API over its Unix socket, implement `SpiffeJwtSvidMaterialSource.fetch(audience=...)` as a small host adapter that calls the authenticated workload API for that exact audience and returns its SVID plus the current trust-domain bundle. Do not expose the SPIRE socket or bearer token to agent-controlled code. The included source is a projected-file adapter, not a Workload API gRPC client.
+
+The authorization backend and execution gateway each refresh the SVID before use and again before adapter invocation. The workload SPIFFE ID must remain stable during rotation; only the short-lived JWT-SVID and signing key may rotate. A failed refresh, wrong audience, changed identity, stale/expired token, or bundle verification failure blocks the operation.
+
+### PostgreSQL: startup preflight, not migration automation
+
+`PostgresLedger.assert_runtime_schema_ready()` checks:
+
+- PostgreSQL 15 or newer;
+- active TLS on the actual pool connection when TLS is required;
+- the root trust, principal policy, legacy and monotonic revocation, consumer registry, accepted action, receipt context, execution attempt, and execution event relations;
+- the authorization, claim and completion RPC functions.
+
+The default production configuration requires `sslmode=verify-full`; configure the database's trusted CA chain (for example, the managed database CA certificate) in the libpq runtime. The code checks both the URL mode and the connection's `pg_stat_ssl` state. Plaintext is permitted only for explicit localhost test configurations with `ADAE_ALLOW_INSECURE_LOCALHOST=true` and `ADAE_REQUIRE_DATABASE_TLS=false`. It is not an option for remote database hosts.
+
+The preflight does not run SQL migrations. There are two supported database paths:
+
+- **Existing ADAE project:** use the project's migration history. Apply outstanding migrations in order, up through `202611300006_execution_enforcement_v1.sql`; never replay the clean-install baseline over an existing database.
+- **New clean Supabase install:** replay `database/baselines/adae_public_schema_snapshot.sql` once, then apply the post-snapshot feature migrations `202611300002` through `202611300006` in order. The baseline already contains the shared ledger v2 function from migration 001; do not replay migration 001 or other historical migrations already represented by the baseline. This upgrade path was replayed against a disposable PostgreSQL 17 database and passed the runtime preflight.
+
+The additional `20261130180033_ada_trust_anchor_challenge_deny_policy_v1.sql` is an idempotent challenge-row policy hardening migration; the current clean-install snapshot already includes the deny policy. Apply it where the project's migration history or schema review shows it is needed. The customer must confirm migration state, tenant RLS and service-role grants in staging before starting the host runtime.
+
+## Configuration
+
+`ProductionHostConfig.from_env()` reads the following variables. The database URL is marked `repr=False` and should be injected from a secret manager or workload credential provider, never committed to source control or printed in logs.
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `ADAE_DATABASE_URL` | Yes | PostgreSQL URL; production uses `sslmode=verify-full` |
+| `ADAE_OIDC_ISSUER_URL` | Yes | Exact token issuer |
+| `ADAE_OIDC_JWKS_URL` | Yes | Fixed HTTPS JWKS endpoint; not discovered from the token |
+| `ADAE_RESOURCE_SERVER_URL` | Yes | Exact MCP resource URL and expected `aud` |
+| `ADAE_AUTHORIZATION_SERVER_URL` | No | Protected-resource metadata issuer; defaults to OIDC issuer |
+| `ADAE_EXECUTOR_TRUST_DOMAIN` | Yes | Lowercase SPIFFE trust domain |
+| `ADAE_EXECUTOR_SPIFFE_ID` | Yes | Full executor service identity, e.g. `spiffe://example.org/ns/prod/sa/adae-gateway` |
+| `ADAE_EXECUTOR_SVID_AUDIENCE` | Yes | Exact service audience for the execution/revocation workload |
+| `ADAE_TENANT_CLAIM` | No | Tenant UUID claim; defaults to `tenant_id` |
+| `ADAE_CLIENT_ID_CLAIM` | No | OAuth client claim; defaults to `client_id` |
+| `ADAE_SCOPE_CLAIM` | No | Scope claim; defaults to `scope` (with `scp` fallback) |
+| `ADAE_OIDC_ALGORITHMS` | No | Comma-separated asymmetric allowlist; defaults to `RS256,ES256` |
+| `ADAE_DB_POOL_MIN` | No | Pool minimum; defaults to 2 |
+| `ADAE_DB_POOL_MAX` | No | Pool maximum; defaults to 20 |
+| `ADAE_REVOCATION_MAX_CACHE_AGE_SECONDS` | No | Freshness limit; defaults to 5, maximum 30 |
+| `ADAE_REQUIRE_DATABASE_TLS` | No | Defaults to true |
+| `ADAE_ALLOW_INSECURE_LOCALHOST` | No | Defaults to false; development only |
+
+Example production configuration (use a real database hostname, CA trust chain, IdP URLs and SPIFFE ID from the customer's environment):
+
+```bash
+export ADAE_DATABASE_URL='postgresql://adae_runtime@db.example.net:5432/adae?sslmode=verify-full&sslrootcert=/etc/ssl/certs/customer-db-ca.pem'
+export ADAE_OIDC_ISSUER_URL='https://identity.example.net/'
+export ADAE_OIDC_JWKS_URL='https://identity.example.net/.well-known/jwks.json'
+export ADAE_RESOURCE_SERVER_URL='https://adae.example.net/mcp'
+export ADAE_AUTHORIZATION_SERVER_URL='https://identity.example.net/'
+export ADAE_EXECUTOR_TRUST_DOMAIN='example.net'
+export ADAE_EXECUTOR_SPIFFE_ID='spiffe://example.net/ns/prod/sa/adae-gateway'
+export ADAE_EXECUTOR_SVID_AUDIENCE='adae://execution-gateway'
+```
+
+A database password is intentionally not shown. Prefer a platform credential injection mechanism and rotate it; do not include credentials in container images, logs or examples.
+
+### AWS RDS IAM database authentication
+
+For RDS PostgreSQL, the optional `aws-rds` extra provides `RdsIamDatabasePasswordProvider`. It uses the process's AWS SDK credential chain (prefer an ECS task role, EKS workload identity/IRSA, or EC2 instance profile), signs a token for the exact RDS endpoint and database username, and supplies a newly generated token to Psycopg for every new pool connection. The database URL must contain the exact `*.rds.amazonaws.com` endpoint, omit any static password, and set `sslmode=verify-full`; custom DNS aliases are rejected. Enable IAM database authentication on the RDS instance/cluster and grant the corresponding database user the `rds_iam` role. AWS IAM tokens are valid for 15 minutes, so ADAE does not cache the token in the pool configuration. See the [Boto3 `generate_db_auth_token` API](https://docs.aws.amazon.com/boto3/latest/reference/services/rds/client/generate_db_auth_token.html) and [RDS IAM DB authentication guide](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.Connecting.html).
+
+```bash
+pip install '.[mcp,aws-rds]'
+```
+
+```python
+from ada_ledger.aws_rds import RdsIamDatabasePasswordProvider
+
+rds_password_provider = RdsIamDatabasePasswordProvider.from_database_url(
+    config.database_url,
+    region="us-west-2",
+)
+runtime = await create_production_runtime(
+    config=config,
+    svid_provider=svid_provider,
+    adapters=customer_adapters,
+    database_password_provider=rds_password_provider,
+)
+```
+
+This provider only mints connection tokens. The host still configures IAM permissions, database IAM authentication, `rds_iam` grants, VPC/security groups, CA trust and backup/recovery. The local tests use a mock RDS client; no live AWS credential or database connection was used.
+
+## Runtime composition
+
+The host supplies a projected SVID source and real customer adapters. The example below illustrates composition; it is not an instruction to use a production payment adapter without its own controls.
+
+```python
+from ada_ledger.host_runtime import (
+    FileSpiffeJwtSvidSource,
+    ProductionHostConfig,
+    RefreshingSpiffeJwtSvidProvider,
+    create_production_runtime,
+)
+
+config = ProductionHostConfig.from_env()
+source = FileSpiffeJwtSvidSource(
+    token_path="/run/customer-spiffe/adae.jwt",
+    bundle_path="/run/customer-spiffe/bundle.json",
+)
+svid_provider = RefreshingSpiffeJwtSvidProvider(
+    source=source,
+    trust_domain=config.executor_trust_domain,
+    expected_spiffe_id=config.executor_spiffe_id,
+    audience=config.executor_svid_audience,
+)
+
+# Implement these adapters inside the customer host. Their idempotency key must
+# be passed through to the downstream service and persisted by that service.
+customer_adapters = [customer_payment_adapter, customer_cloud_adapter]
+
+runtime = await create_production_runtime(
+    config=config,
+    svid_provider=svid_provider,
+    adapters=customer_adapters,
+)
+
+# Keep the runtime alive for the entire serving lifetime.
+import uvicorn
+try:
+    await uvicorn.Server(uvicorn.Config(runtime.app, host="0.0.0.0", port=8080)).serve()
+finally:
+    await runtime.close()
+```
+
+In an ASGI server, create the runtime once inside the application lifespan, expose `runtime.app` through the host's process manager, and close it on shutdown. Configure HTTPS termination, trusted proxy handling, request size/time limits, process health checks, network policies, and service supervision outside this library. Do not run the runtime factory for every request.
+
+`create_production_runtime` refuses the included in-memory payment/cloud simulators, requires at least one explicitly allowlisted customer adapter, opens the ledger, verifies migration readiness, verifies the initial SVID, creates the OIDC verifier, and composes the MCP server. If any check fails it closes the opened connection pool and fails startup. It never changes database schema or provisions AWS resources.
+
+## Customer adapter requirements
+
+Each adapter has an exact `action_name`, an explicit `audiences` allowlist, and an async `execute` method compatible with `ExecutionAdapter`. The gateway supplies the action/resource and canonical parameter object from the durable receipt, the amount/currency, and a stable ADAE idempotency key. A customer adapter must:
+
+1. Accept only the exact action and audience intended by the receipt; validate resource identifiers and all parameter schemas again at the customer boundary.
+2. Pass the stable idempotency key to a downstream API that durably deduplicates requests. Do not generate a new key for retries.
+3. Use least-privilege credentials bound to the customer tenant and permitted resource; never accept credentials or arbitrary endpoint URLs from action parameters.
+4. Enforce customer-side transaction limits, approvals, allowlists, payment controls, and cloud change windows independently of agent policy.
+5. Return a bounded, non-secret result object; do not return tokens, API keys, private fields, payment credentials or raw provider exception text.
+6. Treat timeout, process crash, database failure after invocation, `claimed`, and `indeterminate` as reconciliation work. Never auto-replay an uncertain non-idempotent side effect.
+
+The local reference executors remain test fixtures. This runtime rejects them by type so a demo cannot accidentally become a production payment/cloud connector.
+
+## Staging and rollout checklist
+
+- [ ] Configure OIDC issuer, JWKS, tenant UUID/client/scope claims and resource audience; test issuer, audience, expiry and revoked signing keys.
+- [ ] Provision a dedicated ADAE workload identity in the customer's SPIFFE trust domain and an audience-specific JWT-SVID; authenticate the trust bundle distribution path.
+- [ ] Mount projected token and bundle files read-only with token mode `0400`, or implement a protected SPIRE Workload API source.
+- [ ] For an existing project, apply outstanding migrations through 006 in its migration history; for a new clean Supabase install, replay the baseline once and apply post-snapshot migrations 002–006. Verify tenant RLS and service-role grants independently.
+- [ ] Connect with `sslmode=verify-full` and the managed database CA; confirm the runtime preflight reports TLS active and every required object present.
+- [ ] Register tenant root-authority keys, administrator/principal policy, revocation consumer keys and current acknowledgement watermarks.
+- [ ] Implement customer-owned idempotent adapters and test their failure/timeout reconciliation against a sandbox service.
+- [ ] Run the live revocation drill in staging and verify a revoked delegation cannot cross the next execution claim.
+- [ ] Export evidence and verify it offline; archive hashes and the independent verifier output.
+- [ ] Complete threat modeling, code review, penetration testing, operational runbooks, backup/restore tests and explicit customer approval before enabling live side effects.
+
+## Current boundary
+
+The public repository provides the OIDC verifier, refreshable SPIFFE provider contract and file projection source, startup schema/TLS checks, host composition function, reference adapters, and tests using local fixture identities/ledgers. No customer IdP, trust domain, RDS instance, migration, payment provider or cloud API is connected by this code change. A successful local test or hosted CI run is not a production deployment or security certification.

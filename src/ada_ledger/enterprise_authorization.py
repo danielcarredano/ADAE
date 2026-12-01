@@ -7,7 +7,7 @@ from typing import Any
 
 from .canonical_json import sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
-from .interop import VerifiedSpiffeJwtSvid
+from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
 from .mcp_server import (
     McpActionRequest,
     McpAuthorizationDecision,
@@ -43,6 +43,7 @@ class PostgresMcpAuthorizationBackend:
         ledger: PostgresLedger,
         executor_svid: VerifiedSpiffeJwtSvid,
         executor_svid_audience: str,
+        executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
         policy_version: str = "adae-enterprise-policy/1",
         max_revocation_cache_age_seconds: int = 5,
         clock: Any | None = None,
@@ -76,6 +77,7 @@ class PostgresMcpAuthorizationBackend:
             raise ValueError("revocation freshness limit must be between 0 and 30 seconds")
         self.ledger = ledger
         self.executor_svid = executor_svid
+        self.executor_svid_provider = executor_svid_provider
         self.executor_svid_audience = executor_svid_audience
         self.policy_version = policy_version
         self.max_revocation_cache_age_seconds = max_revocation_cache_age_seconds
@@ -85,10 +87,24 @@ class PostgresMcpAuthorizationBackend:
     def consumer_id(self) -> str:
         return self.executor_svid.spiffe_id.value
 
+    async def _refresh_executor_identity(self) -> None:
+        if self.executor_svid_provider is not None:
+            fresh = await self.executor_svid_provider.get_verified_svid()
+            if not isinstance(fresh, VerifiedSpiffeJwtSvid):
+                raise EnterpriseAuthorizationError("workload identity provider returned an unverified SVID")
+            if fresh.audience != (self.executor_svid_audience,):
+                raise EnterpriseAuthorizationError("refreshed executor SVID audience is invalid")
+            if self.executor_svid is not None and fresh.spiffe_id != self.executor_svid.spiffe_id:
+                raise EnterpriseAuthorizationError("executor SPIFFE identity changed during rotation")
+            self.executor_svid = fresh
+        self._assert_executor_identity_current()
+
     def _assert_executor_identity_current(self) -> None:
         now = self.clock()
         if now.tzinfo is None:
             raise EnterpriseAuthorizationError("host clock must be timezone-aware")
+        if self.executor_svid is None:
+            raise EnterpriseAuthorizationError("executor workload identity is not initialized")
         if self.executor_svid.expires_at <= now.astimezone(UTC):
             raise EnterpriseAuthorizationError("ADAE execution workload SVID has expired")
         if self.executor_svid.audience != (self.executor_svid_audience,):
@@ -297,6 +313,7 @@ class PostgresMcpAuthorizationBackend:
 
     async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
         try:
+            await self._refresh_executor_identity()
             if (
                 isinstance(request.amount_minor, bool)
                 or not isinstance(request.amount_minor, int)
@@ -425,6 +442,7 @@ class PostgresMcpAuthorizationBackend:
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
         now = self.clock()
         try:
+            await self._refresh_executor_identity()
             terminal = request.delegation_chain[-1]["payload"]
             actions = terminal.get("actions")
             resources = terminal.get("resources")

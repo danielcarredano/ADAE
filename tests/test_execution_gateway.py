@@ -11,6 +11,7 @@ from ada_ledger.evidence import (
     EvidenceVerificationError,
     verify_execution_evidence_bundle,
 )
+from ada_ledger.execution import ExecutionDenied
 from ada_ledger.postgres import LedgerRejected, ReplayDetected
 
 
@@ -160,3 +161,43 @@ def test_independent_verifier_detects_changed_terminal_result_payload():
     bundle["bundle_digest"] = sha256_json(material)
     with pytest.raises(EvidenceVerificationError, match="execution_result_digest_or_terminal_event_mismatch"):
         verify_execution_evidence_bundle(bundle)
+
+
+@pytest.mark.asyncio
+async def test_execution_gateway_refreshes_workload_svid_before_claim_and_adapter_call():
+    demo = EnterpriseDemo()
+
+    class RotatingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def get_verified_svid(self):
+            self.calls += 1
+            return replace(demo.gateway.executor_svid, jwt_id=f"rotated-{self.calls}")
+
+    provider = RotatingProvider()
+    demo.gateway.executor_svid_provider = provider
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "succeeded"
+    assert provider.calls == 2
+    assert demo.gateway.executor_svid.jwt_id == "rotated-2"
+
+
+@pytest.mark.asyncio
+async def test_execution_gateway_rejects_changed_spiiffe_identity_before_receipt_claim():
+    demo = EnterpriseDemo()
+
+    class ChangedIdentityProvider:
+        async def get_verified_svid(self):
+            return replace(
+                demo.gateway.executor_svid,
+                spiffe_id=replace(demo.gateway.executor_svid.spiffe_id, path="/ns/attacker/sa/gateway"),
+            )
+
+    demo.gateway.executor_svid_provider = ChangedIdentityProvider()
+    with pytest.raises(ExecutionDenied, match="identity_changed"):
+        await demo.execute(demo.payment_jti)
+    assert demo.payment_jti not in demo.ledger.attempts
+    assert demo.ledger.payment_executor.operation_count == 0

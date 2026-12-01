@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from .canonical_json import sha256_json
-from .interop import VerifiedSpiffeJwtSvid
+from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
 from .mcp_server import ADAE_SCOPE_EXECUTE, McpPrincipal
 
 
@@ -168,6 +168,7 @@ class ExecutionGateway:
         executor_svid: VerifiedSpiffeJwtSvid,
         executor_svid_audience: str,
         adapters: list[ExecutionAdapter],
+        executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
         clock: Any | None = None,
     ) -> None:
         if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
@@ -183,6 +184,7 @@ class ExecutionGateway:
             raise ValueError("execution adapters must be non-empty with unique action names")
         self.ledger = ledger
         self.executor_svid = executor_svid
+        self.executor_svid_provider = executor_svid_provider
         self.executor_svid_audience = executor_svid_audience
         self.adapters = {item.action_name: item for item in adapters}
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -190,6 +192,18 @@ class ExecutionGateway:
     @property
     def executor_id(self) -> str:
         return self.executor_svid.spiffe_id.value
+
+    async def _refresh_workload_identity(self) -> None:
+        if self.executor_svid_provider is not None:
+            fresh = await self.executor_svid_provider.get_verified_svid()
+            if not isinstance(fresh, VerifiedSpiffeJwtSvid):
+                raise ExecutionDenied("execution_workload_identity_unverified")
+            if fresh.audience != (self.executor_svid_audience,):
+                raise ExecutionDenied("execution_workload_audience_mismatch")
+            if fresh.spiffe_id != self.executor_svid.spiffe_id:
+                raise ExecutionDenied("execution_workload_identity_changed")
+            self.executor_svid = fresh
+        self._assert_workload_identity()
 
     def _assert_workload_identity(self) -> None:
         now = self.clock()
@@ -277,7 +291,7 @@ class ExecutionGateway:
             raise ExecutionDenied("missing_execute_scope")
         if not isinstance(action_jti, str) or not action_jti or not re.fullmatch(r"[a-f0-9]{64}", action_digest):
             raise ExecutionDenied("invalid_receipt_reference")
-        self._assert_workload_identity()
+        await self._refresh_workload_identity()
         claim = await self.ledger.claim_action_execution(
             tenant_id=principal.tenant_id,
             action_jti=action_jti,
@@ -320,7 +334,7 @@ class ExecutionGateway:
                 event_digest=str(completed["event_digest"]),
             )
         try:
-            self._assert_workload_identity()
+            await self._refresh_workload_identity()
             downstream_result = await adapter.execute(
                 resource=str(action["resource"]),
                 parameters=parameters,
