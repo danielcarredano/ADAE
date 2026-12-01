@@ -26,14 +26,21 @@ The canonical corpus is `src/adae_conformance/spiffe_jwt_svid_v1.json`. The runn
 
 ## Run locally
 
-Install the test extra, then run:
+The runner is a standalone package and does not import ADAE's proprietary verifier. From a repository checkout, install only its open runner dependencies and invoke it with your own adapter:
+
+```bash
+python -m pip install -r conformance/requirements.txt
+PYTHONPATH=src python -m adae_conformance.runner --target my_adapter:build_target --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
+```
+
+For the ADAE in-process reference verifier, install the full test extra and use the convenience entry point:
 
 ```bash
 python -m pip install -e ".[test]"
 adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
 ```
 
-The default target is ADAE's local reference JWT-SVID verifier. A third-party verifier can implement the target adapter contract and be loaded using:
+A third-party verifier implements the target adapter contract and is loaded using:
 
 ```bash
 adae-conformance --target my_adapter:build_target --verbose
@@ -62,6 +69,9 @@ Passing this first profile means only that the target matched these JWT-SVID vec
 These need separate profiles and integration adapters. Future profiles are planned for cross-layer binding, delegated authority attenuation, revocation and replay, RFC 8693 actor handling, WIMSE credentials/proof tokens, and evidence binding.
 
 ## Standards tracking
+
+Authoritative references: [SPIFFE JWT-SVID specification](https://spiffe.io/docs/latest/spiffe-specs/jwt-svid/), [IETF WIMSE working-group drafts](https://datatracker.ietf.org/group/wimse/documents/), and [OAuth 2.0 Token Exchange (RFC 8693)](https://datatracker.ietf.org/doc/html/rfc8693).
+
 
 The first profile is based on the stable SPIFFE JWT-SVID specification. WIMSE documents are tracked as versioned Internet-Drafts and are not treated as finalized standards. The WIMSE profile must identify exact draft revisions and carry its own suite/version identifier; draft changes must not silently alter a released test corpus.
 
