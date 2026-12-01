@@ -7,7 +7,7 @@ This Worker is an optional edge gate for a separately hosted ADAE Python MCP/ASG
 - `CF_ACCESS_TEAM_DOMAIN`: exact `<team>.cloudflareaccess.com` hostname, without scheme.
 - `CF_ACCESS_AUD`: the Access application's exact audience tag.
 - `ADAE_ORIGIN`: fixed HTTPS origin for the ADAE service, with no path, credentials, query, or fragment.
-- `ADAE_EDGE_SHARED_SECRET`: random secret of at least 32 UTF-8 bytes; stored as a Cloudflare Worker secret and as `ADAE_EDGE_SHARED_SECRET` in the Python host.
+- `ADAE_EDGE_SHARED_SECRET`: random secret of at least 32 ASCII characters; stored as a Cloudflare Worker secret and as `ADAE_EDGE_SHARED_SECRET` in the Python host.
 
 Set `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `ADAE_ORIGIN` as Worker variables. Set `ADAE_EDGE_SHARED_SECRET` as a Worker **secret**, not a plain variable. Generate a random value of at least 32 bytes (for example, `openssl rand -hex 32`) and put the exact same value into the Python host as a Railway service secret. Do not commit tokens or customer secrets. Configure a Cloudflare Access application in front of this Worker and restrict it to approved customer identities. The Worker independently verifies the assertion. It fails closed if its origin shared secret is missing, replaces any caller-supplied edge-authorization header, and forwards the private secret only to the configured HTTPS origin.
 
