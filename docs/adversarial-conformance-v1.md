@@ -66,7 +66,7 @@ Passing this first profile means only that the target matched these JWT-SVID vec
 - Cross-layer agent/delegation binding, live revocation freshness, replay prevention, tenant isolation or atomic authorization at the side-effect boundary.
 - WIMSE interoperability.
 
-These need separate profiles and integration adapters. Future profiles are planned for cross-layer binding, delegated authority attenuation, revocation and replay, RFC 8693 actor handling, WIMSE credentials/proof tokens, and evidence binding.
+These need separate profiles and integration adapters. The separately versioned `adae.delegation-chain.v1` profile now covers parent-bound multi-hop signatures and static authority attenuation. Separate future profiles are still required for cross-layer binding, live revocation and distributed replay, RFC 8693 actor handling, WIMSE credentials/proof tokens, and evidence binding.
 
 ## Standards tracking
 
