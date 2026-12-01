@@ -1,6 +1,6 @@
 # Open ADAE identity and delegated-authority conformance suites
 
-ADAE publishes two independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
+ADAE publishes three independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
 
 ## Profile 1: SPIFFE JWT-SVID
 
@@ -26,13 +26,13 @@ ADAE publishes two independently versioned adversarial conformance profiles. Eac
 
 ## Run
 
-Install the test extra:
+Install the test extra for the three ADAE-owned security profiles:
 
 ```bash
 python -m pip install -e ".[test]"
 ```
 
-Run either profile:
+Run the profiles:
 
 ```bash
 adae-conformance --profile spiffe-jwt-svid --verbose
@@ -54,13 +54,29 @@ adae-conformance --profile delegation-chain --target my_adapter:build_target --v
 
 The adapter receives one isolated probe at a time. It does not receive the expected decision. Probes use ephemeral test keys and a test-only trust bundle; they must never be connected to production issuer trust or real side-effecting tools. The runner intentionally excludes adapter-provided metadata and error text from reports to reduce the risk of probe material being disclosed.
 
+## Official MCP protocol conformance
+
+CI additionally runs the official upstream `@modelcontextprotocol/conformance@0.1.11` server runner against ADAE's real MCP server implementation, using only the supported scenarios below:
+
+- `server-initialize`: **1/1 passed**
+- `tools-list`: **1/1 passed**
+
+The test host is `tests/mcp_conformance_host.py`, bound only to `127.0.0.1`. It uses a synthetic, short-lived test bearer token injected inside the loopback ASGI wrapper. Its backend raises if authorization or revocation state is invoked; no customer identity, production secret, or side-effecting tool is used. CI commands:
+
+```bash
+npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario server-initialize --verbose
+npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario tools-list --verbose
+```
+
+This is a scoped external protocol check, not a full MCP server-suite pass or certification. It does not currently test tool invocation, resources, prompts, OAuth authorization-server flows, live authentication, or ADAE's identity/revocation security claims. Those require separate scenarios and integration fixtures. The conformance framework and its supported scenarios are maintained at [the official MCP conformance repository](https://github.com/modelcontextprotocol/conformance).
+
 ## What passing means — and does not mean
 
 A passing profile means the target matched the published vector set. It is not certification, a production security audit, or proof of runtime/TEE attestation.
 
-The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. Neither profile establishes live revocation freshness, distributed replay resistance, action execution enforcement, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
+The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. The official MCP scenarios validate only initialization and tool discovery. None of these tests establishes live revocation propagation, distributed replay resistance, execution-boundary safety under real workload, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
 
-The current local reference target verifies the two profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
+The current local reference target verifies all three ADAE profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
 
 ## Licensing
 
