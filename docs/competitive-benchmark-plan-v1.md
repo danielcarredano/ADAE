@@ -137,7 +137,7 @@ The next profiles should add tests in these families. Every vector needs a stabl
 
 ### Delegation and confused-deputy resistance
 
-**Implemented first static profile:** `adae.delegation-chain.v1` publishes 29 vectors for parent-bound Ed25519 signatures, trusted-root selection, issuer and child-signer binding, action/resource/audience attenuation, validity bounds, hop/call/spend ceilings, currency, duplicate IDs, principal cycles, strict envelope fields and maximum depth. See [the profile specification](delegation-chain-conformance-v1.md).
+**Implemented static profiles:** `adae.delegation-chain.v1` publishes 29 vectors for parent-bound Ed25519 signatures, trusted-root selection, issuer and child-signer binding, action/resource/audience attenuation, validity bounds, hop/call/spend ceilings, currency, duplicate IDs, principal cycles, strict envelope fields and maximum depth. `adae.cross-layer-binding.v1` adds 17 vectors for SVID/transport peer agreement, audience/expiry, relay-policy enforcement and exact application delegation scope. Its SVID input is a synthetic pre-verified fixture; it exercises the binding function but does not validate live TLS peer extraction or upstream JWT signature verification. See [the delegation profile](delegation-chain-conformance-v1.md) and [cross-layer profile](cross-layer-binding-conformance-v1.md).
 
 **Still required in later integration profiles:**
 - Remove, reorder, splice or replay intermediate delegations across multiple tenants and verifier instances.
@@ -211,10 +211,10 @@ Only after the security gates pass should the suite publish a separate capabilit
 
 1. **Add a scoped official MCP protocol gate:** select only MCP server scenarios implemented by ADAE, pin the `@modelcontextprotocol/conformance` runner commit and protocol revision, and run against a local test host with synthetic identities and non-side-effecting backends. Do not claim full MCP conformance for unsupported resources/prompts features.
 2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
-3. **Profile 2 — Cross-layer identity:** extend the shipped static delegation-chain profile with transport/application identity binding, relay authorization and confused-deputy integration tests.
-4. **Profile 3 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL.
-5. **Profile 4 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
-6. **Profile 5 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
+3. **Profile 4 — Live transport identity:** extend the cross-layer binding vectors with a real mTLS test server, SPIRE-issued X.509/JWT-SVID fixtures and proof that the peer identity is extracted from the live socket, not an HTTP header.
+4. **Profile 5 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL and isolated consumer processes.
+5. **Profile 6 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
+6. **Profile 7 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
 7. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
 8. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
 
