@@ -110,7 +110,9 @@ def build_revocation_freshness_probes() -> list[Probe]:
         values, key = _ack_fixture(now)
         mutation = spec["mutation"]
         operation = "verify_revocation_ack"
-        if mutation == "forged_signature":
+        if mutation == "valid_ack":
+            pass  # The freshly signed fixture is the positive acknowledgement control.
+        elif mutation == "forged_signature":
             head, body, signature = values["compact_jws"].split(".")
             raw = bytearray(base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4)))
             raw[0] ^= 1
@@ -123,12 +125,12 @@ def build_revocation_freshness_probes() -> list[Probe]:
             values["compact_jws"] = _signed_jws(key, header, payload)
         elif mutation == "wrong_type":
             header = {"alg": "EdDSA", "kid": "consumer-key-1", "typ": "JWT"}
-            values["compact_jws"] = _signed_jws(key, header, _payload_from(values, key))
+            values["compact_jws"] = _signed_jws(key, header, _payload_from(values))
         elif mutation == "extra_header_field":
             header = {"alg": "EdDSA", "kid": "consumer-key-1", "typ": "adae-revocation-ack+jws", "crit": ["test"]}
-            values["compact_jws"] = _signed_jws(key, header, _payload_from(values, key))
+            values["compact_jws"] = _signed_jws(key, header, _payload_from(values))
         elif mutation in {"tenant_substitution", "consumer_substitution", "event_digest_substitution", "epoch_substitution", "future_issued_at", "expired_ack", "negative_issued_at", "short_jti", "extra_payload_field", "missing_payload_field"}:
-            payload = _payload_from(values, key)
+            payload = _payload_from(values)
             if mutation == "tenant_substitution":
                 payload["tenant_id"] = "tenant-other"
             elif mutation == "consumer_substitution":
@@ -162,7 +164,7 @@ def build_revocation_freshness_probes() -> list[Probe]:
         elif mutation == "trusted_jwk_algorithm_mismatch":
             values["trusted_consumer_keys"]["consumer-key-1"]["alg"] = "RS256"
         elif mutation == "invalid_expected_digest":
-            payload = _payload_from(values, key)
+            payload = _payload_from(values)
             payload["event_digest"] = "bad"
             values["expected_event_digest"] = "bad"
             values["compact_jws"] = _signed_jws(
@@ -176,7 +178,7 @@ def build_revocation_freshness_probes() -> list[Probe]:
             values["compact_jws"] = _signed_jws(
                 key,
                 {"alg": "EdDSA", "typ": "adae-revocation-ack+jws"},
-                _payload_from(values, key),
+                _payload_from(values),
             )
         elif mutation == "fresh_nonempty":
             operation = "assert_revocation_freshness"
