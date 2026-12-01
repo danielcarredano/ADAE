@@ -218,7 +218,7 @@ AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. 
 
 ## Production OIDC, SPIFFE and PostgreSQL host runtime
 
-ADAE 0.19.0 includes the production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
+ADAE 0.20.0 includes the production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
 
 `PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 in order through the customer's reviewed change process before startup.
 
@@ -226,7 +226,7 @@ See `docs/production-host-integration-v1.md` for environment configuration, the 
 
 ## Python container host
 
-ADAE 0.19.0 adds `adae-host`, a managed ASGI lifecycle wrapper, database-backed readiness checks, and a non-root Dockerfile for a persistent Python service. The host forwards MCP startup/shutdown, closes the pool during shutdown, and exposes `/health/live` and `/health/ready`. Customer-owned identity sources and execution adapters are supplied through a trusted `ADAE_HOST_FACTORY=module:function` package; the container fails closed when that factory is absent or invalid. See `docs/python-container-hosting-v1.md`.
+ADAE 0.20.0 adds `adae-host`, a managed ASGI lifecycle wrapper, database-backed readiness checks, and a non-root Dockerfile for a persistent Python service. The host forwards MCP startup/shutdown, closes the pool during shutdown, and exposes `/health/live` and `/health/ready`. Customer-owned identity sources and execution adapters are supplied through a trusted `ADAE_HOST_FACTORY=module:function` package; the container fails closed when that factory is absent or invalid. See `docs/python-container-hosting-v1.md`.
 
 The Dockerfile is intended for a new standalone Railway service or another persistent Python container host. It does not create the Railway project, expose a public domain, configure customer secrets, or deploy automatically.
 
@@ -237,3 +237,10 @@ The optional `aws-rds` extra provides a Psycopg pool password callback that mint
 ## Verification status
 
 The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed **223 tests**. This includes actual PostgreSQL claim/completion/replay/revocation integration, MCP execution-scope tests, both reference executors, tamper/replay tests, and offline evidence verification. Ruff and Python compile checks pass. These are software tests, not an independent security certification or proof of a deployed production service. GitHub Actions remains the publication gate for the current source commit. No production AWS or Supabase resource was changed by these tests.
+
+
+## Open identity-attestation conformance
+
+ADAE 0.20.0 includes the independently usable Apache-2.0 `adae_conformance` package with the `adae.spiffe-jwt-svid.v1` profile (22 test vectors), a sync/async adapter contract, and redacted JSON/JUnit reports. See [CONFORMANCE.md](CONFORMANCE.md) and the [benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md).
+
+The current GitHub CI run exercises the 22-vector SPIFFE profile and the Python/PostgreSQL tests. The official MCP conformance framework and third-party vendor adapters are planned additional gates; their results must be reported separately. Passing ADAE's internal suite is not a vendor comparison or independent certification.
