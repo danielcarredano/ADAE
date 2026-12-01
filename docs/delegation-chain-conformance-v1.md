@@ -19,9 +19,9 @@ The 29 vectors are grouped as follows:
 | Positive controls | 2 | Valid root envelope and valid three-hop attenuated chain |
 | Root trust and signer continuity | 5 | Forged signature, untrusted root key, root issuer substitution, incorrect child signer, parent-digest substitution |
 | Envelope integrity/schema | 5 | Payload tampering, unsupported version, unknown fields, private JWK material, duplicate actions |
-| Authority attenuation | 8 | Action, resource, audience, validity start/end, hop, call, spend and currency limits |
+| Authority attenuation | 9 | Action, resource, audience, validity start/end, hop, call, spend and currency limits |
 | Request binding | 3 | Requested audience, action and resource must be covered |
-| Graph and time validity | 3 | Duplicate ID, principal cycle, expired and not-yet-valid delegation |
+| Graph and time validity | 4 | Duplicate ID, principal cycle, expired and not-yet-valid delegation |
 | Resource limits | 1 | Configured maximum chain depth |
 
 The vector set includes all the above categories; a specific count should be derived from the manifest rather than inferred from the category labels if vectors are reorganized in a later suite revision.
