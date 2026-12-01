@@ -16,6 +16,14 @@ ADAE publishes two independently versioned adversarial conformance profiles. Eac
 - **Specification:** [delegation-chain profile v1](docs/delegation-chain-conformance-v1.md)
 - **Coverage:** 29 positive-control and adversarial vectors for parent-bound Ed25519 chains, signer/key binding, action/resource/audience attenuation, validity windows, hop/call/spend ceilings, currency, cycle prevention, strict schema validation, and configured depth limits.
 
+## Profile 3: Cross-layer identity binding
+
+- **Suite:** `adae.cross-layer-binding.v1`
+- **Corpus:** `src/adae_conformance/cross_layer_binding_v1.json`
+- **Builder:** `src/adae_conformance/cross_layer_binding_v1.py`
+- **Specification:** [cross-layer binding profile v1](docs/cross-layer-binding-conformance-v1.md)
+- **Coverage:** 17 vectors for SVID/transport peer agreement, audience and expiry, relay-policy enforcement, delegation scope binding and malformed input rejection. The profile uses a synthetic pre-verified SVID fixture; it does not authenticate real TLS or verify JWT signatures.
+
 ## Run
 
 Install the test extra:
@@ -29,6 +37,7 @@ Run either profile:
 ```bash
 adae-conformance --profile spiffe-jwt-svid --verbose
 adae-conformance --profile delegation-chain --verbose
+adae-conformance --profile cross-layer-binding --verbose
 ```
 
 The runner also supports redacted JSON and JUnit outputs:
@@ -49,7 +58,7 @@ The adapter receives one isolated probe at a time. It does not receive the expec
 
 A passing profile means the target matched the published vector set. It is not certification, a production security audit, or proof of runtime/TEE attestation.
 
-The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. It does **not** establish live revocation freshness, distributed replay resistance, cross-layer transport/application identity binding, action execution enforcement, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
+The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. Neither profile establishes live revocation freshness, distributed replay resistance, action execution enforcement, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
 
 The current local reference target verifies the two profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
 
