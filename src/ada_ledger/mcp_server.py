@@ -354,7 +354,7 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.18.0",
+    version: str = "0.19.0",
     allow_insecure_localhost: bool = False,
     execution_gateway: Any | None = None,
 ) -> MCPServer:
