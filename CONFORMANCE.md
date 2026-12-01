@@ -28,3 +28,7 @@ The adapter receives one isolated probe at a time. It does not receive the expec
 Passing the suite means the implementation matched this vector set. It is not certification, a production security audit, or proof of runtime/TEE attestation. Cross-layer binding, delegated authority, revocation/replay, OAuth actor-chain, and version-pinned WIMSE profiles are separate planned suites.
 
 See [the suite specification](docs/adversarial-conformance-v1.md) for the adapter contract, safety boundary, standards references, coverage limits, and contribution rules. See [the conformance license notice](CONFORMANCE-LICENSES.md) for the file-level license scope.
+
+## Independent benchmarking
+
+ADAE's 22-vector SPIFFE JWT-SVID profile is the first conformance layer. The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OpenID, OWASP Agentic Top 10, and a fair vendor-adapter benchmark. It clearly distinguishes tested behavior, documentation-only claims, and vendors not yet tested.
