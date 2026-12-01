@@ -22,7 +22,7 @@ This is a **conformance test suite**, not a certification, security audit, penet
 - Missing/invalid claims, expiry, not-before and issued-at handling.
 - JOSE algorithm/header restrictions, compact JWS parsing, duplicate JSON members, non-canonical base64url and size limits.
 
-The canonical corpus is `src/ada_ledger/_conformance_spiffe_jwt_svid_v1.json`. The runner creates a fresh ephemeral RSA key and fresh tokens for each run. It never uses customer identity tokens, production keys, or a live issuer. The ephemeral private key is not passed to the target.
+The canonical corpus is `src/adae_conformance/spiffe_jwt_svid_v1.json`. The runner creates a fresh ephemeral RSA key and fresh tokens for each run. It never uses customer identity tokens, production keys, or a live issuer. The ephemeral private key is not passed to the target.
 
 ## Run locally
 
