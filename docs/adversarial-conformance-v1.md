@@ -1,4 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
 # ADAE open adversarial conformance suite v1
+
+## License boundary
+
+This conformance specification and its named runner, test corpus and tests are licensed under Apache-2.0. The ADAE product core and all other repository files retain the repository's separate proprietary license unless a file says otherwise. See `CONFORMANCE-LICENSES.md`.
 
 ## Purpose
 
