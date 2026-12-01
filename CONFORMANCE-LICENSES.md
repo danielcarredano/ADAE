@@ -12,12 +12,16 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/delegation_chain_v1.json`
 - `src/adae_conformance/cross_layer_binding_v1.py`
 - `src/adae_conformance/cross_layer_binding_v1.json`
+- `src/adae_conformance/revocation_freshness_v1.py`
+- `src/adae_conformance/revocation_freshness_v1.json`
 - `docs/adversarial-conformance-v1.md`
 - `docs/delegation-chain-conformance-v1.md`
 - `docs/cross-layer-binding-conformance-v1.md`
+- `docs/revocation-freshness-conformance-v1.md`
 - `tests/test_conformance.py`
 - `tests/test_delegation_conformance.py`
 - `tests/test_cross_layer_binding_conformance.py`
+- `tests/test_revocation_freshness_conformance.py`
 
 This is a file-level license grant for the conformance runner, corpus, specification and associated tests only. It does **not** relicense the ADAE product core, the rest of this repository, its database migrations, deployment code, or other files. The project's general package metadata remains proprietary unless another file expressly states otherwise.
 
