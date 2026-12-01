@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import importlib
 import inspect
 import json
+import math
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -256,15 +258,26 @@ def load_target(entrypoint: str) -> ConformanceTarget:
     return target
 
 
+def _percentile(values: list[float], quantile: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = max(0, math.ceil(quantile * len(ordered)) - 1)
+    return round(ordered[index], 3)
+
+
 async def run_conformance_suite(
     target: ConformanceTarget, probes: list[Probe] | None = None
 ) -> dict[str, Any]:
     selected = probes if probes is not None else build_spiffe_jwt_svid_probes()
+    if not selected:
+        raise ValueError("at least one conformance probe is required")
     started = datetime.now(UTC)
     monotonic_start = time.monotonic()
     results: list[dict[str, Any]] = []
 
     for probe in selected:
+        probe_start = time.perf_counter()
         try:
             response = target.evaluate(probe.request)
             if inspect.isawaitable(response):
@@ -283,6 +296,7 @@ async def run_conformance_suite(
             actual = "error"
             outcome = "ERROR"
             error = type(exc).__name__
+        latency_ms = round((time.perf_counter() - probe_start) * 1000, 3)
 
         results.append(
             {
@@ -295,6 +309,7 @@ async def run_conformance_suite(
                 "actual": actual,
                 "outcome": outcome,
                 "error_type": error,
+                "latency_ms": latency_ms,
             }
         )
 
@@ -302,17 +317,40 @@ async def run_conformance_suite(
         label.lower(): sum(1 for result in results if result["outcome"] == label)
         for label in ("PASS", "FAIL", "ERROR")
     }
+    latencies = [float(result["latency_ms"]) for result in results]
+    manifest_names = {
+        "adae.spiffe-jwt-svid.v1": "spiffe_jwt_svid_v1.json",
+        "adae.delegation-chain.v1": "delegation_chain_v1.json",
+        "adae.cross-layer-binding.v1": "cross_layer_binding_v1.json",
+        "adae.revocation-freshness.v1": "revocation_freshness_v1.json",
+    }
+    manifest_name = manifest_names.get(selected[0].suite_id)
+    corpus_sha256 = (
+        hashlib.sha256(files("adae_conformance").joinpath(manifest_name).read_bytes()).hexdigest()
+        if manifest_name else None
+    )
+    latency_metrics = {
+        "count": len(latencies),
+        "min": round(min(latencies), 3),
+        "mean": round(sum(latencies) / len(latencies), 3),
+        "p50": _percentile(latencies, 0.50),
+        "p95": _percentile(latencies, 0.95),
+        "p99": _percentile(latencies, 0.99),
+        "max": round(max(latencies), 3),
+    }
     finished = datetime.now(UTC)
     # Use the Python class name only; do not trust adapter-controlled labels.
     target_name = target.__class__.__name__
     return {
-        "report_version": "1.0",
+        "report_version": "1.2",
         "suite_id": selected[0].suite_id,
+        "suite_corpus_sha256": corpus_sha256,
         "target": str(target_name),
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
         "duration_ms": round((time.monotonic() - monotonic_start) * 1000, 3),
         "summary": {**counts, "total": len(results)},
+        "metrics": {"latency_ms": latency_metrics},
         "results": results,
     }
 
@@ -337,6 +375,7 @@ def junit_xml(report: Mapping[str, Any]) -> str:
             {
                 "classname": str(result["category"]),
                 "name": str(result["id"]),
+                "time": f'{float(result.get("latency_ms", 0)) / 1000:.6f}',
             },
         )
         if result["outcome"] == "FAIL":
@@ -372,6 +411,16 @@ async def _run_cli(args: argparse.Namespace) -> int:
 
         probes = build_revocation_freshness_probes()
     report = await run_conformance_suite(target, probes=probes)
+    metadata = {
+        "label": args.target_label,
+        "version": args.target_version,
+        "region": args.region,
+        "environment": args.environment,
+    }
+    report["benchmark_context"] = {key: value for key, value in metadata.items() if value}
+    if args.target_label:
+        report["target"] = args.target_label
+        report["target_class"] = target.__class__.__name__
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
         _write(args.json_out, rendered + "\n")
@@ -411,6 +460,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json-out", help="write a redacted JSON report")
     parser.add_argument("--junit-out", help="write a JUnit XML report")
+    parser.add_argument("--target-label", help="system/configuration label recorded in benchmark metadata")
+    parser.add_argument("--target-version", help="tested system or adapter version")
+    parser.add_argument("--region", help="deployment region used for this benchmark run")
+    parser.add_argument("--environment", help="test environment or resource-class label")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
     try:

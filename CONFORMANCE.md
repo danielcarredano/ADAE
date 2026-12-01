@@ -49,7 +49,7 @@ adae-conformance --profile cross-layer-binding --verbose
 adae-conformance --profile revocation-freshness --verbose
 ```
 
-The runner also supports redacted JSON and JUnit outputs:
+The runner also supports redacted JSON and JUnit outputs (report schema v1.2). Each result records per-probe elapsed time; the JSON report includes p50/p95/p99 latency and the SHA-256 of the exact profile corpus. Use `--target-label`, `--target-version`, `--region` and `--environment` to identify a system under test for fair comparisons.
 
 ```bash
 adae-conformance --profile delegation-chain --json-out build/delegation.json --junit-out build/delegation.xml
@@ -58,7 +58,9 @@ adae-conformance --profile delegation-chain --json-out build/delegation.json --j
 An external implementation can be evaluated through the adapter contract:
 
 ```bash
-adae-conformance --profile delegation-chain --target my_adapter:build_target --verbose
+adae-conformance --profile delegation-chain --target my_adapter:build_target \
+  --target-label "Candidate A" --target-version "2026.12" \
+  --region "us-west-2" --environment "4-vCPU-16-GiB" --verbose
 ```
 
 The adapter receives one isolated probe at a time. It does not receive the expected decision. Probes use ephemeral test keys and a test-only trust bundle; they must never be connected to production issuer trust or real side-effecting tools. The runner intentionally excludes adapter-provided metadata and error text from reports to reduce the risk of probe material being disclosed.
@@ -91,6 +93,8 @@ The current local reference target verifies all four ADAE profile families in-pr
 
 The named conformance assets and their specifications are released under Apache-2.0 as identified in [the conformance license notice](CONFORMANCE-LICENSES.md). Product implementation files outside that scope remain under the repository's proprietary license.
 
-## Independent benchmarking
+## Repeatable verification and independent benchmarking
 
-The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OAuth/OpenID, OWASP Agentic Top 10, official MCP protocol conformance, and a fair vendor-adapter benchmark. It distinguishes test results from documentation-only claims and vendors not yet tested.
+For a full local run, including PostgreSQL integration tests and three warmed repetitions of all four profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
+
+The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OAuth/OpenID, OWASP Agentic Top 10, official MCP protocol conformance, and fair vendor adapters. The current latency numbers are measurements of ADAE's in-process reference target only. No AWS, Google, Microsoft, Aembit or other commercial platform has yet been tested head-to-head, and no superiority claim is supported by these results.

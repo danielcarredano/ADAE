@@ -52,7 +52,7 @@ The factory must return an object with a synchronous or asynchronous `evaluate(r
 
 The adapter runs in an isolated test environment. It must pin the test bundle as a test fixture for the run; it must not treat an arbitrary caller-supplied bundle as a production trust anchor. The bundle is deliberately synthetic and must never be installed in a production trust domain. Test probes must not trigger external tool execution, write operations, cloud API calls, or real-world side effects.
 
-The runner compares the observed decision with the private expected decision held in its local case metadata. It writes redacted JSON and JUnit reports containing case IDs, categories, severity, expected/actual decisions and adapter error types; reports do not include JWTs, JWKs, claims, signatures, secrets or full exception messages.
+The runner compares the observed decision with the private expected decision held in its local case metadata. Report version 1.2 writes redacted JSON and JUnit with case IDs, categories, severity, expected/actual decisions, adapter error types and per-case elapsed time. JSON also includes latency min/mean/p50/p95/p99/max and the SHA-256 hash of the exact versioned corpus. Reports do not include JWTs, JWKs, claims, signatures, secrets or full exception messages. CLI metadata flags (`--target-label`, `--target-version`, `--region`, `--environment`) identify the tested system and configuration without trusting the adapter to describe itself.
 
 Exit codes: `0` all vectors matched; `1` one or more decisions did not match; `2` adapter/harness error.
 
@@ -78,3 +78,15 @@ The first profile is based on the stable SPIFFE JWT-SVID specification. WIMSE do
 ## Contribution rules
 
 Every new vector must include a stable ID, attack/control description, expected outcome, severity, requirement reference, and deterministic fixture builder. Include a positive control for each new rejection family. Tests must be isolated, repeatable, side-effect-free and must not require customer credentials or paid cloud resources. A change to expected decisions requires a rationale and an explicit suite-version review.
+
+## Repeatable test and benchmark run
+
+From a checkout with the test extra, Ruff and a **fresh disposable PostgreSQL database** available, set `ADA_TEST_DATABASE_URL` to that database and run:
+
+```bash
+PYTHON_BIN=.venv/bin/python ADAE_BENCHMARK_REPETITIONS=3 scripts/run_verification.sh
+```
+
+The script runs compile checks, Ruff, the full pytest suite, one warm-up per profile, then three measured runs for each profile. It writes redacted JSON/JUnit and an aggregate JSON report under `build/verification/`. The PostgreSQL integration fixture applies migrations and creates test records: never point `ADA_TEST_DATABASE_URL` at a customer, staging or production database. A fresh empty test database is required for each run because the integration fixture applies the migration chain.
+
+For a third-party implementation, set `ADAE_BENCHMARK_TARGET=module:function`, `ADAE_BENCHMARK_LABEL`, `ADAE_BENCHMARK_VERSION`, `ADAE_BENCHMARK_REGION` and `ADAE_BENCHMARK_ENVIRONMENT` before running. The adapter must be isolated and side-effect-free. Run every candidate on the same corpus hashes, region, resource class, concurrency policy, warm-up and repetition count. This runner measures sequential adapter-call latency; it is not a concurrent throughput benchmark or a full hosted-system capacity test.

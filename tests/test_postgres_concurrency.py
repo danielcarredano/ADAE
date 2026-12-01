@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
+import multiprocessing
 import os
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -1420,3 +1423,279 @@ def test_action_acceptance_and_revocation_append_share_one_linearization_lock():
     else:
         assert action_row is None
         assert nonce_count == 0
+
+
+
+def _crash_after_consumer_commit_process(
+    dsn: str, tenant_id: str, consumer_id: str, worker_id: str, send_conn
+) -> None:
+    """Claim and commit a consumer-side effect, then die before the ADAE ACK."""
+    async def run() -> None:
+        ledger = PostgresLedger(dsn, min_size=1, max_size=1)
+        await ledger.open()
+        claims = await ledger.claim_revocation_deliveries(
+            tenant_id=tenant_id, consumer_id=consumer_id,
+            worker_id=worker_id, batch_size=1, lease_seconds=1,
+        )
+        if len(claims) != 1:
+            send_conn.send({"error": f"expected one claim, got {len(claims)}"})
+            return
+        claim = claims[0]
+        with psycopg.connect(dsn) as conn:
+            inserted = conn.execute(
+                """INSERT INTO public.ada_test_consumer_effects(tenant_id,event_digest)
+                   VALUES(%s,%s) ON CONFLICT(tenant_id,event_digest) DO NOTHING
+                   RETURNING event_digest""",
+                (tenant_id, claim.event.event_digest),
+            ).fetchone() is not None
+        send_conn.send({"claim": claim, "effect_inserted": inserted})
+        # Intentional hard process termination: no ledger.close(), no ACK, and
+        # no graceful shutdown. PostgreSQL must recover from the expired lease.
+        os._exit(17)
+
+    try:
+        asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 - report unexpected subprocess failures to pytest
+        try:
+            send_conn.send({"error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            os._exit(19)
+
+
+def _recover_after_consumer_commit_process(
+    dsn: str, tenant_id: str, consumer_id: str, worker_id: str, send_conn
+) -> None:
+    """Redeliver after a crash; downstream effect is idempotent by event ID."""
+    async def run() -> None:
+        ledger = PostgresLedger(dsn, min_size=1, max_size=1)
+        await ledger.open()
+        try:
+            claims = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id=worker_id, batch_size=1, lease_seconds=10,
+            )
+            if len(claims) != 1:
+                send_conn.send({"error": f"expected recovery claim, got {len(claims)}"})
+                return
+            claim = claims[0]
+            with psycopg.connect(dsn) as conn:
+                inserted = conn.execute(
+                    """INSERT INTO public.ada_test_consumer_effects(tenant_id,event_digest)
+                       VALUES(%s,%s) ON CONFLICT(tenant_id,event_digest) DO NOTHING
+                       RETURNING event_digest""",
+                    (tenant_id, claim.event.event_digest),
+                ).fetchone() is not None
+            ack = "signed-process-recovery-ack-0001"
+            ack_digest = hashlib.sha256(ack.encode("ascii")).hexdigest()
+            await ledger.complete_revocation_delivery(
+                claim=claim, ack_digest=ack_digest, signed_ack=ack
+            )
+            send_conn.send({
+                "attempt_count": claim.attempt_count,
+                "epoch": claim.event.epoch,
+                "effect_inserted": inserted,
+            })
+        finally:
+            await ledger.close()
+
+    try:
+        asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 - report unexpected subprocess failures to pytest
+        try:
+            send_conn.send({"error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            os._exit(19)
+
+
+def _multiprocess_claim_process(
+    dsn: str, tenant_id: str, consumer_id: str, worker_id: str, barrier, send_conn
+) -> None:
+    """Compete for the same ordered outbox row from a separate OS process."""
+    async def run() -> None:
+        ledger = PostgresLedger(dsn, min_size=1, max_size=1)
+        await ledger.open()
+        try:
+            barrier.wait(timeout=15)
+            claims = await ledger.claim_revocation_deliveries(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                worker_id=worker_id, batch_size=1, lease_seconds=10,
+            )
+            send_conn.send({
+                "worker_id": worker_id,
+                "claims": [(claim.event.epoch, claim.delivery_id) for claim in claims],
+            })
+        finally:
+            await ledger.close()
+
+    try:
+        asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 - report unexpected subprocess failures to pytest
+        try:
+            send_conn.send({"error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            os._exit(19)
+
+
+def test_revocation_outbox_recovers_across_process_crash_after_consumer_commit():
+    """A lost ACK may redeliver, but it must not duplicate an idempotent effect."""
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/process-crash-recovery"
+    _, public_jwk = new_consumer_jwk("process-crash-consumer-key")
+
+    async def seed() -> None:
+        ledger = PostgresLedger(DSN, min_size=1, max_size=1)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Process Crash Recovery",
+                key_id="process-crash-consumer-key", public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0,
+                revoked_digest="a" * 64, reason_code="operator_action",
+                effective_at=datetime.now(UTC), event_digest="b" * 64,
+                signed_event="signed-process-crash-revocation-event-0001",
+            )
+        finally:
+            await ledger.close()
+
+    asyncio.run(seed())
+    with psycopg.connect(DSN) as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS public.ada_test_consumer_effects(
+                 tenant_id uuid NOT NULL, event_digest text NOT NULL,
+                 PRIMARY KEY(tenant_id,event_digest))"""
+        )
+
+    ctx = multiprocessing.get_context("spawn")
+    parent_conn, child_conn = ctx.Pipe(duplex=False)
+    crashed = ctx.Process(
+        target=_crash_after_consumer_commit_process,
+        args=(DSN, tenant_id, consumer_id, "crashed-worker-process", child_conn),
+    )
+    crashed.start()
+    child_conn.close()
+    crash_result = parent_conn.recv()
+    crashed.join(timeout=30)
+    parent_conn.close()
+    assert crashed.exitcode == 17
+    assert "error" not in crash_result
+    assert crash_result["effect_inserted"] is True
+    stale_claim = crash_result["claim"]
+
+    # Lease expiration fences off the crashed worker. It must not be able to
+    # acknowledge the event after it has lost the lease, even before takeover.
+    time.sleep(1.1)
+
+    async def stale_ack_must_be_rejected() -> None:
+        ledger = PostgresLedger(DSN, min_size=1, max_size=1)
+        await ledger.open()
+        try:
+            with pytest.raises(LedgerRejected, match="completion"):
+                await ledger.complete_revocation_delivery(
+                    claim=stale_claim, ack_digest="c" * 64,
+                    signed_ack="signed-stale-crashed-worker-ack-0001",
+                )
+        finally:
+            await ledger.close()
+
+    asyncio.run(stale_ack_must_be_rejected())
+
+    parent_conn, child_conn = ctx.Pipe(duplex=False)
+    recovered = ctx.Process(
+        target=_recover_after_consumer_commit_process,
+        args=(DSN, tenant_id, consumer_id, "recovery-worker-process", child_conn),
+    )
+    recovered.start()
+    child_conn.close()
+    recovery_result = parent_conn.recv()
+    recovered.join(timeout=30)
+    parent_conn.close()
+    assert recovered.exitcode == 0
+    assert "error" not in recovery_result
+    assert recovery_result == {
+        "attempt_count": 2,
+        "epoch": 1,
+        "effect_inserted": False,
+    }
+
+    with psycopg.connect(DSN) as conn:
+        outbox = conn.execute(
+            """SELECT status,attempt_count,worker_id,lease_until
+               FROM public.ada_revocation_delivery_outbox
+               WHERE tenant_id=%s AND consumer_id=%s""",
+            (tenant_id, consumer_id),
+        ).fetchone()
+        assert outbox == ("delivered", 2, None, None)
+        assert conn.execute(
+            """SELECT count(*) FROM public.ada_test_consumer_effects
+               WHERE tenant_id=%s AND event_digest=%s""",
+            (tenant_id, "b" * 64),
+        ).fetchone()[0] == 1
+        assert conn.execute(
+            """SELECT count(*) FROM public.ada_revocation_delivery_acks
+               WHERE tenant_id=%s AND consumer_id=%s AND event_digest=%s""",
+            (tenant_id, consumer_id, "b" * 64),
+        ).fetchone()[0] == 1
+        outcomes = conn.execute(
+            """SELECT worker_id,outcome FROM public.ada_revocation_delivery_attempts
+               WHERE tenant_id=%s AND consumer_id=%s ORDER BY created_at,attempt_id""",
+            (tenant_id, consumer_id),
+        ).fetchall()
+        assert [row[0] for row in outcomes if row[1] == "claimed"] == [
+            "crashed-worker-process", "recovery-worker-process"
+        ]
+        assert [row[1] for row in outcomes].count("delivered") == 1
+
+
+def test_revocation_outbox_claims_are_exclusive_across_os_processes():
+    """Separate worker processes cannot both own the same pending delivery."""
+    tenant_id = new_tenant()
+    consumer_id = "spiffe://example.org/worker/process-claim-race"
+    _, public_jwk = new_consumer_jwk("process-race-consumer-key")
+
+    async def seed() -> None:
+        ledger = PostgresLedger(DSN, min_size=1, max_size=1)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_id,
+                display_name="Process Claim Race",
+                key_id="process-race-consumer-key", public_jwk=public_jwk,
+            )
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0,
+                revoked_digest="d" * 64, reason_code="operator_action",
+                effective_at=datetime.now(UTC), event_digest="e" * 64,
+                signed_event="signed-process-race-event-0001",
+            )
+        finally:
+            await ledger.close()
+
+    asyncio.run(seed())
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(2)
+    workers = []
+    receivers = []
+    for worker_id in ("process-race-a", "process-race-b"):
+        parent_conn, child_conn = ctx.Pipe(duplex=False)
+        process = ctx.Process(
+            target=_multiprocess_claim_process,
+            args=(DSN, tenant_id, consumer_id, worker_id, barrier, child_conn),
+        )
+        process.start()
+        child_conn.close()
+        workers.append(process)
+        receivers.append(parent_conn)
+    results = [receiver.recv() for receiver in receivers]
+    for process in workers:
+        process.join(timeout=30)
+        assert process.exitcode == 0
+    for receiver in receivers:
+        receiver.close()
+    assert all("error" not in result for result in results)
+    claimed = [item for result in results for item in result["claims"]]
+    assert len(claimed) == 1
+    assert claimed[0][0] == 1
+    assert len({delivery_id for _, delivery_id in claimed}) == 1
