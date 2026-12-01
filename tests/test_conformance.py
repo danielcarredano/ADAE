@@ -7,11 +7,12 @@ from importlib.resources import files
 
 import pytest
 
-from ada_ledger.conformance import (
-    ReferenceSpiffeTarget,
+from adae_conformance.runner import (
     build_spiffe_jwt_svid_probes,
+    junit_xml,
     run_conformance_suite,
 )
+from ada_ledger.conformance_reference import ReferenceSpiffeTarget
 
 
 @pytest.mark.asyncio
@@ -24,7 +25,7 @@ async def test_reference_verifier_matches_every_published_spiffe_vector():
 
 def test_suite_manifest_and_runtime_probe_ids_match():
     manifest = json.loads(
-        files("ada_ledger").joinpath("_conformance_spiffe_jwt_svid_v1.json").read_text(
+        files("adae_conformance").joinpath("spiffe_jwt_svid_v1.json").read_text(
             encoding="utf-8"
         )
     )
@@ -54,8 +55,6 @@ async def test_adapter_never_receives_expected_decision_and_report_is_redacted()
 
 
 def test_junit_output_contains_only_case_results():
-    from ada_ledger.conformance import junit_xml
-
     report = asyncio.run(run_conformance_suite(ReferenceSpiffeTarget()))
     xml = junit_xml(report)
     assert '<testsuite name="adae.spiffe-jwt-svid.v1"' in xml
