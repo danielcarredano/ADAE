@@ -8,8 +8,26 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from urllib.request import HTTPRedirectHandler
+
+from .tus_checkpoints import (
+    PostgresTusCheckpointStore,
+    TusCheckpointBusy,
+    TusCheckpointConflict,
+    TusCheckpointIntegrityError,
+    TusCheckpointLost,
+)
+
+
+class _NoTusRedirect(HTTPRedirectHandler):
+    """Never forward Storage bearer credentials to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class ObjectStoreError(RuntimeError):
@@ -30,6 +48,10 @@ class ObjectIntegrityError(ObjectStoreError):
 
 class ObjectStoreAuthorizationError(ObjectStoreError):
     """The storage provider rejected the operation."""
+
+
+class ObjectStoreBusyError(ObjectStoreError):
+    """A different worker currently owns this immutable object's upload lease."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +81,7 @@ class SupabaseObjectStore:
         bucket: str = "adae-backup-archive",
         timeout: float = 30.0,
         opener: Callable[..., object] | None = None,
+        checkpoint_store: PostgresTusCheckpointStore | None = None,
     ) -> None:
         if not project_url.startswith("https://"):
             raise ValueError("Supabase project URL must use HTTPS")
@@ -74,6 +97,8 @@ class SupabaseObjectStore:
         self.bucket = bucket
         self.timeout = timeout
         self._opener = opener or urllib.request.urlopen
+        self._tus_opener = opener or urllib.request.build_opener(_NoTusRedirect()).open
+        self._checkpoint_store = checkpoint_store
 
     @classmethod
     def from_env(cls) -> SupabaseObjectStore:
@@ -85,12 +110,21 @@ class SupabaseObjectStore:
         missing = [name for name, value in required.items() if not value]
         if missing:
             raise ValueError(f"missing required environment variables: {', '.join(missing)}")
+        checkpoint_store = None
+        if os.environ.get("ADAE_TUS_CHECKPOINT_DATABASE_URL") or os.environ.get("ADAE_TUS_CHECKPOINT_KEY"):
+            checkpoint_store = PostgresTusCheckpointStore.from_env()
         return cls(
             required["ADAE_SUPABASE_URL"] or "",
             required["ADAE_SUPABASE_API_KEY"] or "",
             os.environ.get("ADAE_SUPABASE_STORAGE_TOKEN"),
             bucket=os.environ.get("ADAE_SUPABASE_BUCKET", "adae-backup-archive"),
+            checkpoint_store=checkpoint_store,
         )
+
+    def close(self) -> None:
+        """Close the durable checkpoint database pool, when configured."""
+        if self._checkpoint_store is not None:
+            self._checkpoint_store.close()
 
     @staticmethod
     def content_key(tenant_id: str, artifact_id: str, payload: bytes, *, suffix: str = "enc") -> str:
@@ -165,6 +199,10 @@ class SupabaseObjectStore:
         return urllib.parse.urlunsplit((parsed.scheme, netloc, "", "", ""))
 
     def _tus_request(self, url: str, method: str, *, body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
+        requested = urllib.parse.urlsplit(url)
+        trusted = urllib.parse.urlsplit(self._tus_base_url())
+        if requested.scheme != "https" or requested.netloc != trusted.netloc:
+            raise ObjectStoreError("Supabase TUS request URL is outside the trusted HTTPS storage origin")
         request_headers = {
             "apikey": self._api_key,
             "Tus-Resumable": "1.0.0",
@@ -176,7 +214,7 @@ class SupabaseObjectStore:
             request_headers.update(headers)
         request = urllib.request.Request(url, data=body, headers=request_headers, method=method)
         try:
-            response = self._opener(request, timeout=self.timeout)
+            response = self._tus_opener(request, timeout=self.timeout)
             with response:  # type: ignore[attr-defined]
                 return response.status, response.read(), dict(response.headers.items())
         except urllib.error.HTTPError as exc:
@@ -184,12 +222,7 @@ class SupabaseObjectStore:
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ObjectStoreError(f"Supabase Storage resumable {method} request failed: {type(exc).__name__}") from exc
 
-    def _put_resumable(self, key: str, payload: bytes, digest: str) -> StoredObject:
-        """Upload a large object over TUS; a server-side/session JWT is mandatory."""
-        if not self._storage_token:
-            raise ObjectStoreAuthorizationError(
-                "resumable uploads require ADAE_SUPABASE_STORAGE_TOKEN with a Supabase JWT"
-            )
+    def _create_tus_session(self, key: str, payload: bytes) -> str:
         encoded_key = self._validate_key(key)
         base = self._tus_base_url()
         metadata = {
@@ -216,67 +249,203 @@ class SupabaseObjectStore:
         if status in {400, 409}:
             detail = self._error_detail(body)
             if "already exists" in detail.lower() or "duplicate" in detail.lower():
-                existing = self.get(key)
-                if hashlib.sha256(existing).hexdigest() != digest:
-                    raise ObjectConflictError("immutable object key already contains different bytes")
-                return StoredObject(key, digest, len(existing), False)
+                raise ObjectConflictError("immutable object key already exists; verify it before creating a TUS session")
+        if status in {401, 403}:
+            raise ObjectStoreAuthorizationError(f"Supabase Storage resumable session rejected ({status})")
         if status not in {201, 200}:
-            raise ObjectStoreError(f"Supabase Storage resumable upload creation failed ({status}): {self._error_detail(body)}")
+            raise ObjectStoreError(
+                f"Supabase Storage resumable upload creation failed ({status}): {self._error_detail(body)}"
+            )
         location = headers.get("Location") or headers.get("location")
         if not location:
             raise ObjectStoreError("Supabase Storage resumable upload omitted its upload location")
         upload_url = urllib.parse.urljoin(endpoint, location)
         upload_parts = urllib.parse.urlsplit(upload_url)
         base_parts = urllib.parse.urlsplit(base)
-        if upload_parts.scheme != "https" or upload_parts.netloc != base_parts.netloc:
+        if (
+            upload_parts.scheme != "https"
+            or upload_parts.netloc != base_parts.netloc
+            or not upload_parts.path.startswith("/storage/v1/upload/resumable/")
+        ):
             raise ObjectStoreError("Supabase Storage returned an unsafe resumable upload location")
+        return upload_url
 
-        offset = 0
-        chunk_size = 6 * 1024 * 1024
-        retries = 5
-        while offset < len(payload):
-            chunk = payload[offset : offset + chunk_size]
-            try:
-                patch_status, patch_body, patch_headers = self._tus_request(
+    def _head_tus_offset(self, upload_url: str, expected_bytes: int) -> int | None:
+        status, body, headers = self._tus_request(upload_url, "HEAD")
+        if status in {404, 410}:
+            return None
+        if status in {401, 403}:
+            raise ObjectStoreAuthorizationError(f"Supabase Storage resumable session rejected ({status})")
+        if status != 200:
+            raise ObjectStoreError(f"Supabase Storage resumable HEAD failed ({status}): {self._error_detail(body)}")
+        try:
+            offset = int(headers.get("Upload-Offset") or headers.get("upload-offset") or "-1")
+            length = int(headers.get("Upload-Length") or headers.get("upload-length") or "-1")
+        except ValueError as exc:
+            raise ObjectStoreError("Supabase TUS HEAD returned an invalid offset or length") from exc
+        if offset < 0 or length < 1:
+            raise ObjectStoreError("Supabase TUS HEAD omitted a valid offset or upload length")
+        if length != expected_bytes or offset > expected_bytes:
+            raise ObjectIntegrityError("Supabase TUS session length/offset does not match the requested artifact")
+        return offset
+
+    def _verify_completed_object(self, key: str, digest: str, payload_bytes: int) -> bool:
+        try:
+            existing = self.get(key, expected_sha256=digest)
+        except ObjectNotFoundError:
+            return False
+        if len(existing) != payload_bytes:
+            raise ObjectIntegrityError("completed TUS object size differs from the checkpoint")
+        return True
+
+    def _put_resumable(self, key: str, payload: bytes, digest: str) -> StoredObject:
+        """Upload through TUS while persisting encrypted session state and confirmed offsets."""
+        if not self._storage_token:
+            raise ObjectStoreAuthorizationError(
+                "resumable uploads require ADAE_SUPABASE_STORAGE_TOKEN with a Supabase JWT"
+            )
+        if self._checkpoint_store is None:
+            raise ObjectStoreError(
+                "large Supabase uploads require a durable PostgreSQL TUS checkpoint store; "
+                "configure ADAE_TUS_CHECKPOINT_DATABASE_URL and ADAE_TUS_CHECKPOINT_KEY"
+            )
+
+        tenant_id = key.split("/", 2)[1] if key.startswith("v1/") and len(key.split("/", 2)) == 3 else ""
+        if not tenant_id:
+            raise ValueError("durable TUS upload keys must use the content-addressed v1/<tenant>/... layout")
+        owner_id = uuid.uuid4()
+        try:
+            lease = self._checkpoint_store.acquire(
+                tenant_id=tenant_id,
+                bucket_id=self.bucket,
+                object_key=key,
+                payload_sha256=digest,
+                payload_bytes=len(payload),
+                owner_id=owner_id,
+            )
+        except TusCheckpointBusy as exc:
+            raise ObjectStoreBusyError("another worker is already uploading this object") from exc
+        except TusCheckpointConflict as exc:
+            raise ObjectConflictError("object key is already checkpointed for different content") from exc
+
+        if lease.state == "complete":
+            if not self._verify_completed_object(key, digest, len(payload)):
+                raise ObjectIntegrityError("checkpoint says complete but the remote object is missing")
+            return StoredObject(key, digest, len(payload), False)
+
+        try:
+            if self._verify_completed_object(key, digest, len(payload)):
+                self._checkpoint_store.mark_complete(lease)
+                return StoredObject(key, digest, len(payload), False)
+
+            upload_url = self._checkpoint_store.get_upload_url(lease)
+            if upload_url is None:
+                upload_url = self._create_tus_session(key, payload)
+                self._checkpoint_store.save_session(
+                    lease,
                     upload_url,
-                    "PATCH",
-                    body=chunk,
-                    headers={
-                        "Content-Type": "application/offset+octet-stream",
-                        "Upload-Offset": str(offset),
-                    },
+                    datetime.now(UTC) + timedelta(hours=23, minutes=45),
                 )
-                if patch_status == 204:
-                    reported = patch_headers.get("Upload-Offset") or patch_headers.get("upload-offset")
-                    if reported is None:
-                        raise ObjectStoreError("Supabase TUS response omitted Upload-Offset")
-                    next_offset = int(reported)
-                    if next_offset != offset + len(chunk):
-                        raise ObjectStoreError("Supabase TUS response returned an unexpected upload offset")
-                    offset = next_offset
-                    continue
-                if patch_status not in {409, 423, 500, 502, 503, 504}:
-                    raise ObjectStoreError(f"Supabase Storage resumable PATCH failed ({patch_status}): {self._error_detail(patch_body)}")
-            except (ObjectStoreError, ValueError):
-                if retries <= 0:
-                    raise
-                retries -= 1
-            # The PATCH may have committed even if its response was lost. Ask the server for its durable offset.
-            head_status, _, head_headers = self._tus_request(upload_url, "HEAD")
-            if head_status != 200:
-                if retries <= 0:
-                    raise ObjectStoreError(f"Supabase Storage could not resume upload (HEAD {head_status})")
-                retries -= 1
-                continue
-            try:
-                remote_offset = int(head_headers.get("Upload-Offset") or head_headers.get("upload-offset") or "-1")
-            except ValueError as exc:
-                raise ObjectStoreError("Supabase TUS HEAD returned an invalid upload offset") from exc
-            if remote_offset < offset or remote_offset > len(payload):
-                raise ObjectStoreError("Supabase TUS upload offset is outside the expected range")
-            offset = remote_offset
 
-        return StoredObject(key, digest, len(payload), True)
+            upload_parts = urllib.parse.urlsplit(upload_url)
+            base_parts = urllib.parse.urlsplit(self._tus_base_url())
+            if (
+                upload_parts.scheme != "https"
+                or upload_parts.netloc != base_parts.netloc
+                or not upload_parts.path.startswith("/storage/v1/upload/resumable/")
+            ):
+                raise TusCheckpointIntegrityError("checkpoint TUS URL does not match the configured storage host")
+
+            # Always reconcile with the provider before sending bytes: a process may
+            # have died after a PATCH committed but before its DB offset was stored.
+            self._checkpoint_store.renew(lease)
+            offset = self._head_tus_offset(upload_url, len(payload))
+            if offset is None:
+                if self._verify_completed_object(key, digest, len(payload)):
+                    self._checkpoint_store.mark_complete(lease)
+                    return StoredObject(key, digest, len(payload), False)
+                self._checkpoint_store.reset_expired_session(lease)
+                upload_url = self._create_tus_session(key, payload)
+                self._checkpoint_store.save_session(
+                    lease,
+                    upload_url,
+                    datetime.now(UTC) + timedelta(hours=23, minutes=45),
+                )
+                offset = self._head_tus_offset(upload_url, len(payload))
+                if offset is None:
+                    raise ObjectStoreError("new Supabase TUS session was not visible after creation")
+
+            if offset > len(payload):
+                raise ObjectIntegrityError("Supabase TUS server offset exceeds the expected object size")
+            self._checkpoint_store.record_offset(lease, offset)
+
+            chunk_size = 6 * 1024 * 1024
+            retries = 5
+            while offset < len(payload):
+                self._checkpoint_store.renew(lease)
+                chunk = payload[offset : offset + chunk_size]
+                try:
+                    patch_status, patch_body, patch_headers = self._tus_request(
+                        upload_url,
+                        "PATCH",
+                        body=chunk,
+                        headers={
+                            "Content-Type": "application/offset+octet-stream",
+                            "Upload-Offset": str(offset),
+                        },
+                    )
+                    if patch_status == 204:
+                        reported = patch_headers.get("Upload-Offset") or patch_headers.get("upload-offset")
+                        if reported is None:
+                            raise ObjectStoreError("Supabase TUS response omitted Upload-Offset")
+                        next_offset = int(reported)
+                        if next_offset != offset + len(chunk):
+                            raise ObjectStoreError("Supabase TUS response returned an unexpected upload offset")
+                        self._checkpoint_store.record_offset(lease, next_offset)
+                        offset = next_offset
+                        continue
+                    if patch_status in {401, 403}:
+                        raise ObjectStoreAuthorizationError(
+                            f"Supabase Storage resumable PATCH rejected ({patch_status})"
+                        )
+                    if patch_status not in {409, 423, 500, 502, 503, 504}:
+                        raise ObjectStoreError(
+                            f"Supabase Storage resumable PATCH failed ({patch_status}): {self._error_detail(patch_body)}"
+                        )
+                    if retries <= 0:
+                        raise ObjectStoreError("Supabase TUS upload exhausted retries after transient HTTP failures")
+                    retries -= 1
+                except ObjectStoreAuthorizationError:
+                    raise
+                except (ObjectStoreError, ValueError):
+                    if retries <= 0:
+                        raise
+                    retries -= 1
+
+                # The PATCH may have committed despite a lost response. HEAD is the
+                # authoritative remote cursor and also recovers after process restart.
+                self._checkpoint_store.renew(lease)
+                remote_offset = self._head_tus_offset(upload_url, len(payload))
+                if remote_offset is None:
+                    if self._verify_completed_object(key, digest, len(payload)):
+                        self._checkpoint_store.mark_complete(lease)
+                        return StoredObject(key, digest, len(payload), False)
+                    raise ObjectStoreError("Supabase TUS session expired before the object was finalized")
+                if remote_offset < offset or remote_offset > len(payload):
+                    raise ObjectIntegrityError("Supabase TUS remote offset is outside the expected range")
+                self._checkpoint_store.record_offset(lease, remote_offset)
+                offset = remote_offset
+
+            if not self._verify_completed_object(key, digest, len(payload)):
+                raise ObjectStoreError("Supabase TUS completed all bytes but the final object is not readable")
+            self._checkpoint_store.mark_complete(lease)
+            return StoredObject(key, digest, len(payload), True)
+        except Exception as exc:
+            try:
+                self._checkpoint_store.release(lease, exc)
+            except TusCheckpointLost:
+                pass
+            raise
 
     def put_if_absent(self, key: str, payload: bytes) -> StoredObject:
         """Create an object once; large objects use resumable TUS uploads."""

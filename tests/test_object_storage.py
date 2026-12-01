@@ -3,9 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.error
+import uuid
+from datetime import UTC, datetime, timedelta
 from email.message import Message
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from ada_ledger.object_storage import (
     ObjectConflictError,
@@ -15,6 +18,12 @@ from ada_ledger.object_storage import (
     ObjectStoreError,
     StoredObject,
     SupabaseObjectStore,
+)
+from ada_ledger.tus_checkpoints import (
+    PostgresTusCheckpointStore,
+    TusCheckpointBusy,
+    TusCheckpointConflict,
+    TusUploadLease,
 )
 
 
@@ -34,6 +43,99 @@ class FakeResponse:
 
     def read(self):
         return self._body
+
+
+
+class MemoryCheckpointStore:
+    """Shared durable-state fixture; a new instance models a restarted worker."""
+
+    def __init__(self, rows=None, key: bytes = b"k" * 32):
+        self.rows = rows if rows is not None else {}
+        self.key = key
+        self.lease_seconds = 300
+
+    def acquire(self, *, tenant_id, bucket_id, object_key, payload_sha256, payload_bytes, owner_id):
+        identity = (bucket_id, object_key)
+        row = self.rows.get(identity)
+        if row is None:
+            row = {
+                "id": uuid.uuid4(), "tenant": tenant_id, "bucket": bucket_id, "key": object_key,
+                "digest": payload_sha256, "bytes": payload_bytes, "offset": 0, "state": "preparing",
+                "ciphertext": None, "nonce": None, "expires": None, "owner": None,
+                "lease_expires": None, "fence": 0,
+            }
+            self.rows[identity] = row
+        if (row["tenant"], row["digest"], row["bytes"]) != (tenant_id, payload_sha256, payload_bytes):
+            raise TusCheckpointConflict("same object key with conflicting content")
+        if row["state"] == "complete":
+            return self._lease(row, owner_id)
+        now = datetime.now(UTC)
+        if row["owner"] is not None and row["lease_expires"] > now and row["owner"] != owner_id:
+            raise TusCheckpointBusy("lease held")
+        if row["expires"] is not None and row["expires"] <= now:
+            row.update(state="preparing", offset=0, ciphertext=None, nonce=None, expires=None)
+        row.update(owner=owner_id, lease_expires=now + timedelta(seconds=self.lease_seconds), fence=row["fence"] + 1)
+        return self._lease(row, owner_id)
+
+    def _lease(self, row, owner_id):
+        return TusUploadLease(
+            row["id"], row["tenant"], row["bucket"], row["key"], row["digest"], row["bytes"],
+            owner_id, row["fence"], row["offset"], row["state"], row["ciphertext"] is not None, row["expires"],
+        )
+
+    def _row(self, lease):
+        row = self.rows[(lease.bucket_id, lease.object_key)]
+        if row["owner"] != lease.owner_id or row["fence"] != lease.fence:
+            from ada_ledger.tus_checkpoints import TusCheckpointLost
+            raise TusCheckpointLost("fenced")
+        return row
+
+    def renew(self, lease):
+        self._row(lease)["lease_expires"] = datetime.now(UTC) + timedelta(seconds=self.lease_seconds)
+
+    def save_session(self, lease, upload_url, expires_at):
+        row = self._row(lease)
+        nonce = uuid.uuid4().bytes[:12]
+        aad = PostgresTusCheckpointStore._aad(
+            lease.tenant_id, lease.bucket_id, lease.object_key, lease.payload_sha256, lease.payload_bytes
+        )
+        row.update(
+            ciphertext=AESGCM(self.key).encrypt(nonce, upload_url.encode(), aad),
+            nonce=nonce, expires=expires_at, state="uploading", offset=0,
+        )
+
+    def get_upload_url(self, lease):
+        row = self._row(lease)
+        if row["ciphertext"] is None:
+            return None
+        aad = PostgresTusCheckpointStore._aad(
+            lease.tenant_id, lease.bucket_id, lease.object_key, lease.payload_sha256, lease.payload_bytes
+        )
+        return AESGCM(self.key).decrypt(row["nonce"], row["ciphertext"], aad).decode()
+
+    def record_offset(self, lease, offset):
+        row = self._row(lease)
+        if offset < row["offset"] or offset > row["bytes"]:
+            raise ValueError("invalid offset")
+        row["offset"] = offset
+        self.renew(lease)
+
+    def reset_expired_session(self, lease):
+        row = self._row(lease)
+        row.update(state="preparing", ciphertext=None, nonce=None, expires=None, offset=0)
+        self.renew(lease)
+
+    def mark_complete(self, lease):
+        row = self._row(lease)
+        row.update(
+            state="complete", offset=row["bytes"], ciphertext=None, nonce=None,
+            owner=None, lease_expires=None,
+        )
+
+    def release(self, lease, error=None):
+        row = self.rows[(lease.bucket_id, lease.object_key)]
+        if row["owner"] == lease.owner_id and row["fence"] == lease.fence:
+            row.update(owner=None, lease_expires=None)
 
 
 def _store(responses):
@@ -178,6 +280,7 @@ def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
     completed: dict[str, bytes] = {}
     lost_first_patch_response = True
     calls = []
+    checkpoints = MemoryCheckpointStore()
 
     def header(request, name):
         return next((value for key, value in request.header_items() if key.lower() == name.lower()), None)
@@ -207,11 +310,18 @@ def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
                 completed["v1/tenant/object.enc"] = bytes(uploaded)
             return FakeResponse(204, b"", {"Upload-Offset": str(len(uploaded))})
         if method == "HEAD":
-            return FakeResponse(200, b"", {"Upload-Offset": str(len(uploaded))})
+            return FakeResponse(
+                200, b"", {"Upload-Offset": str(len(uploaded)), "Upload-Length": str(len(payload))}
+            )
+        if method == "GET" and "/storage/v1/object/" in request.full_url:
+            if "object.enc" in request.full_url and len(uploaded) == len(payload):
+                return FakeResponse(200, bytes(uploaded))
+            return FakeResponse(404)
         raise AssertionError(f"unexpected request: {method} {request.full_url}")
 
     store = SupabaseObjectStore(
-        "https://project.supabase.co", "publishable-key", storage_token="test-jwt", opener=opener
+        "https://project.supabase.co", "publishable-key", storage_token="test-jwt",
+        opener=opener, checkpoint_store=checkpoints
     )
     result = store.put_if_absent("v1/tenant/object.enc", payload)
     assert result.sha256 == hashlib.sha256(payload).hexdigest()
@@ -219,6 +329,9 @@ def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
     assert bytes(uploaded) == payload
     assert len(completed) == 1
     assert any(request.get_method() == "HEAD" for request in calls)
+    row = next(iter(checkpoints.rows.values()))
+    assert row["state"] == "complete"
+    assert row["ciphertext"] is None
 
 
 def test_tus_upload_rejects_an_untrusted_location_before_sending_chunks():
@@ -226,14 +339,17 @@ def test_tus_upload_rejects_an_untrusted_location_before_sending_chunks():
 
     def opener(request, timeout):
         calls.append(request)
+        if request.get_method() == "GET":
+            return FakeResponse(404)
         return FakeResponse(201, b"", {"Location": "https://attacker.invalid/collect"})
 
     store = SupabaseObjectStore(
-        "https://project.supabase.co", "publishable-key", storage_token="test-jwt", opener=opener
+        "https://project.supabase.co", "publishable-key", storage_token="test-jwt",
+        opener=opener, checkpoint_store=MemoryCheckpointStore()
     )
     with pytest.raises(ObjectStoreError, match="unsafe resumable upload location"):
         store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_large_tus_upload_requires_a_bearer_jwt_before_network_access():
@@ -247,3 +363,112 @@ def test_large_tus_upload_requires_a_bearer_jwt_before_network_access():
     with pytest.raises(ObjectStoreAuthorizationError, match="ADAE_SUPABASE_STORAGE_TOKEN"):
         store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
     assert calls == []
+
+
+def test_large_upload_refuses_ephemeral_session_state():
+    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", storage_token="test-jwt")
+    with pytest.raises(ObjectStoreError, match="durable PostgreSQL TUS checkpoint store"):
+        store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
+
+
+def test_process_restart_resumes_from_encrypted_tus_session_and_remote_head():
+    payload = b"y" * (6 * 1024 * 1024 + 71)
+    shared_rows = {}
+    first_checkpoints = MemoryCheckpointStore(shared_rows)
+    uploaded = bytearray()
+    sessions = 0
+    first_patch = True
+
+    def header(request, name):
+        return next((value for key, value in request.header_items() if key.lower() == name.lower()), None)
+
+    def first_opener(request, timeout):
+        nonlocal sessions, first_patch
+        method = request.get_method()
+        if method == "GET":
+            return FakeResponse(404)
+        if method == "POST":
+            sessions += 1
+            return FakeResponse(201, b"", {"Location": "/storage/v1/upload/resumable/crash-session"})
+        if method == "HEAD":
+            return FakeResponse(
+                200, b"", {"Upload-Offset": str(len(uploaded)), "Upload-Length": str(len(payload))}
+            )
+        if method == "PATCH":
+            assert int(header(request, "Upload-Offset")) == len(uploaded)
+            uploaded.extend(request.data or b"")
+            if first_patch:
+                first_patch = False
+                raise KeyboardInterrupt("simulated worker process termination after remote chunk commit")
+            return FakeResponse(204, b"", {"Upload-Offset": str(len(uploaded))})
+        raise AssertionError(method)
+
+    first_worker = SupabaseObjectStore(
+        "https://project.supabase.co", "public-key", "test-jwt",
+        opener=first_opener, checkpoint_store=first_checkpoints
+    )
+    with pytest.raises(KeyboardInterrupt):
+        first_worker.put_if_absent("v1/tenant/restart.enc", payload)
+
+    saved = next(iter(shared_rows.values()))
+    assert saved["ciphertext"] is not None
+    assert saved["offset"] == 0  # DB did not see the last PATCH response before the process died.
+    assert len(uploaded) == 6 * 1024 * 1024
+
+    # The operating system/worker lease expires; a replacement process opens its own repository.
+    saved["lease_expires"] = datetime.now(UTC) - timedelta(seconds=1)
+    second_checkpoints = MemoryCheckpointStore(shared_rows)
+
+    def second_opener(request, timeout):
+        method = request.get_method()
+        if method == "GET":
+            if len(uploaded) == len(payload):
+                return FakeResponse(200, bytes(uploaded))
+            return FakeResponse(404)
+        if method == "POST":
+            raise AssertionError("restart must reuse the stored TUS session URL")
+        if method == "HEAD":
+            return FakeResponse(
+                200, b"", {"Upload-Offset": str(len(uploaded)), "Upload-Length": str(len(payload))}
+            )
+        if method == "PATCH":
+            offset = int(header(request, "Upload-Offset"))
+            assert offset == len(uploaded)
+            uploaded.extend(request.data or b"")
+            return FakeResponse(204, b"", {"Upload-Offset": str(len(uploaded))})
+        raise AssertionError(method)
+
+    restarted_worker = SupabaseObjectStore(
+        "https://project.supabase.co", "public-key", "test-jwt",
+        opener=second_opener, checkpoint_store=second_checkpoints
+    )
+    result = restarted_worker.put_if_absent("v1/tenant/restart.enc", payload)
+    assert result.sha256 == hashlib.sha256(payload).hexdigest()
+    assert bytes(uploaded) == payload
+    assert sessions == 1
+    assert saved["state"] == "complete"
+
+
+def test_tus_request_rejects_a_cross_origin_session_url_before_network_access():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request)
+        raise AssertionError("untrusted origin must be rejected before network access")
+
+    store = SupabaseObjectStore(
+        "https://project.supabase.co", "publishable-key", storage_token="test-jwt", opener=opener
+    )
+    with pytest.raises(ObjectStoreError, match="outside the trusted HTTPS storage origin"):
+        store._tus_request("https://attacker.invalid/session", "HEAD")
+    assert calls == []
+
+
+def test_from_env_does_not_enable_durable_tus_store_from_generic_database_url_alone(monkeypatch):
+    monkeypatch.setenv("ADAE_SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("ADAE_SUPABASE_API_KEY", "publishable-key")
+    monkeypatch.setenv("ADAE_DATABASE_URL", "postgresql://app:secret@localhost:5432/adae?sslmode=require")
+    monkeypatch.delenv("ADAE_TUS_CHECKPOINT_DATABASE_URL", raising=False)
+    monkeypatch.delenv("ADAE_TUS_CHECKPOINT_KEY", raising=False)
+    store = SupabaseObjectStore.from_env()
+    assert store._checkpoint_store is None

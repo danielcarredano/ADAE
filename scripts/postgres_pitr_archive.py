@@ -366,18 +366,21 @@ def main() -> int:
     restore.add_argument("--backup-id", required=True)
     args = parser.parse_args()
     store = SupabaseObjectStore.from_env()
-    if args.command == "archive":
-        result = archive_bundle(
-            args.bundle, store, tenant_id=args.tenant_id, backup_id=args.backup_id,
-            encryption_key_path=args.encryption_key, trusted_public_key_path=args.trusted_public_key,
-            signing_private_key_path=args.signing_private_key,
-        )
-    else:
-        result = download_bundle(
-            store, tenant_id=args.tenant_id, backup_id=args.backup_id, destination=args.destination,
-            encryption_key_path=args.encryption_key, trusted_public_key_path=args.trusted_public_key,
-        )
-    print(json.dumps(result, indent=2, sort_keys=True))
+    try:
+        if args.command == "archive":
+            result = archive_bundle(
+                args.bundle, store, tenant_id=args.tenant_id, backup_id=args.backup_id,
+                encryption_key_path=args.encryption_key, trusted_public_key_path=args.trusted_public_key,
+                signing_private_key_path=args.signing_private_key,
+            )
+        else:
+            result = download_bundle(
+                store, tenant_id=args.tenant_id, backup_id=args.backup_id, destination=args.destination,
+                encryption_key_path=args.encryption_key, trusted_public_key_path=args.trusted_public_key,
+            )
+        print(json.dumps(result, indent=2, sort_keys=True))
+    finally:
+        store.close()
     return 0
 
 

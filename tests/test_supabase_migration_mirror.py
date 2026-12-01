@@ -20,6 +20,7 @@ HOSTED_MIGRATION_MIRROR = {
     "20261201202517_adae_private_backup_storage_bucket_v1.sql": "migrations/20261201202517_adae_private_backup_storage_bucket_v1.sql",
     "20261201225948_adae_temporary_pitr_archive_drill_20261201.sql": "migrations/20261201225948_adae_temporary_pitr_archive_drill_20261201.sql",
     "20261201225959_adae_remove_temporary_pitr_archive_drill_20261201.sql": "migrations/20261201225959_adae_remove_temporary_pitr_archive_drill_20261201.sql",
+    "20261201233434_adae_tus_upload_checkpoints_v1.sql": "migrations/20261201233434_adae_tus_upload_checkpoints_v1.sql",
 }
 
 

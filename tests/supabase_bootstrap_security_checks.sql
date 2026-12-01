@@ -8,8 +8,8 @@ BEGIN
   SELECT count(*) INTO table_count
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'ada_%';
-  IF table_count <> 32 THEN
-    RAISE EXCEPTION 'ADAE bootstrap expected 32 public tables, found %', table_count;
+  IF table_count <> 33 THEN
+    RAISE EXCEPTION 'ADAE bootstrap expected 33 public tables, found %', table_count;
   END IF;
 
   SELECT count(*) INTO rls_count
@@ -21,8 +21,40 @@ BEGIN
 
   SELECT count(*) INTO policy_count
   FROM pg_policies WHERE schemaname='public' AND tablename LIKE 'ada_%';
-  IF policy_count < table_count THEN
-    RAISE EXCEPTION 'expected tenant policies on ADAE tables; found % policies for % tables', policy_count, table_count;
+  -- The private TUS checkpoint table intentionally has no Data API policy;
+  -- it is reachable only through the server-side service_role connection.
+  IF policy_count < table_count - 1 THEN
+    RAISE EXCEPTION 'expected policies on all client-facing ADAE tables; found % policies for % tables', policy_count, table_count;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='ada_tus_upload_checkpoints'
+  ) THEN
+    RAISE EXCEPTION 'TUS checkpoint metadata must have no client-facing RLS policies';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname='ada_tus_upload_checkpoints'
+      AND c.relkind='r'
+      AND (
+        has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      )
+  ) THEN
+    RAISE EXCEPTION 'anon/authenticated must have no privileges on encrypted TUS checkpoint metadata';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname='ada_tus_upload_checkpoints'
+      AND c.relkind='r'
+      AND has_table_privilege('service_role',c.oid,'DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  ) THEN
+    RAISE EXCEPTION 'service_role must not have delete/truncate/schema mutation privileges on TUS checkpoints';
   END IF;
 
   SELECT count(*) INTO function_count

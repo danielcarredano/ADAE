@@ -190,24 +190,27 @@ def run_drill(
     if archive_supabase:
         active_backup_id = backup_id or f"pitr-{started_at:%Y%m%dT%H%M%SZ}-{run_id}"
         store = SupabaseObjectStore.from_env()
-        archive_evidence = archive_bundle(
-            bundle,
-            store,
-            tenant_id=tenant_id,
-            backup_id=active_backup_id,
-            encryption_key_path=Path(key_paths["encryption_key"]),
-            trusted_public_key_path=Path(key_paths["trusted_public_key"]),
-            signing_private_key_path=Path(key_paths["signing_private_key"]),
-        )
-        download_evidence = download_bundle(
-            store,
-            tenant_id=tenant_id,
-            backup_id=active_backup_id,
-            destination=downloaded_bundle,
-            encryption_key_path=Path(key_paths["encryption_key"]),
-            trusted_public_key_path=Path(key_paths["trusted_public_key"]),
-        )
-        restore_source = downloaded_bundle
+        try:
+            archive_evidence = archive_bundle(
+                bundle,
+                store,
+                tenant_id=tenant_id,
+                backup_id=active_backup_id,
+                encryption_key_path=Path(key_paths["encryption_key"]),
+                trusted_public_key_path=Path(key_paths["trusted_public_key"]),
+                signing_private_key_path=Path(key_paths["signing_private_key"]),
+            )
+            download_evidence = download_bundle(
+                store,
+                tenant_id=tenant_id,
+                backup_id=active_backup_id,
+                destination=downloaded_bundle,
+                encryption_key_path=Path(key_paths["encryption_key"]),
+                trusted_public_key_path=Path(key_paths["trusted_public_key"]),
+            )
+            restore_source = downloaded_bundle
+        finally:
+            store.close()
 
     restore_started = time.monotonic()
     restore_bundle(
