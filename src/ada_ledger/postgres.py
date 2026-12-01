@@ -106,6 +106,19 @@ class PostgresLedger:
     async def close(self) -> None:
         await self._pool.close()
 
+    async def health_check(self) -> bool:
+        """Return a boolean readiness signal without exposing database errors."""
+        from psycopg import Error as PsycopgError
+        from psycopg_pool import PoolTimeout
+
+        try:
+            async with self._pool.connection() as conn:
+                cursor = await conn.execute("SELECT 1")
+                row = await cursor.fetchone()
+            return row == (1,)
+        except (PsycopgError, PoolTimeout, TimeoutError, OSError):
+            return False
+
     async def assert_runtime_schema_ready(self, *, require_tls: bool = True) -> dict[str, Any]:
         """Fail startup unless the PostgreSQL version, TLS, schema and RPCs are ready."""
         async with self._pool.connection() as conn:
