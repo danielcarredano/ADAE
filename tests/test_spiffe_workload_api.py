@@ -60,7 +60,14 @@ class RotatingWorkloadApi(workloadapi_pb2_grpc.SpiffeWorkloadAPIServicer):
         self.rotate = asyncio.Event()
         self.fetch_requests = []
 
+    @staticmethod
+    def _assert_security_header(context):
+        assert ("workload.spiffe.io", "true") in {
+            (item.key, item.value) for item in context.invocation_metadata()
+        }
+
     async def FetchJWTBundles(self, request, context):
+        self._assert_security_header(context)
         yield workloadapi_pb2.JWTBundlesResponse(
             bundles={f"spiffe://{TRUST_DOMAIN}": json.dumps({"keys": [self.jwk1]}).encode()}
         )
@@ -70,6 +77,7 @@ class RotatingWorkloadApi(workloadapi_pb2_grpc.SpiffeWorkloadAPIServicer):
         )
 
     async def FetchJWTSVID(self, request, context):
+        self._assert_security_header(context)
         self.fetch_requests.append((list(request.audience), request.spiffe_id))
         token = _token(self.private2, "key-2", audience=request.audience[0])
         return workloadapi_pb2.JWTSVIDResponse(
@@ -159,3 +167,20 @@ def test_workload_api_rejects_relative_socket_and_invalid_bounds(tmp_path: Path)
         SpiffeWorkloadApiClient(
             socket_path=tmp_path / "agent.sock", spiffe_id=SPIFFE_ID, bundle_max_age_seconds=0
         )
+
+
+def test_workload_api_scoped_jwt_bundle_normalizes_legacy_missing_use_and_rejects_other_use(tmp_path: Path):
+    service = RotatingWorkloadApi()
+    client = SpiffeWorkloadApiClient(socket_path=tmp_path / "agent.sock", spiffe_id=SPIFFE_ID)
+    legacy_jwk = {key: value for key, value in service.jwk1.items() if key != "use"}
+    response = workloadapi_pb2.JWTBundlesResponse(
+        bundles={f"spiffe://{TRUST_DOMAIN}": json.dumps({"keys": [legacy_jwk]}).encode()}
+    )
+    client._accept_bundle_snapshot(response)
+    assert client.get_bundle(TRUST_DOMAIN)["keys"][0]["use"] == "jwt-svid"
+    legacy_jwk["use"] = "x509-svid"
+    invalid = workloadapi_pb2.JWTBundlesResponse(
+        bundles={f"spiffe://{TRUST_DOMAIN}": json.dumps({"keys": [legacy_jwk]}).encode()}
+    )
+    with pytest.raises(SpiffeWorkloadApiError, match="another SVID type"):
+        client._accept_bundle_snapshot(invalid)

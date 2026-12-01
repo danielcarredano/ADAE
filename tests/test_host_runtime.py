@@ -351,3 +351,78 @@ def test_cross_layer_config_rejects_workload_api_socket_from_different_trust_dom
     )
     with pytest.raises(HostIntegrationError, match="trust domains must match"):
         config.validate()
+
+
+def test_optional_x509_workload_identity_requires_socket_and_valid_service_id():
+    import dataclasses
+
+    with pytest.raises(HostIntegrationError, match="requires ADAE_SPIFFE_WORKLOAD_API_SOCKET"):
+        dataclasses.replace(local_config(), transport_x509_svid_id=SPIFFE_ID).validate()
+    valid = dataclasses.replace(
+        local_config(),
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_x509_svid_id=SPIFFE_ID,
+    )
+    valid.validate()
+    with pytest.raises(HostIntegrationError, match="absolute Unix socket path"):
+        dataclasses.replace(
+            local_config(), spire_workload_api_socket="relative.sock",
+            transport_x509_svid_id=SPIFFE_ID,
+        ).validate()
+    with pytest.raises(HostIntegrationError, match="workload path"):
+        dataclasses.replace(
+            local_config(), spire_workload_api_socket="/run/spire/agent.sock",
+            transport_x509_svid_id="spiffe://example.org",
+        ).validate()
+
+
+@pytest.mark.asyncio
+async def test_production_runtime_owns_and_closes_optional_x509_workload_client():
+    class FakeX509WorkloadClient:
+        def __init__(self):
+            self.started = False
+            self.closed = False
+            self.bundle_domains = []
+
+        async def start(self):
+            self.started = True
+
+        def get_bundle(self, trust_domain):
+            self.bundle_domains.append(trust_domain)
+            return {"domain": trust_domain}
+
+        def get_svid(self):
+            return object()
+
+        async def close(self):
+            self.closed = True
+
+    class FakeJwtWorkloadClient:
+        async def start(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def fetch(self, *, audience):
+            raise AssertionError("injected SVID provider should own JWT fetching")
+
+    x509_client = FakeX509WorkloadClient()
+    runtime = await create_production_runtime(
+        config=local_config(
+            spire_workload_api_socket="/run/spire/agent.sock",
+            transport_x509_svid_id=SPIFFE_ID,
+        ),
+        svid_provider=FakeSvidProvider(),
+        adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(),
+        workload_api_client=FakeJwtWorkloadClient(),
+        x509_workload_api_client=x509_client,
+        ledger_factory=FakeLedger,
+    )
+    assert x509_client.started is True
+    assert x509_client.bundle_domains == [TRUST_DOMAIN]
+    assert runtime.x509_workload_api_client is x509_client
+    await runtime.close()
+    assert x509_client.closed is True
+    assert runtime.ledger.closed is True

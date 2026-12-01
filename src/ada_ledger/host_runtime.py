@@ -27,6 +27,7 @@ from .mcp_server import create_adae_mcp_server
 from .oidc import OidcJwksTokenVerifier
 from .postgres import PostgresLedger
 from .spiffe_workload_api import SpiffeWorkloadApiClient
+from .spiffe_x509_workload_api import SpiffeX509WorkloadApiClient
 
 
 class HostIntegrationError(RuntimeError):
@@ -169,6 +170,7 @@ class ProductionHostConfig:
     executor_spiffe_id: str
     executor_svid_audience: str
     spire_workload_api_socket: str | None = None
+    transport_x509_svid_id: str | None = None
     transport_trust_domain: str | None = None
     transport_svid_audience: str | None = None
     cross_layer_root_keys_file: str | None = field(default=None, repr=False)
@@ -228,6 +230,7 @@ class ProductionHostConfig:
             executor_spiffe_id=env["ADAE_EXECUTOR_SPIFFE_ID"],
             executor_svid_audience=env["ADAE_EXECUTOR_SVID_AUDIENCE"],
             spire_workload_api_socket=env.get("ADAE_SPIFFE_WORKLOAD_API_SOCKET"),
+            transport_x509_svid_id=env.get("ADAE_SPIFFE_X509_SVID_ID"),
             transport_trust_domain=env.get("ADAE_TRANSPORT_TRUST_DOMAIN"),
             transport_svid_audience=env.get("ADAE_TRANSPORT_SVID_AUDIENCE"),
             cross_layer_root_keys_file=env.get("ADAE_CROSS_LAYER_ROOT_KEYS_FILE"),
@@ -299,6 +302,17 @@ class ProductionHostConfig:
             raise HostIntegrationError("executor SVID audience is required")
         if not isinstance(self.require_cross_layer_binding, bool):
             raise HostIntegrationError("require_cross_layer_binding must be boolean")
+        if self.transport_x509_svid_id is not None:
+            if not self.spire_workload_api_socket:
+                raise HostIntegrationError("ADAE_SPIFFE_X509_SVID_ID requires ADAE_SPIFFE_WORKLOAD_API_SOCKET")
+            if not Path(self.spire_workload_api_socket).is_absolute():
+                raise HostIntegrationError("ADAE_SPIFFE_WORKLOAD_API_SOCKET must be an absolute Unix socket path")
+            try:
+                x509_identity = parse_spiffe_id(self.transport_x509_svid_id)
+            except ValueError as exc:
+                raise HostIntegrationError("configured X.509-SVID SPIFFE ID is invalid") from exc
+            if not x509_identity.path:
+                raise HostIntegrationError("configured X.509-SVID SPIFFE ID must include a workload path")
         if self.require_cross_layer_binding:
             required_binding = {
                 "ADAE_SPIFFE_WORKLOAD_API_SOCKET": self.spire_workload_api_socket,
@@ -330,6 +344,7 @@ class ProductionHostRuntime:
     server: Any
     schema_report: Mapping[str, Any]
     workload_api_client: SpiffeWorkloadApiClient | None = None
+    x509_workload_api_client: SpiffeX509WorkloadApiClient | None = None
     cross_layer_verifier: CrossLayerBindingVerifier | None = None
     _app: Any = None
 
@@ -341,10 +356,14 @@ class ProductionHostRuntime:
 
     async def close(self) -> None:
         try:
-            if self.workload_api_client is not None:
-                await self.workload_api_client.close()
+            if self.x509_workload_api_client is not None:
+                await self.x509_workload_api_client.close()
         finally:
-            await self.ledger.close()
+            try:
+                if self.workload_api_client is not None:
+                    await self.workload_api_client.close()
+            finally:
+                await self.ledger.close()
 
     async def __aenter__(self) -> Self:
         return self
@@ -360,6 +379,7 @@ async def create_production_runtime(
     adapters: Sequence[Any],
     token_verifier: Any | None = None,
     workload_api_client: SpiffeWorkloadApiClient | None = None,
+    x509_workload_api_client: SpiffeX509WorkloadApiClient | None = None,
     database_password_provider: Any | None = None,
     ledger_factory: Any = PostgresLedger,
 ) -> ProductionHostRuntime:
@@ -394,6 +414,16 @@ async def create_production_runtime(
         await ledger.open()
         opened = True
         readiness = await ledger.assert_runtime_schema_ready(require_tls=config.require_database_tls)
+        active_x509_workload_client = x509_workload_api_client
+        if active_x509_workload_client is None and config.transport_x509_svid_id:
+            active_x509_workload_client = SpiffeX509WorkloadApiClient(
+                socket_path=str(config.spire_workload_api_socket),
+                spiffe_id=config.transport_x509_svid_id,
+            )
+        if active_x509_workload_client is not None:
+            await active_x509_workload_client.start()
+            active_x509_workload_client.get_bundle(parse_spiffe_id(config.transport_x509_svid_id or active_x509_workload_client.spiffe_id).trust_domain)
+            active_x509_workload_client.get_svid()
         active_workload_client = workload_api_client
         if active_workload_client is None and config.spire_workload_api_socket:
             active_workload_client = SpiffeWorkloadApiClient(
@@ -508,9 +538,12 @@ async def create_production_runtime(
             server=server,
             schema_report=readiness,
             workload_api_client=active_workload_client,
+            x509_workload_api_client=active_x509_workload_client,
             cross_layer_verifier=cross_layer_verifier,
         )
     except Exception:
+        if 'active_x509_workload_client' in locals() and active_x509_workload_client is not None:
+            await active_x509_workload_client.close()
         if 'active_workload_client' in locals() and active_workload_client is not None:
             await active_workload_client.close()
         if opened:

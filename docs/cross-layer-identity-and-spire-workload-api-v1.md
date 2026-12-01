@@ -99,9 +99,9 @@ The Supabase `SUPABASE_DB_URL` remains a deployment secret and must use `sslmode
 
 ## Current limits
 
-- The implemented Workload API watcher handles **JWT bundle** snapshots and JWT-SVID fetch/rotation. It does not yet stream `FetchX509Bundles` into the TLS listener.
+- The Workload API runtime can stream **JWT-SVID/JWT-bundle** and **X.509-SVID/X.509-bundle** snapshots. The X.509 client validates certificate path/key binding and CRLs supplied by SPIRE. It does not yet feed refreshed X.509 material into Anycorn’s already-bound inbound TLS listener.
 - Anycorn 0.20.1 currently loads its X.509 client CA bundle when the listener starts. Changes to the X.509 trust roots, server certificate or server private key therefore require a controlled listener restart. Automatic hot reload of X.509 trust bundles and served X.509-SVIDs is not implemented.
-- CRL/OCSP certificate revocation checking is not implemented. A customer deployment must define and operate its certificate revocation/freshness process until a native policy is added.
-- The Workload API client was tested against an in-process gRPC test service over a local Unix socket. It was not tested against a running SPIRE agent in a customer trust domain.
+- The X.509 client verifies a published CRL when present and can require one by policy, but the live SPIRE v1.16.0 smoke environment published no CRL. Customer deployments must define whether absent/stale CRLs fail closed; OCSP is not implemented.
+- Both Workload API profiles were tested against in-process gRPC fixtures and a disposable official SPIRE v1.16.0 server/agent over its real Unix socket. No customer trust domain or production host has been connected.
 - The root-key and relay-policy files are host-owned configuration; a central policy control plane, signed dynamic policy distribution and two-person policy approval remain future work.
 - The production host and adapter integrations have not been deployed. No customer actions have been executed.

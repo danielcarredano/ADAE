@@ -110,6 +110,7 @@ class SpiffeWorkloadApiClient:
             try:
                 call = self._stub.FetchJWTBundles(
                     workloadapi_pb2.JWTBundlesRequest(),
+                    metadata=(("workload.spiffe.io", "true"),),
                 )
                 async for response in call:
                     self._accept_bundle_snapshot(response)
@@ -139,6 +140,21 @@ class SpiffeWorkloadApiClient:
             raise SpiffeWorkloadApiError("SPIFFE JWT bundle is not valid JSON") from exc
         if not isinstance(decoded, Mapping) or not isinstance(decoded.get("keys"), list) or not decoded["keys"]:
             raise SpiffeWorkloadApiError("SPIFFE JWT bundle must contain a non-empty keys array")
+        # FetchJWTBundles is a JWT-SVID-only SPIFFE endpoint. Some deployed
+        # SPIRE versions omit the otherwise-required JWK `use` member in this
+        # endpoint response; scope that omission to this API, while rejecting an
+        # explicit non-JWT use value. Generic on-disk SPIFFE bundles remain strict.
+        normalized_keys = []
+        for jwk in decoded["keys"]:
+            if not isinstance(jwk, Mapping):
+                raise SpiffeWorkloadApiError("SPIFFE JWT bundle contains a malformed JWK")
+            use = jwk.get("use")
+            if use is not None and use != "jwt-svid":
+                raise SpiffeWorkloadApiError("SPIFFE JWT Workload API bundle contains a key for another SVID type")
+            normalized = dict(jwk)
+            normalized.setdefault("use", "jwt-svid")
+            normalized_keys.append(normalized)
+        decoded = {**dict(decoded), "keys": normalized_keys}
         # Validate the map keys before accepting a full replacement snapshot.
         for trust_domain_id, value in bundle_map.items():
             if not isinstance(trust_domain_id, str):
@@ -174,6 +190,7 @@ class SpiffeWorkloadApiClient:
             response = await self._stub.FetchJWTSVID(
                 workloadapi_pb2.JWTSVIDRequest(audience=[audience], spiffe_id=self.spiffe_id),
                 timeout=self.rpc_timeout_seconds,
+                metadata=(("workload.spiffe.io", "true"),),
             )
         except Exception as exc:
             raise SpiffeWorkloadApiError("SPIFFE Workload API could not fetch the requested JWT-SVID") from exc
