@@ -78,6 +78,8 @@ class FakeBackend:
             revocation_current_epoch=4,
             revocation_acknowledged_epoch=4,
             revocation_fresh=True,
+            action_jti="action-jti-123",
+            action_digest="b" * 64,
         )
 
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:

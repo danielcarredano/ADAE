@@ -17,7 +17,13 @@ The Protected Resource Metadata advertises all supported OAuth scopes. The SDK H
 - `adae:authorize` — required by the action authorization tool.
 - `adae:revocation:read` — required by the revocation status tool.
 
+The authorization tool also accepts optional `amount_minor` and `currency` inputs. Amounts are integer minor units; positive amounts must use the exact currency in the signed delegation chain. The resulting decision includes the durable action receipt identifiers when the backend commits successfully.
+
 The configured `resource_server_url` must match the URL clients use and the resource indicator returned by the token verifier. Production issuer and resource URLs must use HTTPS. Insecure HTTP is available only for explicitly enabled localhost development.
+
+## Concrete PostgreSQL backend
+
+`PostgresMcpAuthorizationBackend` is the production-oriented reference implementation for this contract. It reads tenant `ada_principal_policies` and active `root_authority` trust anchors, verifies the complete delegation chain, requires a fresh registered executor revocation consumer, checks both legacy and monotonic revocation records, and serializes the revoked-chain check and action reservation under the same tenant advisory lock. It also applies signed call/spend limits and stores an authorization evidence result. See `docs/enterprise-authorization-engine-v1.md` for exact schema assumptions, SVID requirements, host wiring, and remaining deployment boundaries.
 
 ## Backend contract
 
@@ -32,7 +38,7 @@ For `authorize_action`, the backend must, in order:
 5. Linearize the action reservation through the tenant-scoped atomic ledger operation, including replay/nonce protection and exact current revocation epoch checks.
 6. Return an `McpAuthorizationDecision` whose tenant, subject, action, resource, audience, delegation digest, and evidence digest bind to the exact request.
 
-An `allowed=true` result is rejected by the adapter unless revocation is marked fresh and the acknowledged epoch covers the current epoch. A malformed or unavailable backend returns an indeterminate, fail-closed result. The backend must also ensure that a reservation/decision is bound to a one-time downstream executor operation; a general MCP response is not, by itself, proof that an external side effect has executed.
+An `allowed=true` result is rejected by the adapter unless revocation is marked fresh, the acknowledged epoch equals the current epoch, and the result includes a durable `action_jti` and SHA-256 `action_digest` receipt. A malformed or unavailable backend returns an indeterminate, fail-closed result. A durable authorization receipt is a reservation/acceptance record; a general MCP response is not, by itself, proof that an external side effect has executed.
 
 For `check_revocation`, the backend must verify the full chain and check all ancestor and descendant revocation conditions relevant to it. It must not check a caller-selected subset of delegation IDs. A backend response that says `clear` while `fresh=false` is surfaced as `unknown`.
 

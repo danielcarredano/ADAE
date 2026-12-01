@@ -23,6 +23,18 @@ CREATE TABLE IF NOT EXISTS public.ada_tenant_memberships (
   PRIMARY KEY (tenant_id, user_id)
 );
 GRANT SELECT ON public.ada_tenant_memberships TO authenticated;
+CREATE TABLE IF NOT EXISTS public.ada_revocations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.ada_tenants(id),
+  subject_type text NOT NULL,
+  subject_digest text NOT NULL,
+  authority_key_id text NOT NULL,
+  reason_code text NOT NULL,
+  effective_at timestamptz NOT NULL,
+  revocation_jws text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id,subject_type,subject_digest)
+);
 CREATE TABLE IF NOT EXISTS public.ada_request_nonces (
   tenant_id uuid NOT NULL REFERENCES public.ada_tenants(id), nonce text NOT NULL,
   expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),

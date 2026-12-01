@@ -108,6 +108,8 @@ class McpActionRequest:
     delegation_chain: tuple[Mapping[str, Any], ...]
     delegation_digest: str
     request_id: str
+    amount_minor: int = 0
+    currency: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +140,8 @@ class McpAuthorizationDecision:
     revocation_acknowledged_epoch: int
     revocation_fresh: bool
     reason: str | None = None
+    action_jti: str | None = None
+    action_digest: str | None = None
 
     def validate(self, request: McpActionRequest) -> None:
         if not isinstance(self.allowed, bool):
@@ -175,6 +179,13 @@ class McpAuthorizationDecision:
             or self.revocation_acknowledged_epoch != self.revocation_current_epoch
         ):
             raise McpIntegrationError("backend attempted to allow an action with stale revocation state")
+        if self.allowed and (
+            not isinstance(self.action_jti, str)
+            or not self.action_jti
+            or not isinstance(self.action_digest, str)
+            or not _SHA256_RE.fullmatch(self.action_digest)
+        ):
+            raise McpIntegrationError("allowed decisions must include a durable action receipt")
         if not self.allowed and (not isinstance(self.reason, str) or not self.reason):
             raise McpIntegrationError("denied decisions must include a reason code")
 
@@ -354,6 +365,8 @@ def create_adae_mcp_server(
         resource: str,
         audience: str,
         delegation_chain: list[dict[str, Any]],
+        amount_minor: int = 0,
+        currency: str | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state."""
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
@@ -363,6 +376,14 @@ def create_adae_mcp_server(
             return {"decision": "denied", "allowed": False, "reason": "missing_scope", "fail_closed": True}
         if any(not isinstance(value, str) or not value or len(value) > 256 for value in (action, resource, audience)):
             return {"decision": "denied", "allowed": False, "reason": "invalid_action_resource_or_audience", "fail_closed": True}
+        if (
+            isinstance(amount_minor, bool)
+            or not isinstance(amount_minor, int)
+            or amount_minor < 0
+            or amount_minor > 10**24 - 1
+            or (amount_minor > 0 and (not isinstance(currency, str) or len(currency) != 3))
+        ):
+            return {"decision": "denied", "allowed": False, "reason": "invalid_amount_or_currency", "fail_closed": True}
         try:
             chain, chain_digest = _validated_chain(delegation_chain)
             request = McpActionRequest(
@@ -373,6 +394,8 @@ def create_adae_mcp_server(
                 delegation_chain=chain,
                 delegation_digest=chain_digest,
                 request_id=str(uuid.uuid4()),
+                amount_minor=amount_minor,
+                currency=currency,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):
@@ -390,6 +413,8 @@ def create_adae_mcp_server(
             "revocation_current_epoch": decision.revocation_current_epoch,
             "revocation_acknowledged_epoch": decision.revocation_acknowledged_epoch,
             "revocation_fresh": decision.revocation_fresh,
+            "action_jti": decision.action_jti,
+            "action_digest": decision.action_digest,
             "reason": decision.reason,
             "fail_closed": not decision.allowed,
         }

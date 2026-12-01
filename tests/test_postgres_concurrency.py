@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ada_ledger.canonical_json import sha256_json
 from ada_ledger.postgres import LedgerConflict, LedgerRejected, PostgresLedger
 from ada_ledger.revocation_delivery import RevocationFreshnessError
 
@@ -977,3 +978,90 @@ def test_revoked_consumer_and_key_statuses_are_terminal():
             await ledger.close()
 
     asyncio.run(run())
+
+
+def test_authorized_action_lock_serializes_revocation_check_and_action_commit():
+    tenant_id = new_tenant()
+    ledger = PostgresLedger(DSN)
+    executor_id = "spiffe://example.org/ns/prod/adae-executor"
+    delegation_digest = "d" * 64
+
+    async def run():
+        await ledger.open()
+        try:
+            async def consume(jti: str):
+                return await ledger.consume_authorized_action(
+                    tenant_id=tenant_id,
+                    nonce=f"nonce-{jti}-0123456789abcdef",
+                    nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                    action={
+                        "jti": jti,
+                        "agent_id": "agent:payments",
+                        "delegation_digest": delegation_digest,
+                        "amount_minor": 25,
+                        "currency": "USD",
+                        "action": "payment:create",
+                        "resource": "account:123",
+                    },
+                    delegations=[{
+                        "delegation_digest": delegation_digest,
+                        "max_calls": 3,
+                        "max_spend_minor": 100,
+                        "currency": "USD",
+                    }],
+                    consumer_id=executor_id,
+                    revoked_digests=[delegation_digest],
+                    verification={
+                        "bundle_digest": sha256_json({"jti": jti}),
+                        "profile_version": "adae-mcp-authorization/1",
+                        "trust_policy_version": "integration-test-v1",
+                        "result_digest": sha256_json({"jti": jti, "accepted": True}),
+                        "result_json": {"jti": jti, "accepted": True},
+                        "spiffe_identity": {
+                            "spiffe_id": executor_id,
+                            "svid_expires_at": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
+                            "svid_audience": ["adae-mcp-executor"],
+                        },
+                    },
+                )
+
+            first = await consume("authorized-action-1")
+            second = await consume("authorized-action-2")
+            assert first["accepted_actions"] == 1
+            assert second["accepted_actions"] == 1
+
+            await ledger.append_revocation_event(
+                tenant_id=tenant_id,
+                expected_epoch=0,
+                revoked_digest=delegation_digest,
+                reason_code="security_test",
+                effective_at=datetime.now(UTC),
+                event_digest=sha256_json({"event": "revoke", "tenant_id": tenant_id}),
+                signed_event="test-signed-revocation-event",
+            )
+
+            with pytest.raises(LedgerRejected, match="delegation nodes are revoked"):
+                await consume("authorized-action-after-revocation")
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())
+
+    with psycopg.connect(DSN) as conn:
+        rows = conn.execute(
+            "SELECT action_jti,previous_action_digest,action_digest FROM public.ada_accepted_actions "
+            "WHERE tenant_id=%s ORDER BY sequence_id",
+            (tenant_id,),
+        ).fetchall()
+        assert [row[0] for row in rows] == ["authorized-action-1", "authorized-action-2"]
+        assert rows[0][1] is None
+        assert rows[1][1] == rows[0][2]
+        assert conn.execute(
+            "SELECT calls,spend_minor FROM public.ada_delegation_usage "
+            "WHERE tenant_id=%s AND delegation_digest=%s",
+            (tenant_id, delegation_digest),
+        ).fetchone() == (2, 50)
+        assert conn.execute(
+            "SELECT count(*) FROM public.ada_request_nonces WHERE tenant_id=%s",
+            (tenant_id,),
+        ).fetchone()[0] == 2

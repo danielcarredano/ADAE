@@ -1,0 +1,495 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from .canonical_json import sha256_json
+from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
+from .interop import VerifiedSpiffeJwtSvid
+from .mcp_server import (
+    McpActionRequest,
+    McpAuthorizationDecision,
+    McpPrincipal,
+    McpRevocationRequest,
+    McpRevocationStatus,
+)
+from .postgres import LedgerRejected, PostgresLedger
+from .revocation_delivery import RevocationFreshnessError
+
+
+class EnterpriseAuthorizationError(RuntimeError):
+    """A host-controlled identity, policy, or trust configuration is invalid."""
+
+
+class _PolicyDenied(Exception):
+    """Internal expected denial used to avoid exposing policy details to the caller."""
+
+
+class PostgresMcpAuthorizationBackend:
+    """Concrete MCP authorization backend backed by tenant policy and the ADAE ledger.
+
+    The bearer token identifies the delegated agent principal in its verified `sub`.
+    Root-authority keys and principal capability policy are resolved from the tenant's
+    database records. The executing ADAE service supplies a separately verified SPIFFE
+    SVID; this is the revocation consumer identity enforced by the atomic PostgreSQL
+    action function, not an identity claimed by the MCP caller.
+    """
+
+    def __init__(
+        self,
+        *,
+        ledger: PostgresLedger,
+        executor_svid: VerifiedSpiffeJwtSvid,
+        executor_svid_audience: str,
+        policy_version: str = "adae-enterprise-policy/1",
+        max_revocation_cache_age_seconds: int = 5,
+        clock: Any | None = None,
+    ) -> None:
+        if not isinstance(ledger, PostgresLedger) and not all(
+            hasattr(ledger, name)
+            for name in (
+                "get_principal_policy",
+                "resolve_delegation_root_keys",
+                "get_effective_revoked_digests",
+                "get_revocation_freshness",
+                "get_active_revocation_consumer_keys",
+                "consume_authorized_action",
+            )
+        ):
+            raise TypeError("ledger does not implement the ADAE authorization ledger contract")
+        if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
+            raise TypeError("executor_svid must be a cryptographically verified SPIFFE JWT-SVID")
+        if executor_svid.audience != (executor_svid_audience,):
+            raise ValueError("executor SVID must have exactly the configured execution-service audience")
+        if executor_svid.expires_at.tzinfo is None or executor_svid.expires_at <= datetime.now(UTC):
+            raise ValueError("executor SVID must be unexpired and timezone-aware")
+        if not isinstance(policy_version, str) or not policy_version:
+            raise ValueError("policy_version is required")
+        if (
+            isinstance(max_revocation_cache_age_seconds, bool)
+            or not isinstance(max_revocation_cache_age_seconds, int)
+            or max_revocation_cache_age_seconds < 0
+            or max_revocation_cache_age_seconds > 30
+        ):
+            raise ValueError("revocation freshness limit must be between 0 and 30 seconds")
+        self.ledger = ledger
+        self.executor_svid = executor_svid
+        self.executor_svid_audience = executor_svid_audience
+        self.policy_version = policy_version
+        self.max_revocation_cache_age_seconds = max_revocation_cache_age_seconds
+        self.clock = clock or (lambda: datetime.now(UTC))
+
+    @property
+    def consumer_id(self) -> str:
+        return self.executor_svid.spiffe_id.value
+
+    def _assert_executor_identity_current(self) -> None:
+        now = self.clock()
+        if now.tzinfo is None:
+            raise EnterpriseAuthorizationError("host clock must be timezone-aware")
+        if self.executor_svid.expires_at <= now.astimezone(UTC):
+            raise EnterpriseAuthorizationError("ADAE execution workload SVID has expired")
+        if self.executor_svid.audience != (self.executor_svid_audience,):
+            raise EnterpriseAuthorizationError("ADAE execution workload SVID audience is invalid")
+
+    async def _load_principal_policy(self, principal: McpPrincipal) -> dict[str, Any]:
+        policy = await self.ledger.get_principal_policy(
+            tenant_id=principal.tenant_id,
+            principal_id=principal.subject,
+        )
+        if not isinstance(policy, Mapping):
+            raise _PolicyDenied("principal_policy_missing")
+        authorities = policy.get("authority_subjects")
+        capabilities = policy.get("capability_ceiling")
+        approvers = policy.get("approver_subjects")
+        organization_id = policy.get("organization_id")
+        if (
+            not isinstance(authorities, list)
+            or any(not isinstance(item, str) or not item for item in authorities)
+            or len(authorities) != len(set(authorities))
+            or not isinstance(capabilities, list)
+            or any(not isinstance(item, str) or not item for item in capabilities)
+            or len(capabilities) != len(set(capabilities))
+            or not isinstance(approvers, list)
+            or any(not isinstance(item, str) or not item for item in approvers)
+            or not isinstance(organization_id, str)
+            or not organization_id
+        ):
+            raise EnterpriseAuthorizationError("tenant principal policy has an invalid schema")
+        return {
+            "authority_subjects": frozenset(authorities),
+            "capability_ceiling": frozenset(capabilities),
+            "approver_subjects": frozenset(approvers),
+            "organization_id": organization_id,
+            "updated_at": policy.get("updated_at"),
+        }
+
+    async def _verify_chain(
+        self,
+        *,
+        principal: McpPrincipal,
+        chain: tuple[Mapping[str, Any], ...],
+        action: str,
+        resource: str,
+        audience: str,
+    ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, Any], dict[str, Any]]:
+        root_payload = chain[0].get("payload")
+        terminal_payload = chain[-1].get("payload")
+        if not isinstance(root_payload, Mapping) or not isinstance(terminal_payload, Mapping):
+            raise _PolicyDenied("invalid_delegation_chain")
+        root_issuer = root_payload.get("issuer")
+        if not isinstance(root_issuer, str) or not root_issuer:
+            raise _PolicyDenied("invalid_delegation_root")
+        policy = await self._load_principal_policy(principal)
+        if root_issuer not in policy["authority_subjects"]:
+            raise _PolicyDenied("root_authority_not_approved")
+        if action not in policy["capability_ceiling"]:
+            raise _PolicyDenied("action_outside_principal_capability_ceiling")
+        if terminal_payload.get("delegatee") != principal.subject:
+            raise _PolicyDenied("delegation_subject_does_not_match_authenticated_agent")
+        root_keys = await self.ledger.resolve_delegation_root_keys(
+            tenant_id=principal.tenant_id,
+            issuer=root_issuer,
+        )
+        verified_ids = verify_delegation_chain(
+            chain,
+            trusted_root_keys=root_keys,
+            expected_root_issuer=root_issuer,
+            expected_audience=audience,
+            required_action=action,
+            required_resource=resource,
+            now=self.clock(),
+            max_chain_length=16,
+        )
+        digests = tuple(delegation_digest(envelope) for envelope in chain)
+        if len(digests) != len(verified_ids):
+            raise EnterpriseAuthorizationError("delegation verifier returned an unexpected chain length")
+        return verified_ids, digests, policy, dict(terminal_payload)
+
+    async def _freshness(self, tenant_id: str):
+        self._assert_executor_identity_current()
+        consumer_keys = await self.ledger.get_active_revocation_consumer_keys(
+            tenant_id=tenant_id,
+            consumer_id=self.consumer_id,
+        )
+        if not consumer_keys:
+            raise RevocationFreshnessError("ADAE execution workload is not an active revocation consumer")
+        status = await self.ledger.get_revocation_freshness(
+            tenant_id=tenant_id,
+            consumer_id=self.consumer_id,
+        )
+        status.assert_fresh(
+            max_cache_age_seconds=self.max_revocation_cache_age_seconds,
+            now=self.clock(),
+        )
+        return status
+
+    def _verification_record(
+        self,
+        *,
+        request: McpActionRequest,
+        policy: Mapping[str, Any],
+        delegation_ids: tuple[str, ...],
+        delegation_digests: tuple[str, ...],
+        root_issuer: str,
+        terminal: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], str]:
+        identity = {
+            "spiffe_id": self.executor_svid.spiffe_id.value,
+            "trust_domain": self.executor_svid.spiffe_id.trust_domain,
+            "svid_audience": list(self.executor_svid.audience),
+            "svid_expires_at": int(self.executor_svid.expires_at.timestamp()),
+            "svid_key_id": self.executor_svid.key_id,
+            "svid_jti": self.executor_svid.jwt_id,
+        }
+        result_json = {
+            "profile": "adae-mcp-authorization/1",
+            "tenant_id": request.principal.tenant_id,
+            "principal_subject": request.principal.subject,
+            "oauth_client_id": request.principal.client_id,
+            "organization_id": policy["organization_id"],
+            "policy_updated_at": str(policy["updated_at"]),
+            "policy_version": self.policy_version,
+            "root_issuer": root_issuer,
+            "delegation_ids": list(delegation_ids),
+            "delegation_digests": list(delegation_digests),
+            "delegation_digest": request.delegation_digest,
+            "action": request.action,
+            "resource": request.resource,
+            "audience": request.audience,
+            "amount_minor": request.amount_minor,
+            "currency": request.currency or terminal.get("currency"),
+            "executor_spiffe_id": self.executor_svid.spiffe_id.value,
+        }
+        result_digest = sha256_json(result_json)
+        bundle_digest = sha256_json(
+            {
+                "request_id": request.request_id,
+                "principal_subject": request.principal.subject,
+                "delegation_digest": request.delegation_digest,
+                "action": request.action,
+                "resource": request.resource,
+                "audience": request.audience,
+            }
+        )
+        verification = {
+            "bundle_digest": bundle_digest,
+            "profile_version": "adae-mcp-authorization/1",
+            "trust_policy_version": self.policy_version,
+            "result_digest": result_digest,
+            "result_json": result_json,
+            "spiffe_identity": identity,
+        }
+        return verification, result_digest
+
+    def _decision(
+        self,
+        request: McpActionRequest,
+        *,
+        allowed: bool,
+        reason: str | None,
+        current_epoch: int = 0,
+        acknowledged_epoch: int = 0,
+        fresh: bool = False,
+        evidence: Mapping[str, Any] | None = None,
+        action_jti: str | None = None,
+        action_digest: str | None = None,
+    ) -> McpAuthorizationDecision:
+        payload = {
+            "request_id": request.request_id,
+            "tenant_id": request.principal.tenant_id,
+            "subject": request.principal.subject,
+            "client_id": request.principal.client_id,
+            "action": request.action,
+            "resource": request.resource,
+            "audience": request.audience,
+            "delegation_digest": request.delegation_digest,
+            "allowed": allowed,
+            "reason": reason,
+            "policy_version": self.policy_version,
+            "revocation_current_epoch": current_epoch,
+            "revocation_acknowledged_epoch": acknowledged_epoch,
+            "revocation_fresh": fresh,
+            "ledger_evidence": dict(evidence or {}),
+        }
+        return McpAuthorizationDecision(
+            allowed=allowed,
+            decision_id=str(uuid.uuid4()),
+            tenant_id=request.principal.tenant_id,
+            subject=request.principal.subject,
+            action=request.action,
+            resource=request.resource,
+            audience=request.audience,
+            delegation_digest=request.delegation_digest,
+            evidence_digest=sha256_json(payload),
+            policy_version=self.policy_version,
+            revocation_current_epoch=current_epoch,
+            revocation_acknowledged_epoch=acknowledged_epoch,
+            revocation_fresh=fresh,
+            reason=reason,
+            action_jti=action_jti,
+            action_digest=action_digest,
+        )
+
+    async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
+        try:
+            if (
+                isinstance(request.amount_minor, bool)
+                or not isinstance(request.amount_minor, int)
+                or request.amount_minor < 0
+                or request.amount_minor > 10**24 - 1
+            ):
+                raise _PolicyDenied("invalid_action_amount")
+            if request.currency is not None and (
+                not isinstance(request.currency, str)
+                or len(request.currency) != 3
+                or not request.currency.isascii()
+                or not request.currency.isalpha()
+                or not request.currency.isupper()
+            ):
+                raise _PolicyDenied("invalid_action_currency")
+            if request.amount_minor > 0 and not request.currency:
+                raise _PolicyDenied("action_currency_required")
+            verified_ids, digests, policy, terminal = await self._verify_chain(
+                principal=request.principal,
+                chain=request.delegation_chain,
+                action=request.action,
+                resource=request.resource,
+                audience=request.audience,
+            )
+            chain_currency = terminal.get("currency")
+            if request.currency is not None and request.currency != chain_currency:
+                raise _PolicyDenied("action_currency_exceeds_delegation")
+            if request.amount_minor > 0 and request.currency != chain_currency:
+                raise _PolicyDenied("action_currency_exceeds_delegation")
+            status = await self._freshness(request.principal.tenant_id)
+            revoked = await self.ledger.get_effective_revoked_digests(
+                tenant_id=request.principal.tenant_id,
+                delegation_digests=list(digests),
+            )
+            if revoked:
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason="delegation_revoked",
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=True,
+                    evidence={"revoked_digests": sorted(revoked)},
+                )
+            verification, result_digest = self._verification_record(
+                request=request,
+                policy=policy,
+                delegation_ids=verified_ids,
+                delegation_digests=digests,
+                root_issuer=str(request.delegation_chain[0]["payload"]["issuer"]),
+                terminal=terminal,
+            )
+            action_record = {
+                "jti": str(uuid.uuid4()),
+                "agent_id": request.principal.subject,
+                "delegation_digest": digests[-1],
+                "amount_minor": request.amount_minor,
+                "currency": request.currency or chain_currency,
+                "action": request.action,
+                "resource": request.resource,
+                "audience": request.audience,
+                "principal_subject": request.principal.subject,
+                "oauth_client_id": request.principal.client_id,
+                "request_id": request.request_id,
+            }
+            delegation_records = []
+            for envelope, digest in zip(request.delegation_chain, digests, strict=True):
+                body = envelope["payload"]
+                delegation_records.append(
+                    {
+                        "delegation_digest": digest,
+                        "max_calls": body["max_calls"],
+                        "max_spend_minor": body["max_spend_minor"],
+                        "currency": body["currency"],
+                    }
+                )
+            receipt = await self.ledger.consume_authorized_action(
+                tenant_id=request.principal.tenant_id,
+                nonce=uuid.uuid4().hex,
+                nonce_expires_at=self.clock() + timedelta(minutes=5),
+                action=action_record,
+                delegations=delegation_records,
+                consumer_id=self.consumer_id,
+                revoked_digests=list(digests),
+                verification=verification,
+            )
+            return self._decision(
+                request,
+                allowed=True,
+                reason=None,
+                current_epoch=status.current_epoch,
+                acknowledged_epoch=status.acknowledged_epoch,
+                fresh=True,
+                evidence={"receipt": receipt, "result_digest": result_digest},
+                action_jti=receipt["action_jti"],
+                action_digest=receipt["action_digest"],
+            )
+        except _PolicyDenied as exc:
+            return self._decision(request, allowed=False, reason=str(exc))
+        except (DelegationChainError, ValueError):
+            return self._decision(request, allowed=False, reason="invalid_or_unauthorized_delegation")
+        except (LedgerRejected, RevocationFreshnessError):
+            try:
+                status = await self.ledger.get_revocation_freshness(
+                    tenant_id=request.principal.tenant_id,
+                    consumer_id=self.consumer_id,
+                )
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason="revocation_or_atomic_ledger_rejection",
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=False,
+                )
+            except Exception:  # noqa: BLE001 - infrastructure failures must not produce an allow
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason="revocation_or_atomic_ledger_rejection",
+                )
+
+    async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
+        now = self.clock()
+        try:
+            terminal = request.delegation_chain[-1]["payload"]
+            actions = terminal.get("actions")
+            resources = terminal.get("resources")
+            audiences = terminal.get("audience")
+            if not all(isinstance(values, list) and values for values in (actions, resources, audiences)):
+                raise _PolicyDenied("invalid_delegation_chain")
+            action = min(actions)
+            resource = min(resources)
+            audience = min(audiences)
+            _verified_ids, digests, _policy, _terminal = await self._verify_chain(
+                principal=request.principal,
+                chain=request.delegation_chain,
+                action=action,
+                resource=resource,
+                audience=audience,
+            )
+            status = await self._freshness(request.principal.tenant_id)
+            revoked = await self.ledger.get_effective_revoked_digests(
+                tenant_id=request.principal.tenant_id,
+                delegation_digests=list(digests),
+            )
+            return McpRevocationStatus(
+                tenant_id=request.principal.tenant_id,
+                subject=request.principal.subject,
+                delegation_digest=request.delegation_digest,
+                state="revoked" if revoked else "clear",
+                current_epoch=status.current_epoch,
+                acknowledged_epoch=status.acknowledged_epoch,
+                fresh=True,
+                checked_at=status.checked_at.isoformat(),
+                reason="delegation_revoked" if revoked else None,
+            )
+        except (_PolicyDenied, DelegationChainError, ValueError):
+            return McpRevocationStatus(
+                tenant_id=request.principal.tenant_id,
+                subject=request.principal.subject,
+                delegation_digest=request.delegation_digest,
+                state="unknown",
+                current_epoch=0,
+                acknowledged_epoch=0,
+                fresh=False,
+                checked_at=now.isoformat(),
+                reason="delegation_or_policy_verification_failed",
+            )
+        except (LedgerRejected, RevocationFreshnessError):
+            try:
+                status = await self.ledger.get_revocation_freshness(
+                    tenant_id=request.principal.tenant_id,
+                    consumer_id=self.consumer_id,
+                )
+                return McpRevocationStatus(
+                    tenant_id=request.principal.tenant_id,
+                    subject=request.principal.subject,
+                    delegation_digest=request.delegation_digest,
+                    state="unknown",
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=False,
+                    checked_at=status.checked_at.isoformat(),
+                    reason="revocation_state_stale_or_incomplete",
+                )
+            except Exception:  # noqa: BLE001 - infrastructure failures must remain unknown
+                return McpRevocationStatus(
+                    tenant_id=request.principal.tenant_id,
+                    subject=request.principal.subject,
+                    delegation_digest=request.delegation_digest,
+                    state="unknown",
+                    current_epoch=0,
+                    acknowledged_epoch=0,
+                    fresh=False,
+                    checked_at=now.isoformat(),
+                    reason="revocation_backend_unavailable",
+                )
