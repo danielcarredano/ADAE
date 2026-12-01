@@ -253,3 +253,32 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
             token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
         )
     assert ledger_instances[0].closed
+
+
+def test_host_config_accepts_validated_supabase_database_url():
+    env = {
+        "SUPABASE_DB_URL": "postgresql://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=verify-full",
+        "ADAE_OIDC_ISSUER_URL": "https://id.example.net/",
+        "ADAE_OIDC_JWKS_URL": "https://id.example.net/jwks",
+        "ADAE_RESOURCE_SERVER_URL": "https://adae.example.net/mcp",
+        "ADAE_EXECUTOR_TRUST_DOMAIN": TRUST_DOMAIN,
+        "ADAE_EXECUTOR_SPIFFE_ID": SPIFFE_ID,
+        "ADAE_EXECUTOR_SVID_AUDIENCE": AUDIENCE,
+    }
+    config = ProductionHostConfig.from_env(env)
+    assert config.database_url == env["SUPABASE_DB_URL"]
+    assert "secret" not in repr(config)
+
+
+def test_host_config_rejects_supabase_transaction_pooler():
+    env = {
+        "SUPABASE_DB_URL": "postgresql://postgres:secret@aws-0-us-west-1.pooler.supabase.com:6543/postgres?sslmode=verify-full",
+        "ADAE_OIDC_ISSUER_URL": "https://id.example.net/",
+        "ADAE_OIDC_JWKS_URL": "https://id.example.net/jwks",
+        "ADAE_RESOURCE_SERVER_URL": "https://adae.example.net/mcp",
+        "ADAE_EXECUTOR_TRUST_DOMAIN": TRUST_DOMAIN,
+        "ADAE_EXECUTOR_SPIFFE_ID": SPIFFE_ID,
+        "ADAE_EXECUTOR_SVID_AUDIENCE": AUDIENCE,
+    }
+    with pytest.raises(ValueError, match="session-pooler port 5432"):
+        ProductionHostConfig.from_env(env)
