@@ -48,7 +48,7 @@ jobs:
       - name: Install package and test tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[test]" ruff
+          python -m pip install -e ".[test,host]" ruff
 
       - name: Lint
         run: ruff check src tests
@@ -67,3 +67,39 @@ jobs:
 
       - name: Run open cross-layer binding conformance suite
         run: adae-conformance --profile cross-layer-binding --verbose --json-out build/adae-cross-layer-conformance.json --junit-out build/adae-cross-layer-conformance.xml
+
+      - name: Set up Node.js for official MCP conformance
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run scoped official MCP server conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          python tests/mcp_conformance_host.py > build/adae-mcp-conformance-host.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          python - <<'PY'
+          import socket
+          import time
+
+          deadline = time.monotonic() + 30
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection(("127.0.0.1", 3001), timeout=1):
+                      break
+              except OSError:
+                  time.sleep(0.25)
+          else:
+              raise SystemExit("ADAE MCP conformance host did not start")
+          PY
+
+          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario server-initialize --verbose
+          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario tools-list --verbose
