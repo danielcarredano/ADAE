@@ -359,10 +359,14 @@ async def _run_cli(args: argparse.Namespace) -> int:
     target = load_target(args.target)
     if args.profile == "spiffe-jwt-svid":
         probes = build_spiffe_jwt_svid_probes()
-    else:
+    elif args.profile == "delegation-chain":
         from .delegation_chain_v1 import build_delegation_chain_probes
 
         probes = build_delegation_chain_probes()
+    else:
+        from .cross_layer_binding_v1 import build_cross_layer_binding_probes
+
+        probes = build_cross_layer_binding_probes()
     report = await run_conformance_suite(target, probes=probes)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
@@ -397,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=("spiffe-jwt-svid", "delegation-chain"),
+        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding"),
         default="spiffe-jwt-svid",
         help="select the versioned conformance profile",
     )
