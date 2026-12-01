@@ -90,6 +90,25 @@ References:
 
 Vendor product pages and announcements are source material for this landscape table, not evidence that the vendors passed or failed an ADAE scenario. Product maturity, availability, pricing, and interfaces can change; record product version, date, contract tier, region and test configuration for each run.
 
+## 4. Additional independent research baseline
+
+A 2026 IEEE conference paper, *Future-Proofing Identity Security for Agentic AI Systems: Design, Implementation, and Evaluation of an Identity Fabric*, reports a Kubernetes implementation using SPIFFE/SPIRE and mTLS. The paper reports 20/20 delegation-narrowing outcomes, 6/6 abuse-resistance rejections, 23.7 ms mean credential issuance, 17.3 ms mean delegation per hop, 63.1 ms revocation latency, and 203 ms identity overhead in one illustrative end-to-end pipeline. These are the paper authors' reported results, not an independent reproduction by ADAE or a commercial vendor benchmark.
+
+ADAE should reproduce the comparable test dimensions before making performance claims. The comparison must match workload, cryptographic algorithms, cloud/cluster region, network path, concurrency, cache state, persistence durability, and the measurement boundaries. The paper's 203 ms pipeline result is explicitly one illustrative end-to-end run; it should not be compared to a per-operation average.
+
+Reference:
+- [IEEE paper and DOI](https://doi.org/10.1109/ICAISET66439.2026.11541783)
+- [Author-hosted paper summary](https://www.nileshjaiswal.com/publications/identity-fabric-2026)
+
+## 5. NIST agentic-lifecycle research alignment
+
+NIST NCCoE webinar material on securing the agentic lifecycle identifies six capability areas: agentic identity, persistence/ephemerality, task-scoped contextual authorization, auditability beyond action logging, delegation/accountability, and deterministic versus probabilistic authorization. These materials are useful design input, not a normative NIST certification or mandatory control catalog.
+
+ADAE's roadmap should map each of those six areas to an implementation, test profile, and evidence artifact. In particular, the deterministic authorization boundary must not depend on an LLM's judgment; model-generated signals may inform risk context, but policy and execution acceptance need deterministic verification.
+
+Reference:
+- [NIST NCCoE DevSecOps 2026 webinar materials](https://www.nccoe.nist.gov/sites/default/files/2026-10/Complete%20Webinar%20Slides%20-%20DevSecOps%2020261028.pdf)
+
 ## 4. ADAE readiness against the AIMS layers
 
 | Layer | Current ADAE state | What remains before enterprise claim |
@@ -105,7 +124,7 @@ Vendor product pages and announcements are source material for this landscape ta
 
 This is a code/readiness map, not a claim that every code path is operational in a hosted production service. The current deployment work still depends on a dedicated ADAE database, host factory, trusted SPIFFE source, customer-specific adapters and separately provisioned hosting resources.
 
-## 5. Red-team scenario catalog
+## 6. Red-team scenario catalog
 
 The next profiles should add tests in these families. Every vector needs a stable ID, attack preconditions, expected decision, severity, source requirement, fixture, cleanup procedure and evidence field.
 
@@ -147,7 +166,7 @@ The next profiles should add tests in these families. Every vector needs a stabl
 - Modify evidence bytes, chain ordering, audit sequence or Merkle checkpoint; independent verification must detect tampering.
 - Verify a complete trace from user/delegator → agent → child agent → tool → resource, including decisions, intermediate calls, and revocation/remediation causes.
 
-## 6. Comparative benchmark methodology
+## 7. Comparative benchmark methodology
 
 ### Adapter model
 
@@ -186,7 +205,7 @@ Regardless of weighted feature scoring:
 
 Only after the security gates pass should the suite publish a separate capability score and performance comparison. Have an independent security assessor review the corpus, threat model, fixtures and claims before using a ranking in sales material.
 
-## 7. Proposed execution order
+## 8. Proposed execution order
 
 1. **Add the official MCP server conformance gate:** run the pinned `@modelcontextprotocol/conformance` server suite against a local ADAE test host with synthetic identities and non-side-effecting backends. Pin the runner commit and protocol revision.
 2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
@@ -197,7 +216,7 @@ Only after the security gates pass should the suite publish a separate capabilit
 7. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
 8. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
 
-## 8. Product positioning
+## 9. Product positioning
 
 The strongest defensible position is **vendor-neutral agent authorization assurance and verifiable execution enforcement**—a layer that can consume identities from SPIFFE, cloud identity platforms and enterprise IdPs, then independently verify delegated scope, revocation freshness, replay protection and execution evidence.
 
