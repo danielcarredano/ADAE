@@ -361,7 +361,7 @@ async def create_production_runtime(
             resource_server_url=config.resource_server_url,
             allow_insecure_localhost=config.allow_insecure_localhost,
             execution_gateway=gateway,
-            version="0.19.0",
+            version="0.20.0",
         )
         return ProductionHostRuntime(
             ledger=ledger,
