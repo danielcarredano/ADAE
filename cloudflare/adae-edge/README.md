@@ -1,6 +1,6 @@
 # ADAE Cloudflare edge gateway
 
-This Worker is an optional edge gate for a separately hosted ADAE Python MCP/ASGI service. It validates the Cloudflare Access JWT assertion (RS256 signature, exact team issuer, configured audience, expiry, and subject) before proxying only `/mcp` to a fixed HTTPS origin. The customer's OIDC bearer token is preserved for ADAE's own authorization checks; the Access assertion is removed before forwarding. The Worker adds `X-ADAE-Edge-Authorization` using the private shared secret. The Python origin requires this header by default, so a direct request to its public Railway URL cannot bypass Cloudflare Access.
+This Worker is an optional edge gate for a separately hosted ADAE Python MCP/ASGI service. It validates the Cloudflare Access JWT assertion (RS256 signature, exact team issuer, configured audience, expiry, and subject) before proxying `/mcp` and the exact OAuth metadata GET route `/.well-known/oauth-protected-resource/mcp` to a fixed HTTPS origin. Other paths are rejected. The customer's OIDC bearer token is preserved for ADAE's own authorization checks; the Access assertion is removed before forwarding. The Worker adds `X-ADAE-Edge-Authorization` using the private shared secret. The Python origin requires this header by default, so a direct request to its public Railway URL cannot bypass Cloudflare Access.
 
 ## Required Worker variables
 
@@ -13,7 +13,7 @@ Set `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `ADAE_ORIGIN` as Worker variab
 
 `/health/live` is an edge-process liveness response only; it does not prove the ADAE origin or database is ready. The MCP service remains responsible for OIDC authorization, tenant isolation, SPIFFE workload identity, revocation freshness, and execution policy. Access authentication is not a substitute for ADAE's own token verifier.
 
-The proxy streams request bodies and does not cache MCP traffic. It limits declared POST content length to 1 MiB, rejects other paths/methods, and does not follow origin redirects. Configure Cloudflare rate limiting/WAF rules separately. The origin should only accept traffic from the Worker/Cloudflare path and must not be directly exposed to untrusted clients.
+The proxy streams MCP request bodies and does not cache traffic. It limits declared MCP POST content length to 1 MiB, permits only GET on the metadata route, rejects other paths/methods, and does not follow origin redirects. Configure Cloudflare rate limiting/WAF rules separately. The origin should only accept traffic from the Worker/Cloudflare path and must not be directly exposed to untrusted clients.
 
 ## Local test
 
