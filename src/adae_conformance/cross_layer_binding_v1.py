@@ -14,7 +14,6 @@ from ada_ledger.delegation import sign_delegation
 
 from .runner import Probe
 
-
 PEER = "spiffe://example.org/ns/prod/gateway"
 APP_PRINCIPAL = "agent:payments"
 
