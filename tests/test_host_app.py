@@ -217,3 +217,8 @@ def test_edge_origin_auth_can_only_be_disabled_explicitly(monkeypatch):
     monkeypatch.delenv("ADAE_EDGE_SHARED_SECRET", raising=False)
     app = create_host_app_from_env()
     assert app._edge_secret is None
+
+
+def test_edge_secret_must_be_ascii_for_constant_time_comparison():
+    with pytest.raises(ValueError, match="ASCII"):
+        ManagedRuntimeASGI(lambda: None, edge_secret="界" * 32)
