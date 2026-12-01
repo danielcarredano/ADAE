@@ -240,7 +240,7 @@ The enterprise MCP authorization backend and receipt-verifying execution gateway
 
 During the TCP partition, one consumer remained at acknowledgement epoch 0 and failed the freshness gate while a second consumer advanced through epochs 1 and 2. After recovery, the delayed consumer received epoch 1 before epoch 2; the lost-ack retry did not duplicate the event-keyed downstream effect. These are local software tests, not independent security certification or proof of a deployed production service. Host restarts under sustained load, cross-region propagation and real customer execution adapters remain open. No production AWS, Supabase or Cloudflare resource was changed by this verification.
 
-GitHub Actions run #110 passed commit `58ecdc9` with 262 tests, all 103 conformance vectors and both scoped MCP scenarios. The current network-fault additions are newer than that commit and require their own CI run before they are considered CI-green.
+GitHub Actions run #110 passed commit `58ecdc9` with 262 tests, all 103 conformance vectors and both scoped MCP scenarios. GitHub Actions run #111 passed commit `7aa5502` with **263 tests**, lint and compilation, all 103 conformance vectors, and both scoped official MCP scenarios (1/1 each, zero failures and zero warnings). The TCP partition/recovery test is verified both locally and in CI.
 
 ## Open identity and delegation conformance
 

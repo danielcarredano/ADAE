@@ -71,9 +71,12 @@ PYTHON_BIN=.venv/bin/python ADAE_BENCHMARK_REPETITIONS=3 scripts/run_verificatio
 
 The script runs compile checks, Ruff, all pytest tests, warms each profile once, runs the four conformance profiles for the configured number of repetitions, and writes redacted JSON/JUnit reports plus `build/verification/benchmark-summary.json`.
 
+## GitHub CI verification
+
+GitHub Actions run **#111** passed the exact network-fault milestone commit `7aa55027fa43991d2e475866f269d9f0860aada726f7d87c1bfc37a59d8e4f17`. CI reported 263 Python/PostgreSQL tests passed in 18.14 seconds, Ruff and compile checks passed, all 103 conformance vectors passed, and both scoped upstream MCP scenarios passed 1/1 with zero failures and zero warnings.
+
 ## Not yet verified
 
-- Current draft PR CI after the TCP fault test (the previous green run #110 predates this commit).
 - Host restarts with independent pools under sustained load and crash injection at every durable boundary.
 - X.509-SVID/mTLS peer extraction from a real TLS socket and SPIRE integration.
 - Full MCP tool-invocation and execution-receipt conformance beyond the two scoped upstream scenarios.
