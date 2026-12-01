@@ -93,9 +93,11 @@ export async function handleRequest(request, env, fetcher = fetch) {
   if (incoming.pathname === "/health/live" && request.method === "GET") {
     return new Response("ok", { headers: { "cache-control": "no-store" } });
   }
-  if (incoming.pathname !== "/mcp" || !["POST", "GET", "DELETE"].includes(request.method)) return jsonError(404, "not_found");
+  const isMcpRoute = incoming.pathname === "/mcp";
+  const isResourceMetadataRoute = incoming.pathname === "/.well-known/oauth-protected-resource/mcp";
+  if ((!isMcpRoute && !isResourceMetadataRoute) || (isMcpRoute && !["POST", "GET", "DELETE"].includes(request.method)) || (isResourceMetadataRoute && request.method !== "GET")) return jsonError(404, "not_found");
   const length = Number(request.headers.get("content-length") || "0");
-  if (request.method === "POST" && length > MAX_POST_BYTES) return jsonError(413, "request_too_large");
+  if (isMcpRoute && request.method === "POST" && length > MAX_POST_BYTES) return jsonError(413, "request_too_large");
   const edgeSecret = env.ADAE_EDGE_SHARED_SECRET;
   if (typeof edgeSecret !== "string" || new TextEncoder().encode(edgeSecret).length < 32) return jsonError(503, "edge_origin_auth_not_configured");
   const assertion = request.headers.get("cf-access-jwt-assertion");
@@ -107,7 +109,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
   } catch {
     return jsonError(503, "edge_origin_not_configured");
   }
-  origin.pathname = "/mcp";
+  origin.pathname = incoming.pathname;
   origin.search = incoming.search;
   const headers = new Headers(request.headers);
   headers.delete("cf-access-jwt-assertion");
