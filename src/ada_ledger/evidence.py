@@ -38,6 +38,7 @@ def _verify_receipt(item: Mapping[str, Any]) -> dict[str, Any]:
     if (
         not isinstance(digests, list)
         or not digests
+        or any(not isinstance(digest, str) or not digest for digest in digests)
         or len(digests) != len(set(digests))
         or action.get("delegation_digest") != digests[-1]
     ):
@@ -129,6 +130,7 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
             if (
                 attempt.get("action_jti") != receipt["action_jti"]
                 or attempt.get("action_digest") != receipt["action_digest"]
+                or not isinstance(attempt.get("status"), str)
                 or attempt.get("status") not in {"claimed", "succeeded", "failed", "indeterminate"}
             ):
                 raise EvidenceVerificationError("execution_attempt_receipt_binding_mismatch")

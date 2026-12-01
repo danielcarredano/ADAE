@@ -1,0 +1,55 @@
+{
+  "evidence_version": "1.0",
+  "date": "2026-12-01",
+  "milestone": "clean-room-chaos-fuzz-v1",
+  "environment": {
+    "runner": "ParallelSandbox isolated microVM",
+    "database": "PostgreSQL 17.12 disposable container with tmpfs storage",
+    "python": "3.11.2",
+    "external_credentials_used": false,
+    "cloud_accounts_used": [],
+    "production_resources_modified": false
+  },
+  "results": {
+    "full_pytest": {"passed": 350, "failed": 0, "skipped": 0},
+    "hypothesis_generated_cases": 3050,
+    "hypothesis_failures": 0,
+    "tls_rotation_stress": {
+      "successful_mtls_requests": 512,
+      "concurrent_request_tasks": 32,
+      "server_svid_refreshes": 8,
+      "post_outage_new_connections_rejected": 12,
+      "mixed_identity_observations": 0
+    },
+    "postgres_concurrency": {
+      "concurrent_workers": 16,
+      "accepted_actions": 1,
+      "rejected_actions": 15,
+      "final_parent_usage_count": 1,
+      "final_accepted_action_count": 1
+    },
+    "bootstrap": {
+      "passed": true,
+      "tables": 32,
+      "rls_policies": 32,
+      "functions": 37
+    },
+    "conformance": {
+      "profile_runs": 12,
+      "vectors_passed": 309,
+      "vectors_failed": 0,
+      "adapter_errors": 0
+    },
+    "official_mcp": {
+      "scenarios_passed": 2,
+      "scenarios_failed": 0,
+      "warnings": 0
+    },
+    "ruff": "passed",
+    "compileall": "passed"
+  },
+  "benchmark_caveat": "Conformance latency values are local in-process reference-verifier measurements; they are not end-to-end service performance or comparative vendor benchmarks.",
+  "provider_live_tests": "not-run; provider scenario corpus remains plan-only",
+  "spire_under_load": "not-run; this stress test uses an in-memory workload API fixture and real loopback mTLS sockets",
+  "production_readiness": "not-established"
+}

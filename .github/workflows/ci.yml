@@ -1,10 +1,10 @@
 name: ADAE CI
 
 on:
+  # Run on every target branch: milestone PRs are intentionally stacked and
+  # must receive the same required validation as PRs targeting main.
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -55,6 +55,9 @@ jobs:
 
       - name: Compile
         run: python -m compileall -q src tests
+
+      - name: Parser/verifier property fuzzing and live TLS rotation stress
+        run: pytest -q -rs --hypothesis-show-statistics tests/test_parser_verifier_fuzz.py tests/test_x509_tls_rotation.py
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
