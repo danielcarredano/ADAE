@@ -149,12 +149,18 @@ class ProductionHostConfig:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> ProductionHostConfig:
         env = os.environ if environ is None else environ
+        if env.get("SUPABASE_DB_URL"):
+            from .supabase import SupabasePostgresConfig
+
+            SupabasePostgresConfig.from_env(env)
         required = (
-            "ADAE_DATABASE_URL", "ADAE_OIDC_ISSUER_URL", "ADAE_OIDC_JWKS_URL",
+            "ADAE_OIDC_ISSUER_URL", "ADAE_OIDC_JWKS_URL",
             "ADAE_RESOURCE_SERVER_URL", "ADAE_EXECUTOR_TRUST_DOMAIN",
             "ADAE_EXECUTOR_SPIFFE_ID", "ADAE_EXECUTOR_SVID_AUDIENCE",
         )
         missing = [name for name in required if not env.get(name)]
+        if not (env.get("SUPABASE_DB_URL") or env.get("ADAE_DATABASE_URL")):
+            missing.insert(0, "SUPABASE_DB_URL (or ADAE_DATABASE_URL)")
         if missing:
             raise HostIntegrationError("missing required host settings: " + ", ".join(missing))
 
@@ -175,7 +181,7 @@ class ProductionHostConfig:
                 raise HostIntegrationError(f"{name} must be an integer") from exc
 
         cfg = cls(
-            database_url=env["ADAE_DATABASE_URL"],
+            database_url=env.get("SUPABASE_DB_URL") or env["ADAE_DATABASE_URL"],
             oidc_issuer_url=env["ADAE_OIDC_ISSUER_URL"],
             oidc_jwks_url=env["ADAE_OIDC_JWKS_URL"],
             resource_server_url=env["ADAE_RESOURCE_SERVER_URL"],
@@ -355,7 +361,7 @@ async def create_production_runtime(
             resource_server_url=config.resource_server_url,
             allow_insecure_localhost=config.allow_insecure_localhost,
             execution_gateway=gateway,
-            version="0.17.0",
+            version="0.18.0",
         )
         return ProductionHostRuntime(
             ledger=ledger,
