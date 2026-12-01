@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from datetime import UTC, datetime, timedelta
@@ -9,6 +10,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from ada_ledger.host import ManagedRuntimeASGI
 from ada_ledger.host_runtime import (
     FileSpiffeJwtSvidSource,
     HostIntegrationError,
@@ -175,6 +177,9 @@ class FakeLedger:
         assert require_tls is False
         return {"postgres_version_num": 170000, "tls_active": False}
 
+    async def health_check(self):
+        return True
+
     async def get_principal_policy(self, **_kwargs): pass
     async def resolve_delegation_root_keys(self, **_kwargs): pass
     async def get_effective_revoked_digests(self, **_kwargs): pass
@@ -282,3 +287,30 @@ def test_host_config_rejects_supabase_transaction_pooler():
     }
     with pytest.raises(ValueError, match="session-pooler port 5432"):
         ProductionHostConfig.from_env(env)
+
+
+@pytest.mark.asyncio
+async def test_managed_host_forwards_real_mcp_lifespan_and_closes_database_pool():
+    runtime = await create_production_runtime(
+        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(), ledger_factory=FakeLedger,
+    )
+    app = ManagedRuntimeASGI(lambda: runtime)
+    incoming = asyncio.Queue()
+    outgoing = asyncio.Queue()
+
+    async def receive():
+        return await incoming.get()
+
+    async def send(message):
+        await outgoing.put(message)
+
+    serving = asyncio.create_task(app({"type": "lifespan"}, receive, send))
+    await incoming.put({"type": "lifespan.startup"})
+    startup = await asyncio.wait_for(outgoing.get(), timeout=5)
+    assert startup["type"] == "lifespan.startup.complete"
+    await incoming.put({"type": "lifespan.shutdown"})
+    shutdown = await asyncio.wait_for(outgoing.get(), timeout=5)
+    assert shutdown["type"] == "lifespan.shutdown.complete"
+    await serving
+    assert runtime.ledger.closed is True
