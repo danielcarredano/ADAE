@@ -50,8 +50,8 @@ class ManagedRuntimeASGI:
     def __init__(self, runtime_factory: RuntimeFactory, *, edge_secret: str | None = None) -> None:
         if not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
-        if edge_secret is not None and (not isinstance(edge_secret, str) or len(edge_secret.encode('utf-8')) < 32):
-            raise ValueError('edge_secret must contain at least 32 UTF-8 bytes')
+        if edge_secret is not None and (not isinstance(edge_secret, str) or not edge_secret.isascii() or len(edge_secret) < 32):
+            raise ValueError('edge_secret must contain at least 32 ASCII characters')
         self._runtime_factory = runtime_factory
         self._edge_secret = edge_secret
         self._runtime: ProductionHostRuntime | Any | None = None
@@ -188,8 +188,8 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
     if edge_auth_required not in {"true", "false"}:
         raise HostStartupError("ADAE_REQUIRE_EDGE_AUTH must be true or false")
     edge_secret = os.environ.get("ADAE_EDGE_SHARED_SECRET")
-    if edge_auth_required == "true" and (edge_secret is None or len(edge_secret.encode("utf-8")) < 32):
-        raise HostStartupError("ADAE_EDGE_SHARED_SECRET must contain at least 32 UTF-8 bytes when edge authorization is required")
+    if edge_auth_required == "true" and (edge_secret is None or not edge_secret.isascii() or len(edge_secret) < 32):
+        raise HostStartupError("ADAE_EDGE_SHARED_SECRET must contain at least 32 ASCII characters when edge authorization is required")
     return ManagedRuntimeASGI(
         load_runtime_factory(specification),
         edge_secret=edge_secret if edge_auth_required == "true" else None,
