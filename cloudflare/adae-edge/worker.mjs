@@ -40,7 +40,9 @@ async function verifyAccessAssertion(token, env, fetcher = fetch) {
   const issuer = `https://${teamDomain}`;
   if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.some((item) => constantTimeEqual(item, audience))) return false;
   const now = Math.floor(Date.now() / 1000);
-  if (!Number.isInteger(claims.exp) || claims.exp <= now || (claims.nbf !== undefined && claims.nbf > now + 5)) return false;
+  if (!Number.isInteger(claims.exp) || claims.exp <= now) return false;
+  if (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now + 5)) return false;
+  if (claims.iat !== undefined && (!Number.isInteger(claims.iat) || claims.iat > now + 5)) return false;
   if (typeof claims.sub !== "string" || !claims.sub) return false;
 
   let response;
@@ -80,7 +82,7 @@ function resolveOrigin(value) {
   } catch {
     throw new Error("ADAE_ORIGIN must be an absolute HTTPS URL");
   }
-  if (origin.protocol !== "https:" || origin.username || origin.password || origin.search || origin.hash) {
+  if (origin.protocol !== "https:" || origin.pathname !== "/" || origin.username || origin.password || origin.search || origin.hash) {
     throw new Error("ADAE_ORIGIN must be HTTPS and must not contain credentials, query, or fragment");
   }
   return origin;
@@ -94,6 +96,8 @@ export async function handleRequest(request, env, fetcher = fetch) {
   if (incoming.pathname !== "/mcp" || !["POST", "GET", "DELETE"].includes(request.method)) return jsonError(404, "not_found");
   const length = Number(request.headers.get("content-length") || "0");
   if (request.method === "POST" && length > MAX_POST_BYTES) return jsonError(413, "request_too_large");
+  const edgeSecret = env.ADAE_EDGE_SHARED_SECRET;
+  if (typeof edgeSecret !== "string" || new TextEncoder().encode(edgeSecret).length < 32) return jsonError(503, "edge_origin_auth_not_configured");
   const assertion = request.headers.get("cf-access-jwt-assertion");
   if (!(await verifyAccessAssertion(assertion, env, fetcher))) return jsonError(401, "access_denied");
 
@@ -107,6 +111,9 @@ export async function handleRequest(request, env, fetcher = fetch) {
   origin.search = incoming.search;
   const headers = new Headers(request.headers);
   headers.delete("cf-access-jwt-assertion");
+  headers.delete("x-adae-edge-authorization");
+  headers.set("x-adae-edge-authorization", edgeSecret);
+  headers.delete("host");
   for (const name of ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]) headers.delete(name);
   headers.set("cache-control", "no-store");
   const upstream = new Request(origin, {
