@@ -59,6 +59,13 @@ jobs:
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
 
+      - name: Verify clean Supabase bootstrap, RLS, and default ACLs
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h 127.0.0.1 -p 5432 -U postgres adae_bootstrap_test
+          ADAE_BOOTSTRAP_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/adae_bootstrap_test scripts/verify_supabase_bootstrap.sh
+
       - name: Run open SPIFFE JWT-SVID conformance suite
         run: adae-conformance --profile spiffe-jwt-svid --verbose --json-out build/adae-spiffe-conformance.json --junit-out build/adae-spiffe-conformance.xml
 

@@ -43,6 +43,8 @@ def _issue_cert(*, subject, public_key, issuer, issuer_key, is_ca: bool,
         .not_valid_before(not_before.replace(tzinfo=None))
         .not_valid_after(not_after.replace(tzinfo=None))
         .add_extension(x509.BasicConstraints(ca=is_ca, path_length=1 if is_ca else None), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()), critical=False)
     )
     if is_ca:
         builder = builder.add_extension(
@@ -107,6 +109,8 @@ class Pki:
             .not_valid_before((now - timedelta(days=10)).replace(tzinfo=None))
             .not_valid_after((now + timedelta(days=365)).replace(tzinfo=None))
             .add_extension(x509.BasicConstraints(ca=True, path_length=1), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), critical=False)
             .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
                           key_encipherment=False, data_encipherment=False, key_agreement=False,
                           key_cert_sign=True, crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
@@ -187,7 +191,7 @@ async def test_live_mtls_rejects_trusted_certificate_with_wrong_spiiffe_identity
     verifier = SpiffeX509SvidVerifier(
         trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
     )
-    with pytest.raises(SpiffeX509SvidError, match="does not match"):
+    with pytest.raises(SpiffeX509SvidError, match="allowlist"):
         await _exercise_peer(verifier, pki)
 
 
@@ -231,3 +235,333 @@ async def test_live_mtls_requires_client_certificate(tmp_path: Path):
     )
     with pytest.raises((ssl.SSLError, ConnectionError, OSError)):
         await _exercise_peer(verifier, pki, include_client_cert=False)
+
+
+def _asgi_tls_scope(pki: Pki, *, spec_version: str = "0.3"):
+    return {
+        "type": "http",
+        "extensions": {
+            "tls": {
+                "spec_version": spec_version,
+                "client_cert_chain": [pki.client_cert.read_text(encoding="ascii")],
+            },
+        },
+        "headers": [(b"x-spiffe-id", b"spiffe://example.org/ns/attacker/sa/header-only")],
+        "state": {},
+    }
+
+
+def test_asgi_tls_extension_verifies_peer_chain_and_ignores_identity_headers(tmp_path: Path):
+    pki = Pki(tmp_path)
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem,
+        trust_domain=TRUST_DOMAIN,
+        allowed_spiffe_ids=(SPIFFE_ID,),
+    )
+    scope = _asgi_tls_scope(pki)
+    verified = verifier.verify_asgi_tls_scope(scope)
+    assert verified.spiffe_id.value == SPIFFE_ID
+    assert scope["headers"][0][1].decode() != verified.spiffe_id.value
+    assert len(verified.sha256_fingerprint) == 64
+
+
+def test_asgi_tls_extension_enforces_allowlist_for_multiple_workloads(tmp_path: Path):
+    pki = Pki(tmp_path, client_id="spiffe://example.org/ns/staging/sa/agent")
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem,
+        trust_domain=TRUST_DOMAIN,
+        allowed_spiffe_ids=(SPIFFE_ID, "spiffe://example.org/ns/production/sa/another-agent"),
+    )
+    with pytest.raises(SpiffeX509SvidError, match="allowlist"):
+        verifier.verify_asgi_tls_scope(_asgi_tls_scope(pki))
+
+
+def test_asgi_tls_extension_requires_v03_and_live_certificate_chain(tmp_path: Path):
+    pki = Pki(tmp_path)
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
+    )
+    old_spec = _asgi_tls_scope(pki, spec_version="0.2")
+    with pytest.raises(SpiffeX509SvidError, match="0.3"):
+        verifier.verify_asgi_tls_scope(old_spec)
+    no_tls = {"type": "http", "extensions": {}, "headers": []}
+    with pytest.raises(SpiffeX509SvidError, match="TLS transport"):
+        verifier.verify_asgi_tls_scope(no_tls)
+    no_peer = _asgi_tls_scope(pki)
+    no_peer["extensions"]["tls"]["client_cert_chain"] = []
+    with pytest.raises(SpiffeX509SvidError, match="did not present"):
+        verifier.verify_asgi_tls_scope(no_peer)
+
+
+def test_asgi_tls_extension_rejects_chain_from_untrusted_root(tmp_path: Path):
+    pki = Pki(tmp_path, separate_client_ca=True)
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
+    )
+    with pytest.raises(SpiffeX509SvidError, match="pinned SPIFFE bundle"):
+        verifier.verify_asgi_tls_scope(_asgi_tls_scope(pki))
+
+
+@pytest.mark.asyncio
+async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp_path: Path):
+    import socket
+
+    from anycorn import serve
+    from anycorn.config import Config
+
+    from ada_ledger.host import ManagedRuntimeASGI
+
+    pki = Pki(tmp_path)
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
+    )
+
+    class FakeLedger:
+        async def health_check(self):
+            return True
+
+    class FakeRuntime:
+        def __init__(self):
+            self.ledger = FakeLedger()
+            self.received_scope = None
+
+        async def app(self, scope, receive, send):
+            if scope["type"] == "lifespan":
+                while True:
+                    event = await receive()
+                    if event["type"] == "lifespan.startup":
+                        await send({"type": "lifespan.startup.complete"})
+                    elif event["type"] == "lifespan.shutdown":
+                        await send({"type": "lifespan.shutdown.complete"})
+                        return
+            else:
+                self.received_scope = scope
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"accepted"})
+
+        async def close(self):
+            return None
+
+    runtime = FakeRuntime()
+    app = ManagedRuntimeASGI(lambda: runtime, transport_peer_verifier=verifier)
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    config = Config()
+    config.bind = [f"127.0.0.1:{port}"]
+    config.certfile = str(pki.server_cert)
+    config.keyfile = str(pki.server_key)
+    config.ca_certs = str(pki.root_file)
+    config.verify_mode = ssl.CERT_REQUIRED
+    config.alpn_protocols = ["http/1.1"]
+    stopped = asyncio.Event()
+    serving = asyncio.create_task(serve(app, config, shutdown_trigger=stopped.wait))
+
+    client_context = _client_context(pki)
+    writer = None
+    try:
+        last_error = None
+        for _ in range(50):
+            try:
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", port, ssl=client_context, server_hostname="localhost",
+                )
+                break
+            except (OSError, ssl.SSLError) as exc:
+                last_error = exc
+                await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("Anycorn mTLS listener did not become available") from last_error
+        writer.write(
+            b"GET /mcp HTTP/1.1\r\nHost: localhost\r\n"
+            b"X-SPIFFE-ID: spiffe://example.org/ns/attacker/sa/header-only\r\n"
+            b"Connection: close\r\n\r\n"
+        )
+        await writer.drain()
+        response = await asyncio.wait_for(reader.read(), timeout=5)
+        assert response.startswith(b"HTTP/1.1 200")
+        assert b"8\r\naccepted\r\n" in response
+        peer = runtime.received_scope["state"]["adae_verified_transport_peer"]
+        assert peer.spiffe_id.value == SPIFFE_ID
+        assert peer.spiffe_id.value != "spiffe://example.org/ns/attacker/sa/header-only"
+    finally:
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
+        stopped.set()
+        await asyncio.wait_for(serving, timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_anycorn_mtls_host_rejects_trusted_certificate_with_non_allowlisted_spiiffe_id(tmp_path: Path):
+    import socket
+
+    from anycorn import serve
+    from anycorn.config import Config
+
+    from ada_ledger.host import ManagedRuntimeASGI
+
+    pki = Pki(tmp_path, client_id="spiffe://example.org/ns/staging/sa/other")
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
+    )
+
+    class FakeLedger:
+        async def health_check(self):
+            return True
+
+    class FakeRuntime:
+        def __init__(self):
+            self.ledger = FakeLedger()
+            self.called = False
+
+        async def app(self, scope, receive, send):
+            if scope["type"] == "lifespan":
+                while True:
+                    event = await receive()
+                    if event["type"] == "lifespan.startup":
+                        await send({"type": "lifespan.startup.complete"})
+                    elif event["type"] == "lifespan.shutdown":
+                        await send({"type": "lifespan.shutdown.complete"})
+                        return
+            self.called = True
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"should-not-run"})
+
+        async def close(self):
+            return None
+
+    runtime = FakeRuntime()
+    app = ManagedRuntimeASGI(lambda: runtime, transport_peer_verifier=verifier)
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    config = Config()
+    config.bind = [f"127.0.0.1:{port}"]
+    config.certfile = str(pki.server_cert)
+    config.keyfile = str(pki.server_key)
+    config.ca_certs = str(pki.root_file)
+    config.verify_mode = ssl.CERT_REQUIRED
+    config.alpn_protocols = ["http/1.1"]
+    stopped = asyncio.Event()
+    serving = asyncio.create_task(serve(app, config, shutdown_trigger=stopped.wait))
+    writer = None
+    try:
+        last_error = None
+        for _ in range(50):
+            try:
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", port, ssl=_client_context(pki), server_hostname="localhost",
+                )
+                break
+            except (OSError, ssl.SSLError) as exc:
+                last_error = exc
+                await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("Anycorn mTLS listener did not become available") from last_error
+        writer.write(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        response = await asyncio.wait_for(reader.read(), timeout=5)
+        assert response.startswith(b"HTTP/1.1 403")
+        assert runtime.called is False
+    finally:
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
+        stopped.set()
+        await asyncio.wait_for(serving, timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_anycorn_mtls_host_requires_a_client_certificate(tmp_path: Path):
+    import socket
+
+    from anycorn import serve
+    from anycorn.config import Config
+
+    from ada_ledger.host import ManagedRuntimeASGI
+
+    pki = Pki(tmp_path)
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem, trust_domain=TRUST_DOMAIN, expected_spiffe_id=SPIFFE_ID,
+    )
+    runtime = type("Runtime", (), {"ledger": type("Ledger", (), {"health_check": lambda self: True})(),
+                                   "app": None, "close": lambda self: None})()
+    async def inner_app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            while True:
+                event = await receive()
+                if event["type"] == "lifespan.startup":
+                    await send({"type": "lifespan.startup.complete"})
+                elif event["type"] == "lifespan.shutdown":
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"should-not-run"})
+    runtime.app = inner_app
+    async def close_runtime():
+        return None
+    runtime.close = close_runtime
+    app = ManagedRuntimeASGI(lambda: runtime, transport_peer_verifier=verifier)
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    config = Config()
+    config.bind = [f"127.0.0.1:{port}"]
+    config.certfile = str(pki.server_cert)
+    config.keyfile = str(pki.server_key)
+    config.ca_certs = str(pki.root_file)
+    config.verify_mode = ssl.CERT_REQUIRED
+    config.alpn_protocols = ["http/1.1"]
+    stopped = asyncio.Event()
+    serving = asyncio.create_task(serve(app, config, shutdown_trigger=stopped.wait))
+    writer = None
+    try:
+        no_cert_context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(pki.root_file))
+        with pytest.raises((ssl.SSLError, OSError, ConnectionError)):
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", port, ssl=no_cert_context, server_hostname="localhost",
+            )
+            writer.write(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            await writer.drain()
+            await asyncio.wait_for(reader.read(), timeout=3)
+    finally:
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
+        stopped.set()
+        await asyncio.wait_for(serving, timeout=10)
+
+
+def test_host_factory_loads_mtls_identity_and_trust_files(tmp_path: Path, monkeypatch):
+    from ada_ledger.host import create_host_app_from_env
+
+    pki = Pki(tmp_path)
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_CERTFILE", str(pki.server_cert))
+    monkeypatch.setenv("ADAE_MTLS_SERVER_KEYFILE", str(pki.server_key))
+    monkeypatch.setenv("ADAE_MTLS_CA_FILE", str(pki.root_file))
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", TRUST_DOMAIN)
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", SPIFFE_ID)
+    app = create_host_app_from_env()
+    assert app._transport_peer_verifier is not None
+    assert app._transport_peer_verifier.allowed_spiffe_ids == frozenset({SPIFFE_ID})
+
+
+def test_host_factory_rejects_group_world_accessible_mtls_private_key(tmp_path: Path, monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    pki = Pki(tmp_path)
+    pki.server_key.chmod(0o644)
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_CERTFILE", str(pki.server_cert))
+    monkeypatch.setenv("ADAE_MTLS_SERVER_KEYFILE", str(pki.server_key))
+    monkeypatch.setenv("ADAE_MTLS_CA_FILE", str(pki.root_file))
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", TRUST_DOMAIN)
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", SPIFFE_ID)
+    with pytest.raises(HostStartupError, match="private key"):
+        create_host_app_from_env()

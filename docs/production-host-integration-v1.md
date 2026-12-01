@@ -55,6 +55,30 @@ This does not treat `X-SPIFFE-ID`, `X-Forwarded-Client-Cert`, arbitrary ASGI sco
 
 The execution gateway also now distinguishes a failure of the second workload-identity check from an uncertain downstream result. If identity changes or fails validation after the durable claim but before the adapter method begins, ADAE records a terminal `failed` outcome and does not call the adapter. Only exceptions raised after adapter invocation begins are recorded as `indeterminate`, because the external effect may already have happened.
 
+### Supabase project bootstrap and migration history
+
+The repository now contains a Supabase CLI project under `supabase/`. Its migration files are mirrored byte-for-byte from the reviewed schema baseline and source SQL migrations, using the exact version/name history currently recorded in the connected ADAE Supabase project. The bootstrap starts from the existing Supabase-managed `auth.users` table and roles; it does not create or replace Supabase system schemas.
+
+The initial baseline and ordered ledger migrations create 32 ADAE public tables, 32 RLS policies and 37 functions. All ADAE tables have RLS enabled. The sequence/default-privilege hardening migration removes `anon` and `authenticated` access to three internal identity/audit sequences and revokes automatic grants for future `public` tables, sequences and functions. The local Supabase Data API config also sets `auto_expose_new_tables=false`. Two trigger functions introduced by execution enforcement now have pinned `search_path` values.
+
+The local-only `scripts/verify_supabase_bootstrap.sh` refuses non-local database hosts and refuses a database that already contains public base tables. It installs the Auth role stubs, schema baseline and every source migration, then checks table/RLS/policy counts, SECURITY DEFINER search paths, client RPC/table/sequence privileges and default ACLs. CI runs this against a separate disposable PostgreSQL 17 database. Do not point this verifier at the hosted project.
+
+Hosted connection configuration uses `SUPABASE_DB_URL` with a direct or session-pooler endpoint, port 5432 and `sslmode=verify-full`. Store the database password only in the hosting platform's secret manager; never commit the URL or password. The host performs schema/readiness checks but never applies migrations automatically. Use the checked-in Supabase CLI migration chain for controlled schema changes.
+
+### Production ASGI mTLS transport
+
+`ADAE_REQUIRE_MTLS=true` selects the pinned Anycorn 0.20.1 ASGI server instead of the default Uvicorn HTTP listener. The TLS server requires client certificates using `ADAE_MTLS_CA_FILE`; it serves its own HTTPS certificate/key from `ADAE_MTLS_SERVER_CERTFILE` and `ADAE_MTLS_SERVER_KEYFILE`. ADAE independently validates the peer certificate chain against the same pinned SPIFFE bundle using the cryptography X.509 path verifier, then checks the SPIFFE URI SAN against the exact comma-separated allowlist in `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS` and trust domain in `ADAE_TRANSPORT_TRUST_DOMAIN`. The resulting `VerifiedSpiffeX509Svid` is stored in the trusted ASGI request `scope['state']['adae_verified_transport_peer']` before the MCP app is invoked.
+
+Anycorn 0.20.1 emits the ASGI TLS extension's server-generated certificate chain but omits its `spec_version` field; the adapter accepts only that pinned server's recognizable TLS metadata shape and still requires a non-empty PEM peer chain. It does not read identity headers or forwarded client-certificate fields. The host's origin edge-secret check remains a separate control. Configure the TLS listener directly at the customer-controlled ingress or use an explicitly isolated private origin; do not put an untrusted TLS-terminating proxy in front of this listener.
+
+Required mTLS environment variables:
+
+- `ADAE_REQUIRE_MTLS=true`
+- `ADAE_MTLS_SERVER_CERTFILE`, `ADAE_MTLS_SERVER_KEYFILE`, `ADAE_MTLS_CA_FILE`
+- `ADAE_TRANSPORT_TRUST_DOMAIN`, `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS`
+
+Private key files must be regular files and not group/world accessible. Certificate and trust-bundle files must be regular files and not group/world writable. The host rejects symlinked or oversized identity files. A deployment must mount/rotate these files from its secret/workload-identity manager. The current patch does not yet implement a SPIRE Workload API client or automatic X.509-SVID rotation; it consumes mounted files and requires a controlled process restart or future in-process reload to rotate them.
+
 ### PostgreSQL: startup preflight, not migration automation
 
 `PostgresLedger.assert_runtime_schema_ready()` checks:
@@ -201,7 +225,7 @@ The local reference executors remain test fixtures. This runtime rejects them by
 - [ ] Configure OIDC issuer, JWKS, tenant UUID/client/scope claims and resource audience; test issuer, audience, expiry and revoked signing keys.
 - [ ] Provision a dedicated ADAE workload identity in the customer's SPIFFE trust domain and an audience-specific JWT-SVID; authenticate the trust bundle distribution path.
 - [ ] Mount projected token and bundle files read-only with token mode `0400`, or implement a protected SPIRE Workload API source.
-- [ ] For an existing project, apply outstanding migrations through 006 in its migration history; for a new clean Supabase install, replay the baseline once and apply post-snapshot migrations 002–006. Verify tenant RLS and service-role grants independently.
+- [ ] For an existing project, apply outstanding migrations through 006 in its migration history; for a new clean Supabase install, apply the checked-in ordered `supabase/migrations/` chain. Verify tenant RLS and service-role grants independently.
 - [ ] Connect with `sslmode=verify-full` and the managed database CA; confirm the runtime preflight reports TLS active and every required object present.
 - [ ] Register tenant root-authority keys, administrator/principal policy, revocation consumer keys and current acknowledgement watermarks.
 - [ ] Implement customer-owned idempotent adapters and test their failure/timeout reconciliation against a sandbox service.

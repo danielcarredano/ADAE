@@ -7,16 +7,16 @@ This record covers the current local working-tree verification for the ADAE draf
 ## Environment
 
 - Python: 3.11.2
-- PostgreSQL: 16, fresh disposable test database
+- PostgreSQL: 17.12, fresh disposable test database
 - Test host: Linux x86_64 sandbox, 2 vCPU and 8 GiB RAM
-- Region label: local sandbox in `ap-northeast-1`
+- Region label: local sandbox, benchmark label `us-east-1` (not a hosted AWS region)
 - ADAE package version label: 0.20.0
 
 ## Results
 
 | Gate | Result |
 |---|---:|
-| Complete Python + PostgreSQL suite | 270 passed; 0 failed; 32.08 s |
+| Complete Python + PostgreSQL suite | 281 passed; 0 failed; 29.40 s |
 | Repository-wide Ruff | Passed |
 | Python compile checks | Passed |
 | SPIFFE JWT-SVID profile | 22/22 per run; 3 runs |
@@ -29,10 +29,10 @@ This record covers the current local working-tree verification for the ADAE draf
 
 | Profile | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| SPIFFE JWT-SVID | 0.132 ms | 0.202 ms | 0.490 ms |
-| Delegation chain | 0.352 ms | 0.446 ms | 0.660 ms |
-| Cross-layer binding | 0.158 ms | 0.574 ms | 0.685 ms |
-| Revocation freshness | 0.026 ms | 0.163 ms | 0.215 ms |
+| SPIFFE JWT-SVID | 0.118 ms | 0.189 ms | 0.438 ms |
+| Delegation chain | 0.329 ms | 0.437 ms | 0.678 ms |
+| Cross-layer binding | 0.155 ms | 0.547 ms | 0.581 ms |
+| Revocation freshness | 0.023 ms | 0.161 ms | 0.207 ms |
 
 The latency percentiles aggregate the per-probe adapter-call durations across three warmed repetitions. The target is ADAE's in-process reference verifier. These figures do not include a network hop, cloud ingress, hosted database round trip, concurrent load, or customer execution adapter. They are not directly comparable to vendor marketing benchmarks or production service SLOs.
 
@@ -63,7 +63,7 @@ This is a deterministic TCP fault-proxy integration test, not a cross-region net
 Use a **new, empty, disposable PostgreSQL database** for each full run. The integration fixture applies the repository's migrations and writes test data; do not point it at customer, staging or production databases.
 
 ```bash
-python -m pip install -e ".[test]"
+python -m pip install -e ".[test,host]"
 python -m pip install ruff
 export ADA_TEST_DATABASE_URL="postgresql://.../disposable-adae-test"
 PYTHON_BIN=.venv/bin/python ADAE_BENCHMARK_REPETITIONS=3 scripts/run_verification.sh
@@ -75,7 +75,7 @@ The script runs compile checks, Ruff, all pytest tests, warms each profile once,
 
 GitHub Actions run **#111** passed the exact network-fault milestone commit `7aa55027fa43991d2e475866f269d9f0860aada726f7d87c1bfc37a59d8e4f17`. CI reported 263 Python/PostgreSQL tests passed in 18.14 seconds, Ruff and compile checks passed, all 103 conformance vectors passed, and both scoped upstream MCP scenarios passed 1/1 with zero failures and zero warnings.
 
-GitHub Actions run **#113** passed the X.509-SVID/mTLS and execution-boundary milestone commit `e2b62e5eb63f358fa9620fe675a391c690bc1d35fbe650d22765fad1271ecf1f`. CI reported 270 Python/PostgreSQL tests passed in 33.54 seconds, Ruff and compile checks passed, all four conformance profiles passed (103 vectors), and both scoped upstream MCP scenarios passed (1/1 each, zero failures and zero warnings).
+GitHub Actions run **#113** passed the prior X.509-SVID/execution-boundary commit `e2b62e5eb63f358fa9620fe675a391c690bc1d35fbe650d22765fad1271ecf1f`: 270 Python/PostgreSQL tests, Ruff, compile, all 103 conformance vectors and both scoped MCP scenarios passed. Run **#114** passed its documentation-only follow-up.
 
 ## Live X.509-SVID and execution-boundary tests added
 
@@ -87,13 +87,34 @@ Execution hardening: after the durable execution claim and receipt validation, A
 
 The current ADAE ASGI host does not expose the transport `SSLObject` to application middleware automatically. Production use therefore still requires a customer-owned TLS transport integration or a separately secured proxy-to-origin identity channel; this patch does not trust forwarded identity headers. The verifier does not yet connect to SPIRE Workload API or implement CRL/OCSP revocation checking.
 
+
+## Production ASGI mTLS transport integration
+
+The production host now supports `ADAE_REQUIRE_MTLS=true`, selecting pinned Anycorn 0.20.1 instead of the default Uvicorn listener. Anycorn requires a TLS client certificate and emits the peer PEM certificate chain in its server-generated ASGI TLS extension. ADAE independently builds and verifies that chain against its pinned SPIFFE X.509 trust bundle, validates the single SPIFFE URI SAN, trust domain, certificate validity, client-auth EKU, digital-signature KeyUsage and configured exact SPIFFE workload allowlist. The verified object is placed in `scope['state']['adae_verified_transport_peer']` before the MCP app receives the request. The ASGI adapter accepts Anycorn 0.20.1's current TLS-extension shape (which omits `spec_version`) only when its TLS version, cipher-suite and server-certificate metadata are present and the peer certificate chain is non-empty. It does not trust identity headers or forwarded certificate headers.
+
+Real Anycorn listener tests cover a valid client with a forged `X-SPIFFE-ID` header, a trusted-but-non-allowlisted workload (HTTP 403 before the inner app is called), and a missing client certificate (TLS handshake rejected). Host configuration tests cover mounted cert/trust/key files and reject group/world-readable private keys. Targeted ASGI/host/Supabase tests: 44 passed.
+
+The transport identity is currently made available to downstream MCP/auth middleware as verified request state; this patch does not yet enforce the full cross-layer binding between the transport peer, a separate JWT-SVID and the application delegation principal on every MCP operation. Live SPIRE Workload API retrieval, rotation/reload and certificate revocation/OCSP/CRL handling remain open.
+
+## Supabase project bootstrap and security verification
+
+The connected project `xmqsatzatgzblfjmzexe` (dashboard label returned by the API: `New-project-Adae`, PostgreSQL 17.12, `us-east-1`) was healthy and empty before bootstrap: no public tables and no migration history. The reviewed 93,020-character Supabase schema snapshot was installed as the initial migration, followed by the seven existing ledger/authorization migrations and two security hardening migrations. The resulting project has 32 ADAE public tables, all 32 with RLS enabled, 32 policies and 37 ADAE functions. All table row counts are zero.
+
+Security verification after migration reported: zero unsafe `SECURITY DEFINER` search paths; zero direct ADAE RPC execution grants to `anon`/`authenticated`; zero client grants on internal ADAE sequences; zero `PUBLIC EXECUTE` default grants for future postgres-owned functions. Supabase's full issue scan returned no warnings after two execution trigger functions were given pinned search paths. The project migration history contains one duplicate idempotent `atomic_revocation_action_linearization` record from a repeated apply; it reapplies `CREATE OR REPLACE` definitions and did not create duplicate objects or alter data.
+
+The repository now has `supabase/config.jsonc` and a `supabase/migrations/` mirror aligned to the exact versions in the hosted migration history. `auto_expose_new_tables=false` is set for local Supabase development. `scripts/verify_supabase_bootstrap.sh` is local-only: it rejects non-local hosts and non-empty public schemas. On fresh disposable PostgreSQL 17.12, it applied the baseline and all source migrations, then passed checks for 32 tables, 32 RLS policies, all-table RLS, safe function paths, least-privilege client grants and hardened default ACLs. CI now runs this bootstrap gate on a separate disposable database. The current 281-test/ASGI/Supabase patch is locally verified; its CI run is pending publication.
+
+The ADAE host already accepts `SUPABASE_DB_URL` with `sslmode=verify-full` and a direct/session-pooler endpoint on port 5432. The hosted project database password was not added to source or deployment secrets, and the production ADAE host was not deployed.
+
 ## Not yet verified
 
 - Host restarts with independent pools under sustained load and crash injection at every durable boundary.
-- Live SPIRE Workload API integration and production mTLS transport wiring into the ADAE ASGI host; local TLS-socket X.509-SVID verification is now covered.
+- Full cross-layer binding enforcement that ties the live TLS peer, a separately verified JWT-SVID and the application delegation principal on every MCP request/tool operation.
 - Full MCP tool-invocation and execution-receipt conformance beyond the two scoped upstream scenarios.
 - Hosted end-to-end p50/p95/p99, concurrent throughput, time-to-deny, recovery SLOs and load saturation.
 - AWS AgentCore Identity, Google Agent Identity, Microsoft Entra Agent ID, Aembit or other vendor adapters run against the same versioned corpus and equivalent infrastructure.
+- Live SPIRE Workload API retrieval/rotation, in-process certificate reload and certificate revocation/OCSP/CRL handling.
+- Production ADAE host deployment and connection using a deployment-secret `SUPABASE_DB_URL`.
 - Independent third-party security assessment and signed certification report.
 
-No production service, Supabase project, AWS resource or Cloudflare deployment was created or modified during this verification.
+The ADAE Supabase project was intentionally bootstrapped with the reviewed initial schema and hardening migrations. No customer records were inserted, and no ADAE host, AWS resource or Cloudflare deployment was created or modified.

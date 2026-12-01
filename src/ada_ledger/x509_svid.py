@@ -9,6 +9,7 @@ from typing import Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
+from cryptography.x509 import verification
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from .interop import InteropCredentialError, SpiffeId, parse_spiffe_id
@@ -43,12 +44,18 @@ class SpiffeX509SvidVerifier:
         *,
         trust_bundle_pem: str | bytes,
         trust_domain: str,
-        expected_spiffe_id: str,
+        expected_spiffe_id: str | None = None,
+        allowed_spiffe_ids: tuple[str, ...] | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        expected = parse_spiffe_id(expected_spiffe_id)
-        if expected.trust_domain != trust_domain or not expected.path:
-            raise ValueError("expected SPIFFE ID must include a path in the configured trust domain")
+        configured_ids = tuple(allowed_spiffe_ids or (() if expected_spiffe_id is None else (expected_spiffe_id,)))
+        if not configured_ids:
+            raise ValueError("at least one allowed SPIFFE workload ID is required")
+        parsed_ids = tuple(parse_spiffe_id(value) for value in configured_ids)
+        if any(identity.trust_domain != trust_domain or not identity.path for identity in parsed_ids):
+            raise ValueError("allowed SPIFFE IDs must include paths in the configured trust domain")
+        if len({identity.value for identity in parsed_ids}) != len(parsed_ids):
+            raise ValueError("allowed SPIFFE IDs must be unique")
         if isinstance(trust_bundle_pem, bytes):
             try:
                 trust_bundle_pem = trust_bundle_pem.decode("ascii")
@@ -57,8 +64,21 @@ class SpiffeX509SvidVerifier:
         if not isinstance(trust_bundle_pem, str) or "-----BEGIN CERTIFICATE-----" not in trust_bundle_pem:
             raise ValueError("SPIFFE X.509 trust bundle must contain PEM certificates")
         self.trust_domain = trust_domain
-        self.expected_spiffe_id = expected.value
         self._trust_bundle_pem = trust_bundle_pem
+        self.allowed_spiffe_ids = frozenset(identity.value for identity in parsed_ids)
+        self.expected_spiffe_id = parsed_ids[0].value if len(parsed_ids) == 1 else None
+        try:
+            self._trust_roots = tuple(x509.load_pem_x509_certificates(trust_bundle_pem.encode("ascii")))
+        except (ValueError, TypeError) as exc:
+            raise ValueError("SPIFFE X.509 trust bundle contains invalid PEM certificates") from exc
+        if not self._trust_roots:
+            raise ValueError("SPIFFE X.509 trust bundle must contain at least one certificate")
+        for root in self._trust_roots:
+            try:
+                if not root.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+                    raise ValueError("SPIFFE X.509 trust bundle entries must be CA certificates")
+            except x509.ExtensionNotFound as exc:
+                raise ValueError("SPIFFE X.509 trust bundle CA certificate lacks BasicConstraints") from exc
         self._clock = clock or (lambda: datetime.now(UTC))
         self._server_context: ssl.SSLContext | None = None
 
@@ -93,10 +113,75 @@ class SpiffeX509SvidVerifier:
             raise SpiffeX509SvidError("TLS peer did not present a client certificate")
         return self._verify_leaf_certificate(certificate_der)
 
+    def verify_asgi_tls_scope(self, scope: Any) -> VerifiedSpiffeX509Svid:
+        """Validate the TLS peer chain exposed by the ASGI TLS extension 0.3.
+
+        The extension is populated by the TLS server from the accepted socket.
+        No HTTP header or forwarded certificate field is inspected. The first
+        PEM certificate is the leaf; the remainder are untrusted intermediates.
+        The chain is independently built to this verifier's pinned trust bundle.
+        """
+        if not isinstance(scope, dict) or scope.get("type") != "http":
+            raise SpiffeX509SvidError("a live ASGI HTTP TLS scope is required")
+        extensions = scope.get("extensions")
+        tls_extension = extensions.get("tls") if isinstance(extensions, dict) else None
+        if not isinstance(tls_extension, dict):
+            raise SpiffeX509SvidError("request did not arrive through a TLS transport")
+        spec_version = tls_extension.get("spec_version")
+        # Anycorn 0.20.1 emits the live chain but does not yet populate the
+        # ASGI 0.3 spec_version field. Its server-generated 0.2-shaped scope
+        # includes TLS version/cipher/server-cert metadata; accept that exact
+        # adapter contract while still requiring a real non-empty peer chain.
+        anycorn_compat = (
+            spec_version is None
+            and {"tls_version", "cipher_suite", "server_cert"}.issubset(tls_extension)
+        )
+        if spec_version != "0.3" and not anycorn_compat:
+            raise SpiffeX509SvidError("ASGI TLS extension 0.3 or the pinned Anycorn peer-chain adapter is required")
+        chain_pem = tls_extension.get("client_cert_chain")
+        if not isinstance(chain_pem, (list, tuple)) or not chain_pem:
+            raise SpiffeX509SvidError("TLS peer did not present a client certificate chain")
+        if any(not isinstance(item, str) or "-----BEGIN CERTIFICATE-----" not in item for item in chain_pem):
+            raise SpiffeX509SvidError("ASGI TLS peer certificate chain must be PEM encoded")
+        try:
+            certificates = tuple(
+                x509.load_pem_x509_certificate(item.encode("ascii")) for item in chain_pem
+            )
+            leaf, *intermediates = certificates
+            now = self._clock()
+            if now.tzinfo is None:
+                raise ValueError("clock must return a timezone-aware datetime")
+            now = now.astimezone(UTC)
+            verifier = (
+                verification.PolicyBuilder()
+                .store(verification.Store(self._trust_roots))
+                .time(now)
+                .build_client_verifier()
+            )
+            verifier.verify(leaf, intermediates)
+        except SpiffeX509SvidError:
+            raise
+        except (ValueError, TypeError, x509.DuplicateExtension, verification.VerificationError) as exc:
+            raise SpiffeX509SvidError("TLS peer certificate chain is not trusted by the pinned SPIFFE bundle") from exc
+        return self._validate_leaf_certificate(leaf, now)
+
     def _verify_leaf_certificate(self, certificate_der: bytes) -> VerifiedSpiffeX509Svid:
         try:
             certificate = x509.load_der_x509_certificate(certificate_der)
             now = self._clock()
+            if now.tzinfo is None:
+                raise ValueError("clock must return a timezone-aware datetime")
+            now = now.astimezone(UTC)
+            return self._validate_leaf_certificate(certificate, now)
+        except SpiffeX509SvidError:
+            raise
+        except (ValueError, x509.ExtensionNotFound, x509.DuplicateExtension) as exc:
+            raise SpiffeX509SvidError("TLS peer certificate is not a valid SPIFFE X.509-SVID") from exc
+
+    def _validate_leaf_certificate(
+        self, certificate: x509.Certificate, now: datetime
+    ) -> VerifiedSpiffeX509Svid:
+        try:
             if now.tzinfo is None:
                 raise ValueError("clock must return a timezone-aware datetime")
             now = now.astimezone(UTC)
@@ -121,8 +206,8 @@ class SpiffeX509SvidVerifier:
             identity = parse_spiffe_id(spiffe_uris[0])
             if identity.trust_domain != self.trust_domain:
                 raise SpiffeX509SvidError("TLS peer SPIFFE ID belongs to an untrusted trust domain")
-            if identity.value != self.expected_spiffe_id:
-                raise SpiffeX509SvidError("TLS peer SPIFFE ID does not match the configured workload")
+            if identity.value not in self.allowed_spiffe_ids:
+                raise SpiffeX509SvidError("TLS peer SPIFFE ID is not in the configured workload allowlist")
             fingerprint = certificate.fingerprint(hashes.SHA256())
             return VerifiedSpiffeX509Svid(
                 spiffe_id=identity,

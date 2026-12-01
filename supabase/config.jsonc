@@ -1,0 +1,16 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "adae-host-integration",
+  "api": {
+    "enabled": true,
+    "schemas": ["public", "graphql_public"],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 1000,
+    "auto_expose_new_tables": false
+  },
+  "db": {
+    "major_version": 17,
+    "migrations": {"enabled": true},
+    "seed": {"enabled": false}
+  }
+}

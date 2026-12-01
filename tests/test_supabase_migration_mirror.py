@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1]
+
+
+HOSTED_MIGRATION_MIRROR = {
+    "20261201091123_adae_initial_schema_bootstrap.sql": "database/baselines/adae_public_schema_snapshot.sql",
+    "20261201091219_shared_postgres_ledger_v2.sql": "migrations/202611300001_shared_postgres_ledger_v2.sql",
+    "20261201091227_distributed_delegation_revocation_transparency.sql": "migrations/202611300002_distributed_delegation_revocation_transparency.sql",
+    "20261201091235_revocation_ack_exact_epoch.sql": "migrations/202611300003_revocation_ack_exact_epoch.sql",
+    "20261201091249_atomic_revocation_action_linearization.sql": "migrations/202611300004_atomic_revocation_action_linearization.sql",
+    "20261201091302_revocation_consumer_outbox_v1.sql": "migrations/202611300005_revocation_consumer_outbox_v1.sql",
+    "20261201091310_execution_enforcement_v1.sql": "migrations/202611300006_execution_enforcement_v1.sql",
+    "20261201091315_ada_trust_anchor_challenge_deny_policy_v1.sql": "migrations/20261130180033_ada_trust_anchor_challenge_deny_policy_v1.sql",
+    "20261201091333_atomic_revocation_action_linearization.sql": "migrations/202611300004_atomic_revocation_action_linearization.sql",
+    "20261201091403_adae_restrict_internal_sequence_grants.sql": "migrations/20261201090408_adae_restrict_internal_sequence_grants.sql",
+    "20261201091426_adae_pin_execution_trigger_search_paths.sql": "migrations/20261201091426_adae_pin_execution_trigger_search_paths.sql",
+}
+
+
+def test_supabase_cli_migrations_match_exact_hosted_history_and_source_sql():
+    supabase_dir = ROOT / "supabase" / "migrations"
+    actual = {path.name for path in supabase_dir.glob("*.sql")}
+    assert actual == set(HOSTED_MIGRATION_MIRROR)
+    for target_name, source_relative in HOSTED_MIGRATION_MIRROR.items():
+        target = supabase_dir / target_name
+        source = ROOT / source_relative
+        assert target.read_bytes() == source.read_bytes(), f"Supabase migration drift: {target_name}"
+
+
+def test_local_supabase_data_api_does_not_auto_expose_new_tables():
+    config = (ROOT / "supabase" / "config.jsonc").read_text(encoding="utf-8")
+    api = config.split('"api": {', 1)[1].split('\n  },', 1)[0]
+    assert '"auto_expose_new_tables": false' in api

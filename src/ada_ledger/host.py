@@ -6,10 +6,15 @@ import inspect
 import logging
 import os
 import secrets
+import ssl
+import stat
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .host_runtime import ProductionHostRuntime
+from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +24,85 @@ class HostStartupError(RuntimeError):
 
 
 RuntimeFactory = Callable[[], ProductionHostRuntime | Awaitable[ProductionHostRuntime]]
+
+
+@dataclass(frozen=True, slots=True)
+class HostMtlsConfig:
+    server_certfile: str
+    server_keyfile: str
+    trust_bundle_file: str
+    verifier: SpiffeX509SvidVerifier
+
+
+def _read_host_identity_file(path_value: str, *, secret: bool, maximum_bytes: int = 512 * 1024) -> bytes:
+    path = Path(path_value)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise HostStartupError(f"ADAE mTLS identity file {path.name} is unavailable") from exc
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or not 1 <= info.st_size <= maximum_bytes:
+            raise HostStartupError(f"ADAE mTLS identity file {path.name} has an invalid type or size")
+        if secret and info.st_mode & 0o077:
+            raise HostStartupError(f"ADAE mTLS private key {path.name} must not be group/world accessible")
+        if not secret and info.st_mode & 0o022:
+            raise HostStartupError(f"ADAE mTLS trust/certificate file {path.name} must not be group/world writable")
+        chunks: list[bytes] = []
+        remaining = maximum_bytes + 1
+        while remaining:
+            chunk = os.read(descriptor, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        content = b"".join(chunks)
+        if len(content) > maximum_bytes:
+            raise HostStartupError(f"ADAE mTLS identity file {path.name} exceeds its size limit")
+        return content
+    finally:
+        os.close(descriptor)
+
+
+def _load_host_mtls_config(environ: dict[str, str] | os._Environ[str] | None = None) -> HostMtlsConfig | None:
+    env = os.environ if environ is None else environ
+    enabled = env.get("ADAE_REQUIRE_MTLS", "false").lower()
+    if enabled not in {"true", "false", "1", "0", "yes", "no"}:
+        raise HostStartupError("ADAE_REQUIRE_MTLS must be true or false")
+    if enabled not in {"true", "1", "yes"}:
+        return None
+    required = (
+        "ADAE_MTLS_SERVER_CERTFILE", "ADAE_MTLS_SERVER_KEYFILE",
+        "ADAE_MTLS_CA_FILE", "ADAE_TRANSPORT_TRUST_DOMAIN",
+        "ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS",
+    )
+    missing = [name for name in required if not env.get(name)]
+    if missing:
+        raise HostStartupError("missing mTLS host settings: " + ", ".join(missing))
+    certfile = env["ADAE_MTLS_SERVER_CERTFILE"]
+    keyfile = env["ADAE_MTLS_SERVER_KEYFILE"]
+    trust_file = env["ADAE_MTLS_CA_FILE"]
+    trust_bundle = _read_host_identity_file(trust_file, secret=False)
+    _read_host_identity_file(certfile, secret=False)
+    _read_host_identity_file(keyfile, secret=True)
+    allowed_ids = tuple(item.strip() for item in env["ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS"].split(",") if item.strip())
+    if not allowed_ids:
+        raise HostStartupError("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS must contain at least one SPIFFE ID")
+    try:
+        verifier = SpiffeX509SvidVerifier(
+            trust_bundle_pem=trust_bundle,
+            trust_domain=env["ADAE_TRANSPORT_TRUST_DOMAIN"],
+            allowed_spiffe_ids=allowed_ids,
+        )
+    except (ValueError, TypeError) as exc:
+        raise HostStartupError("ADAE mTLS SPIFFE trust settings are invalid") from exc
+    return HostMtlsConfig(
+        server_certfile=certfile,
+        server_keyfile=keyfile,
+        trust_bundle_file=trust_file,
+        verifier=verifier,
+    )
 
 
 def load_runtime_factory(specification: str) -> RuntimeFactory:
@@ -47,13 +131,20 @@ class ManagedRuntimeASGI:
     shuts down normally. Database readiness errors are intentionally generic.
     """
 
-    def __init__(self, runtime_factory: RuntimeFactory, *, edge_secret: str | None = None) -> None:
+    def __init__(
+        self,
+        runtime_factory: RuntimeFactory,
+        *,
+        edge_secret: str | None = None,
+        transport_peer_verifier: SpiffeX509SvidVerifier | None = None,
+    ) -> None:
         if not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
         if edge_secret is not None and (not isinstance(edge_secret, str) or not edge_secret.isascii() or len(edge_secret) < 32):
             raise ValueError('edge_secret must contain at least 32 ASCII characters')
         self._runtime_factory = runtime_factory
         self._edge_secret = edge_secret
+        self._transport_peer_verifier = transport_peer_verifier
         self._runtime: ProductionHostRuntime | Any | None = None
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -90,6 +181,16 @@ class ManagedRuntimeASGI:
                     return
                 if not secrets.compare_digest(supplied_secret, self._edge_secret):
                     await self._respond(send, 403, b"edge authorization required")
+                    return
+            if self._transport_peer_verifier is not None:
+                try:
+                    verified_peer = self._transport_peer_verifier.verify_asgi_tls_scope(scope)
+                    state = scope.setdefault("state", {})
+                    if not isinstance(state, dict):
+                        raise SpiffeX509SvidError("ASGI request state is unavailable")
+                    state["adae_verified_transport_peer"] = verified_peer
+                except SpiffeX509SvidError:
+                    await self._respond(send, 403, b"mutual TLS workload identity required")
                     return
             runtime = self._runtime
             if runtime is None:
@@ -190,9 +291,11 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
     edge_secret = os.environ.get("ADAE_EDGE_SHARED_SECRET")
     if edge_auth_required == "true" and (edge_secret is None or not edge_secret.isascii() or len(edge_secret) < 32):
         raise HostStartupError("ADAE_EDGE_SHARED_SECRET must contain at least 32 ASCII characters when edge authorization is required")
+    mtls = _load_host_mtls_config()
     return ManagedRuntimeASGI(
         load_runtime_factory(specification),
         edge_secret=edge_secret if edge_auth_required == "true" else None,
+        transport_peer_verifier=mtls.verifier if mtls is not None else None,
     )
 
 
@@ -209,9 +312,27 @@ def main() -> None:
         raise HostStartupError("PORT must be an integer") from exc
     if not 1 <= port <= 65535:
         raise HostStartupError("PORT must be between 1 and 65535")
+    app = create_host_app_from_env()
+    mtls = _load_host_mtls_config()
+    host = os.environ.get("HOST", "0.0.0.0")
+    if mtls is not None:
+        try:
+            import anyio
+            from anycorn import serve
+            from anycorn.config import Config
+        except ImportError as exc:  # pragma: no cover - exercised in mTLS host-extra environments
+            raise RuntimeError("Install ADAE with the [host] extra to serve mTLS requests") from exc
+        config = Config()
+        config.bind = [f"{host}:{port}"]
+        config.certfile = mtls.server_certfile
+        config.keyfile = mtls.server_keyfile
+        config.ca_certs = mtls.trust_bundle_file
+        config.verify_mode = ssl.CERT_REQUIRED
+        anyio.run(serve, app, config)
+        return
     uvicorn.run(
-        create_host_app_from_env(),
-        host=os.environ.get("HOST", "0.0.0.0"),
+        app,
+        host=host,
         port=port,
         lifespan="on",
         proxy_headers=False,
