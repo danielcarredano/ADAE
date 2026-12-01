@@ -58,3 +58,6 @@ jobs:
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
+
+      - name: Run open adversarial conformance suite
+        run: adae-conformance --verbose --json-out build/adae-conformance.json --junit-out build/adae-conformance.xml
