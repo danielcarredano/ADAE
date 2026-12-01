@@ -15,6 +15,10 @@ try:
     from mcp.server import MCPServer
     from mcp.server.auth.middleware.auth_context import get_access_token
     from mcp.server.auth.provider import AccessToken, TokenVerifier
+    from mcp.server.auth.routes import (
+        build_resource_metadata_url,
+        create_protected_resource_routes,
+    )
     from mcp.server.auth.settings import AuthSettings
     from mcp.server.transport_security import TransportSecuritySettings
     from pydantic import AnyHttpUrl
@@ -40,8 +44,10 @@ class McpIntegrationError(RuntimeError):
 class _ADAEHTTPServer(MCPServer):
     """MCP server with DNS-rebinding allowlists derived from its public URL."""
 
-    def __init__(self, *, public_resource_url: str, **kwargs: Any) -> None:
+    def __init__(self, *, public_resource_url: str, issuer_url: str, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._adae_public_resource_url = AnyHttpUrl(public_resource_url)
+        self._adae_issuer_url = AnyHttpUrl(issuer_url)
         parsed = urlsplit(public_resource_url)
         allowed_hosts = list(dict.fromkeys((parsed.netloc, parsed.hostname or "")))
         self._adae_transport_security = TransportSecuritySettings(
@@ -56,10 +62,29 @@ class _ADAEHTTPServer(MCPServer):
         transport_security: TransportSecuritySettings | None = None,
         **kwargs: Any,
     ):
-        return super().streamable_http_app(
+        app = super().streamable_http_app(
             transport_security=transport_security or self._adae_transport_security,
             **kwargs,
         )
+        metadata_path = urlsplit(
+            str(build_resource_metadata_url(self._adae_public_resource_url))
+        ).path
+        app.router.routes[:] = [
+            route for route in app.router.routes if getattr(route, "path", None) != metadata_path
+        ]
+        app.router.routes.extend(
+            create_protected_resource_routes(
+                resource_url=self._adae_public_resource_url,
+                authorization_servers=[self._adae_issuer_url],
+                scopes_supported=[
+                    ADAE_SCOPE_CONNECT,
+                    ADAE_SCOPE_AUTHORIZE,
+                    ADAE_SCOPE_REVOCATION_READ,
+                ],
+                resource_name="ADAE Delegated Authority Gateway",
+            )
+        )
+        return app
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,6 +328,7 @@ def create_adae_mcp_server(
 
     server = _ADAEHTTPServer(
         public_resource_url=resource_value,
+        issuer_url=str(issuer),
         name="ADAE",
         title="ADAE Delegated Authority Gateway",
         description="Verifies delegated authority and checks revocation through ADAE.",

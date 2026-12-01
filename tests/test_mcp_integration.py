@@ -328,7 +328,11 @@ async def test_streamable_http_publishes_resource_metadata_and_challenges_withou
         assert metadata.status_code == 200
         assert metadata.json()["resource"] == RESOURCE
         assert metadata.json()["authorization_servers"] == [ISSUER]
-        assert metadata.json()["scopes_supported"] == [ADAE_SCOPE_CONNECT]
+        assert metadata.json()["scopes_supported"] == [
+            ADAE_SCOPE_CONNECT,
+            ADAE_SCOPE_AUTHORIZE,
+            ADAE_SCOPE_REVOCATION_READ,
+        ]
 
         response = await client.post("/mcp", json={})
         assert response.status_code == 401

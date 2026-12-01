@@ -11,7 +11,7 @@ ADAE exposes an optional MCP resource-server adapter using the official Model Co
 
 The adapter derives `tenant_id` from a verified token claim and the caller `subject` from the verified token subject. Neither value is accepted as a tool argument. The MCP caller also cannot supply trust roots, policy overrides, executor identities, or database credentials. The complete delegation chain is size/depth bounded and digested before it is passed to the backend.
 
-The default OAuth scopes are:
+The Protected Resource Metadata advertises all supported OAuth scopes. The SDK HTTP middleware requires only the base `adae:connect` scope, while ADAE enforces the more privileged tool-specific scopes inside each handler. The scopes are:
 
 - `adae:connect` — required by MCP's HTTP authorization layer for every request.
 - `adae:authorize` — required by the action authorization tool.
