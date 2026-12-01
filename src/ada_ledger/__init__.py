@@ -78,6 +78,7 @@ from .revocation_graph import (
     RevocationImpact,
     compute_revocation_cascade,
 )
+from .supabase import SupabaseConfigurationError, SupabasePostgresConfig
 from .transparency import (
     TransparencyError,
     VerifiedWitnessCheckpoint,
@@ -150,6 +151,8 @@ __all__ = [
     "RevocationWorkerTenantResult",
     "SpiffeId",
     "SupabaseAccessTokenVerifier",
+    "SupabaseConfigurationError",
+    "SupabasePostgresConfig",
     "TransparencyError",
     "TrustAnchorError",
     "TrustAnchorJwsError",
