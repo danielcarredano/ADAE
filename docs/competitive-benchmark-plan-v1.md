@@ -39,6 +39,17 @@ References:
 - [AI Identity Management System draft](https://datatracker.ietf.org/doc/draft-ietf-wimse-aims/)
 - [WIMSE HTTP Signatures draft](https://datatracker.ietf.org/doc/draft-ietf-wimse-http-signature/)
 
+### Model Context Protocol
+
+ADAE exposes an MCP server, so it must also run the official Model Context Protocol conformance framework. The official framework exercises MCP client/server protocol scenarios, supports an `auth` client suite, and validates wire JSON-RPC messages against the schema for the negotiated specification version. Its maintainers describe the framework as a work in progress; pin a release or commit and report the exact protocol revision tested.
+
+For ADAE, prioritize the official **server** suite against a local test instance with a synthetic OAuth verifier and fake, non-side-effecting authorization backend. Run auth/metadata cases supported by the target server and keep ADAE-specific identity/revocation attacks in the separate red-team suite. Do not count MCP protocol conformance as proof of identity-security correctness.
+
+Reference:
+- [Official MCP conformance framework](https://github.com/modelcontextprotocol/conformance)
+- [MCP conformance SDK integration guide](https://github.com/modelcontextprotocol/conformance/blob/main/SDK_INTEGRATION.md)
+- [MCP authorization specification (2025-11-25)](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+
 ### OAuth / OpenID
 
 Use RFC 8693 Token Exchange and the applicable OAuth/OIDC/MCP profiles for token subject/actor binding, audience restriction, client authentication, authorization code security, and credential exchange.
@@ -177,13 +188,14 @@ Only after the security gates pass should the suite publish a separate capabilit
 
 ## 7. Proposed execution order
 
-1. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
-2. **Profile 2 — Delegation and cross-layer identity:** add parent/child attenuation, root continuity, issuer-key binding, transport/application identity binding and confused-deputy vectors.
-3. **Profile 3 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL.
-4. **Profile 4 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
-5. **Profile 5 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
-6. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
-7. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
+1. **Add the official MCP server conformance gate:** run the pinned `@modelcontextprotocol/conformance` server suite against a local ADAE test host with synthetic identities and non-side-effecting backends. Pin the runner commit and protocol revision.
+2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
+3. **Profile 2 — Delegation and cross-layer identity:** add parent/child attenuation, root continuity, issuer-key binding, transport/application identity binding and confused-deputy vectors.
+4. **Profile 3 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL.
+5. **Profile 4 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
+6. **Profile 5 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
+7. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
+8. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
 
 ## 8. Product positioning
 
