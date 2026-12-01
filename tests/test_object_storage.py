@@ -12,6 +12,7 @@ from ada_ledger.object_storage import (
     ObjectIntegrityError,
     ObjectNotFoundError,
     ObjectStoreAuthorizationError,
+    ObjectStoreError,
     StoredObject,
     SupabaseObjectStore,
 )
@@ -190,6 +191,8 @@ def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
             assert header(request, "Upload-Length") == str(len(payload))
             assert "bucketName " in header(request, "Upload-Metadata")
             assert header(request, "x-upsert") == "false"
+            assert header(request, "Authorization") == "Bearer test-jwt"
+            assert header(request, "apikey") == "publishable-key"
             return FakeResponse(201, b"", {"Location": "/storage/v1/upload/resumable/session-1"})
         if method == "PATCH":
             assert header(request, "Tus-Resumable") == "1.0.0"
@@ -207,7 +210,9 @@ def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
             return FakeResponse(200, b"", {"Upload-Offset": str(len(uploaded))})
         raise AssertionError(f"unexpected request: {method} {request.full_url}")
 
-    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", opener=opener)
+    store = SupabaseObjectStore(
+        "https://project.supabase.co", "publishable-key", storage_token="test-jwt", opener=opener
+    )
     result = store.put_if_absent("v1/tenant/object.enc", payload)
     assert result.sha256 == hashlib.sha256(payload).hexdigest()
     assert result.size_bytes == len(payload)
@@ -223,7 +228,22 @@ def test_tus_upload_rejects_an_untrusted_location_before_sending_chunks():
         calls.append(request)
         return FakeResponse(201, b"", {"Location": "https://attacker.invalid/collect"})
 
-    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", opener=opener)
-    with pytest.raises(Exception, match="unsafe resumable upload location"):
+    store = SupabaseObjectStore(
+        "https://project.supabase.co", "publishable-key", storage_token="test-jwt", opener=opener
+    )
+    with pytest.raises(ObjectStoreError, match="unsafe resumable upload location"):
         store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
     assert len(calls) == 1
+
+
+def test_large_tus_upload_requires_a_bearer_jwt_before_network_access():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request)
+        raise AssertionError("network must not be called without a bearer JWT")
+
+    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", opener=opener)
+    with pytest.raises(ObjectStoreAuthorizationError, match="ADAE_SUPABASE_STORAGE_TOKEN"):
+        store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
+    assert calls == []

@@ -185,7 +185,11 @@ class SupabaseObjectStore:
             raise ObjectStoreError(f"Supabase Storage resumable {method} request failed: {type(exc).__name__}") from exc
 
     def _put_resumable(self, key: str, payload: bytes, digest: str) -> StoredObject:
-        """Upload a large object over the TUS protocol, resuming chunk offsets after failures."""
+        """Upload a large object over TUS; a server-side/session JWT is mandatory."""
+        if not self._storage_token:
+            raise ObjectStoreAuthorizationError(
+                "resumable uploads require ADAE_SUPABASE_STORAGE_TOKEN with a Supabase JWT"
+            )
         encoded_key = self._validate_key(key)
         base = self._tus_base_url()
         metadata = {

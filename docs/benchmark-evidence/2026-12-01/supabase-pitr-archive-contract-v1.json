@@ -1,7 +1,7 @@
 {
   "archive_contract_tests": {
     "failed": 0,
-    "passed": 42,
+    "passed": 43,
     "scope": [
       "signed manifest and ciphertext inventory verification",
       "signed archive catalog round trip",
@@ -15,7 +15,8 @@
       "per-object size-limit rejection",
       "no-overwrite restore destination",
       "backup ID conflict",
-      "TUS upload above 6 MiB with simulated lost response, HEAD offset resume, and same-host upload URL validation"
+      "TUS upload above 6 MiB with simulated lost response, HEAD offset resume, and same-host upload URL validation",
+      "TUS requires a Supabase bearer JWT before network access; request carries bearer JWT and publishable API key"
     ],
     "skipped": 0
   },
@@ -78,6 +79,10 @@
   "milestone": "supabase-signed-pitr-archive-v1",
   "result": "passed_local_contract_hosted_round_trip_not_run",
   "ruff_repository": "passed",
+  "security_notes": [
+    "User/session JWT operations are subject to Storage RLS; scope policy to the tenant prefix.",
+    "A service_role JWT bypasses RLS and can delete objects; it must remain server-side and is not suitable for untrusted callers."
+  ],
   "storage_provider": "Supabase Storage",
   "temporary_hosted_rls_policies": {
     "created_for_drill": true,
@@ -90,8 +95,12 @@
     "scope": "bucket adae-backup-archive and tenant prefix v1/drill-pitr-archive-20261201-a1b2/%"
   },
   "tus_large_upload_tests": {
+    "api_key_header_sent": true,
+    "authorization_header_sent": true,
+    "bearer_jwt_required": true,
     "chunk_bytes": 6291456,
     "cross_process_resume": "not implemented",
+    "publishable_key_alone_rejected_before_network": true,
     "result": "passed",
     "simulated_lost_response": "recovered by HEAD Upload-Offset",
     "untrusted_location_rejected": true

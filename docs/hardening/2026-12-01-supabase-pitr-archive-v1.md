@@ -30,15 +30,15 @@ A partial upload can leave private, unreferenced content objects, but it does no
 
 ## Size boundary
 
-The bucket is configured with a 104,857,600-byte (100 MiB) per-object limit. The archive path enforces the same limit before sending any object. Objects up to 6 MiB use the standard Storage upload endpoint. Larger objects use the Supabase TUS resumable endpoint with the documented 6 MiB chunk size and HEAD-based offset recovery after a lost chunk response; the project-specific direct Storage hostname is used for the TUS session. A single artifact above the bucket limit is rejected before the first remote write. The TUS upload URL is currently held in process memory rather than a durable checkpoint, so a process crash loses the ability to resume that exact session after restart; the incomplete upload is not exposed as a completed object and Supabase expires its resumable URL after up to 24 hours. S3 multipart is not implemented.
+The bucket is configured with a 104,857,600-byte (100 MiB) per-object limit. The archive path enforces the same limit before sending any object. Objects up to 6 MiB use the standard Storage upload endpoint. Larger objects use the Supabase TUS resumable endpoint with the documented 6 MiB chunk size and HEAD-based offset recovery after a lost chunk response; the project-specific direct Storage hostname is used for the TUS session. TUS uploads fail before network access unless `ADAE_SUPABASE_STORAGE_TOKEN` supplies a server-side/session JWT; the publishable API key alone is not sufficient for the bearer authorization required by this path. A single artifact above the bucket limit is rejected before the first remote write. The TUS upload URL is currently held in process memory rather than a durable checkpoint, so a process crash loses the ability to resume that exact session after restart; the incomplete upload is not exposed as a completed object and Supabase expires its resumable URL after up to 24 hours. S3 multipart is not implemented.
 
 ## Verification performed
 
 ### Local tests and PostgreSQL recovery
 
 - Archive contract tests: signed upload/download round trip; decrypt and restore after download; lost-response retry; corruption detection; missing-object failure; signed-catalog tamper detection; wrong trust anchor; size-limit rejection; no mutation of an existing restore destination; and backup-ID collision handling.
-- Storage adapter tests also simulate a committed 6 MiB TUS chunk whose response is lost, verify HEAD-based offset recovery, verify the final payload, and reject an upload URL on an untrusted host.
-- Focused archive, object-storage, and PITR-bundle tests: **42 passed**.
+- Storage adapter tests also simulate a committed 6 MiB TUS chunk whose response is lost, verify HEAD-based offset recovery, verify the required bearer JWT and API-key headers, reject a missing JWT before network access, verify the final payload, and reject an upload URL on an untrusted host.
+- Focused archive, object-storage, and PITR-bundle tests: **43 passed**.
 - Complete ADAE suite: **370 passed, 2 skipped**.
 - Repository-wide Ruff: passed.
 - `compileall` for `src`, `tests`, and `scripts`: passed.
@@ -62,7 +62,7 @@ The hosted archive command was blocked before execution by the tool safety gate.
 
 ## Invocation
 
-Set `ADAE_SUPABASE_URL`, `ADAE_SUPABASE_API_KEY`, `ADAE_SUPABASE_BUCKET`, and (for server-side access) `ADAE_SUPABASE_STORAGE_TOKEN` in the trusted runtime environment. The token must be scoped to the intended tenant prefix; never place a service-role credential in a frontend or source file. Then run:
+Set `ADAE_SUPABASE_URL`, `ADAE_SUPABASE_API_KEY`, `ADAE_SUPABASE_BUCKET`, and `ADAE_SUPABASE_STORAGE_TOKEN` in the trusted runtime environment. The bearer token must be a valid Supabase JWT with Storage access. Prefer a user/session JWT with policies scoped to the intended tenant prefix: user-scoped JWT operations are subject to Storage RLS. A `service_role` JWT bypasses RLS and can delete objects, so it has a much broader blast radius and must remain server-side, never in a frontend or source file. Do not grant a broad service-role token to an untrusted caller. Then run:
 
 ```bash
 python scripts/run_postgres_pitr_drill.py \\
