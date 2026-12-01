@@ -31,7 +31,6 @@ ADAE_DB_POOL_MAX=12
 For IPv4-only runtime hosting, use the exact Supavisor session-mode connection string shown in the Supabase project's Connect panel, with port 5432 and `sslmode=verify-full`. Never paste the password into source control, logs, or a public client. The `SupabasePostgresConfig` validator rejects non-Supabase hosts, non-verified TLS, missing passwords, and transaction-pooler port 6543. The production host accepts `SUPABASE_DB_URL` as the database URL.
 
 
-
 **Important for the ADAE TLS startup check:** Supavisor terminates the client TLS connection. Supabase documents that the Postgres backend session can still show `pg_stat_ssl.ssl = false` when SSL enforcement is disabled, even when the application connects to the pooler using TLS. ADAE's startup preflight checks the database-side session TLS state, so an IPv4 session-pooler deployment must have Supabase's **Enforce SSL on incoming connections** setting enabled before ADAE can pass readiness. Enabling that setting restarts the database and disconnects existing clients; schedule it with the database owner and verify after the restart. Do not assume `sslmode=verify-full` alone satisfies this server-side check.
 
 The existing ADAE migrations remain PostgreSQL migrations; no Supabase-specific schema fork is needed. Apply migrations only to a newly provisioned or explicitly approved ADAE database after backup and schema review. This code milestone does not touch any connected Supabase project or run migrations.
@@ -42,17 +41,16 @@ Configure `ADAE_OIDC_ISSUER_URL`, `ADAE_OIDC_JWKS_URL`, `ADAE_RESOURCE_SERVER_UR
 
 ## Cloudflare edge gateway
 
-The source under `cloudflare/adae-edge/` validates Cloudflare Access JWT assertions independently using RS256/JWKS, exact team issuer, exact Access audience, subject and expiry. It proxies only `/mcp` to a fixed HTTPS origin, preserves the customer's OIDC bearer token for ADAE's own verifier, strips the Access assertion before forwarding, and does not cache MCP traffic.
+The source under `cloudflare/adae-edge/` validates Cloudflare Access JWT assertions independently using RS256/JWKS, exact team issuer, exact Access audience, subject and expiry. It proxies `/mcp` and the exact OAuth protected-resource metadata GET route `/.well-known/oauth-protected-resource/mcp` to a fixed HTTPS origin, preserves the customer's OIDC bearer token for ADAE's own verifier, strips the Access assertion before forwarding, injects the private origin secret, and does not cache MCP traffic.
 
 Configure these Worker variables after creating an Access application:
 
 - `CF_ACCESS_TEAM_DOMAIN`
 - `CF_ACCESS_AUD`
 - `ADAE_ORIGIN`
-- `ADAE_EDGE_SHARED_SECRET` (stored as a Worker secret and as a Railway service secret; at least 32 bytes).
-- `ADAE_EDGE_SHARED_SECRET` — a random 32-byte-or-longer secret shared with the Python origin; never commit it to Git.
+- `ADAE_EDGE_SHARED_SECRET` — a random 32-byte-or-longer secret stored as a Worker secret and Railway service secret; never commit it to Git.
 
-Restrict the Access application to approved customer identities. Configure WAF and rate limits on the MCP route. Keep the Python origin private or restrict it to Cloudflare-origin traffic; a public bypass to the origin would bypass the edge gate. The Worker `/health/live` route reports only Worker liveness, not origin or database readiness.
+Restrict the Access application to approved customer identities. Configure WAF and rate limits on the MCP route. The Python host requires `X-ADAE-Edge-Authorization` by default; direct calls to the Railway origin without the secret receive 403. The Worker `/health/live` route reports only Worker liveness, not origin or database readiness.
 
 ## What remains deployment-specific
 
