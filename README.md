@@ -218,11 +218,17 @@ AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. 
 
 ## Production OIDC, SPIFFE and PostgreSQL host runtime
 
-ADAE 0.18.0 builds on the production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
+ADAE 0.19.0 includes the production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
 
 `PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 in order through the customer's reviewed change process before startup.
 
 See `docs/production-host-integration-v1.md` for environment configuration, the SPIRE projected-file source, customer adapter wiring, deployment example and preflight checklist. Production composition rejects ADAE's local payment/cloud simulators and requires explicit customer-owned adapters. It creates an ASGI app but does not provision cloud services, deploy a container, create credentials, or send real payments.
+
+## Python container host
+
+ADAE 0.19.0 adds `adae-host`, a managed ASGI lifecycle wrapper, database-backed readiness checks, and a non-root Dockerfile for a persistent Python service. The host forwards MCP startup/shutdown, closes the pool during shutdown, and exposes `/health/live` and `/health/ready`. Customer-owned identity sources and execution adapters are supplied through a trusted `ADAE_HOST_FACTORY=module:function` package; the container fails closed when that factory is absent or invalid. See `docs/python-container-hosting-v1.md`.
+
+The Dockerfile is intended for a new standalone Railway service or another persistent Python container host. It does not create the Railway project, expose a public domain, configure customer secrets, or deploy automatically.
 
 ### AWS RDS IAM authentication
 
