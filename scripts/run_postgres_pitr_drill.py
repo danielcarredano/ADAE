@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run a credential-free, disposable PostgreSQL physical-backup/PITR lab with Docker."""
 from __future__ import annotations
 
@@ -25,6 +24,7 @@ from postgres_pitr_bundle import (
 
 IMAGE = "postgres:17.12"
 ACTIVE_CONTAINERS: list[str] = []
+ACTIVE_WORKSPACES: list[Path] = []
 SEGMENT_NAME = re.compile(r"\(file ([0-9A-F]{24})\)")
 
 
@@ -88,152 +88,153 @@ def run_drill(output: Path) -> dict[str, object]:
     password = uuid.uuid4().hex + "aA1!"
     user = "adae_drill"
     started_at = datetime.now(UTC)
-    with tempfile.TemporaryDirectory(prefix="adae-pitr-", dir="/dev/shm") as temp:
-        root = Path(temp)
-        source_data = root / "source-data"
-        archive = root / "wal-archive"
-        backup = root / "basebackup"
-        bundle = root / "encrypted-bundle"
-        keys_dir = root / "key-material"
-        restored_data = root / "restored-data"
-        decrypted_wal = root / "decrypted-wal"
-        for path in (source_data, archive, backup):
-            path.mkdir()
-            os.chmod(path, 0o777)
-        passfile = root / ".pgpass"
-        passfile.write_text(f"127.0.0.1:5432:*:{user}:{password}\n", encoding="utf-8")
-        passfile.chmod(0o600)
-        _run([
-            "docker", "run", "-d", "--name", source_container, "-p", "127.0.0.1::5432",
-            "-e", f"POSTGRES_USER={user}", "-e", f"POSTGRES_PASSWORD={password}",
-            "-v", f"{root}:/drill", "-v", f"{source_data}:/var/lib/postgresql/data", "-v", f"{archive}:/wal_archive",
-            IMAGE, "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=1s",
-            "-c", "archive_command=test ! -f /wal_archive/%f && cp %p /wal_archive/%f && chmod 0644 /wal_archive/%f",
-        ])
-        ACTIVE_CONTAINERS.append(source_container)
-        source_port = _port(source_container)
-        with _connect(source_port, user, password) as conn:
-            conn.execute("CREATE TABLE pitr_probe (event text PRIMARY KEY)")
-            conn.execute("INSERT INTO pitr_probe(event) VALUES ('before_basebackup')")
-            conn.commit()
-            version = conn.execute("SHOW server_version").fetchone()[0]
-            system_id = str(conn.execute("SELECT system_identifier FROM pg_control_system()").fetchone()[0])
-            segment_size = int(conn.execute("SELECT pg_size_bytes(current_setting('wal_segment_size'))").fetchone()[0])
-        _run([
-            "docker", "exec", "-e", "PGPASSFILE=/drill/.pgpass",
-            source_container,
-            "pg_basebackup", "-h", "127.0.0.1", "-p", "5432", "-U", user,
-            "-D", "/drill/basebackup", "-Fp", "-X", "stream", "-c", "fast",
-        ])
-        # No credential is persisted beyond this disposable run.
-        passfile.unlink(missing_ok=True)
-        backup_label = backup / "backup_label"
-        if not backup_label.exists():
-            raise RuntimeError("pg_basebackup completed without a backup_label")
-        label = backup_label.read_text(encoding="utf-8", errors="replace")
-        match = SEGMENT_NAME.search(next((line for line in label.splitlines() if line.startswith("START WAL LOCATION:")), ""))
-        if not match:
-            raise RuntimeError("could not extract the physical backup start WAL segment")
-        start_wal = match.group(1)
-        with _connect(source_port, user, password) as conn:
-            conn.execute("INSERT INTO pitr_probe(event) VALUES ('after_basebackup_one')")
-            conn.commit()
-            target_time = conn.execute("SELECT clock_timestamp()").fetchone()[0]
-            conn.commit()
-            time.sleep(2.0)
-            conn.execute("INSERT INTO pitr_probe(event) VALUES ('after_basebackup_two')")
-            conn.commit()
-            second_commit_observed = conn.execute("SELECT clock_timestamp()").fetchone()[0]
-            end_wal, end_lsn = conn.execute(
-                "SELECT pg_walfile_name(pg_current_wal_lsn()), pg_current_wal_lsn()::text"
-            ).fetchone()
-            conn.execute("SELECT pg_switch_wal()")
-            conn.commit()
-        required_wal = _wal_range(start_wal, end_wal, segment_size)
-        _wait_for_segments(archive, required_wal)
-        backup_stop_lsn = ""
-        with _connect(source_port, user, password) as conn:
-            backup_stop_lsn = str(conn.execute("SELECT pg_current_wal_lsn()::text").fetchone()[0])
-        key_paths = generate_key_material(keys_dir)
-        metadata = {
-            "postgres_version": version,
-            "system_identifier": system_id,
-            "timeline": int(start_wal[:8], 16),
-            "backup_start_wal": start_wal,
-            "pitr_end_wal": end_wal,
-            "start_lsn": next(line.split(":", 1)[1].strip().split(" ")[0] for line in label.splitlines() if line.startswith("START WAL LOCATION:")),
-            "pitr_end_lsn": end_lsn,
-            "backup_stop_observed_lsn": backup_stop_lsn,
-            "wal_segment_size": segment_size,
-            "required_wal_segments": required_wal,
-            "recovery_target_time": target_time.isoformat(),
-            "scenario": "recover to after_basebackup_one; after_basebackup_two must be absent",
-        }
-        manifest = create_bundle(
-            backup, archive, bundle, Path(key_paths["encryption_key"]),
-            Path(key_paths["signing_private_key"]), Path(key_paths["trusted_public_key"]), metadata,
-        )
-        restore_started = time.monotonic()
-        restore_bundle(
-            bundle, Path(key_paths["encryption_key"]), Path(key_paths["trusted_public_key"]),
-            restored_data, decrypted_wal,
-        )
-        (restored_data / "recovery.signal").touch(mode=0o600)
-        _run([
-            "docker", "run", "-d", "--name", restore_container, "-p", "127.0.0.1::5432",
-            "-v", f"{restored_data}:/var/lib/postgresql/data", "-v", f"{decrypted_wal}:/wal_archive:ro",
-            IMAGE,
-            "-c", "restore_command=cp /wal_archive/%f %p",
-            "-c", f"recovery_target_time={target_time.isoformat()}",
-            "-c", "recovery_target_inclusive=on", "-c", "recovery_target_action=promote",
-        ])
-        ACTIVE_CONTAINERS.append(restore_container)
-        recovered_port = _port(restore_container)
-        with _connect(recovered_port, user, password, timeout_seconds=120) as conn:
-            events = [row[0] for row in conn.execute("SELECT event FROM pitr_probe ORDER BY event").fetchall()]
-            in_recovery = bool(conn.execute("SELECT pg_is_in_recovery()").fetchone()[0])
-        recovery_seconds = round(time.monotonic() - restore_started, 4)
-        expected = ["after_basebackup_one", "before_basebackup"]
-        if set(events) != set(expected) or in_recovery:
-            logs = _run(["docker", "logs", "--tail", "80", restore_container], check=False).stderr
-            raise RuntimeError(f"PITR result mismatch; events={events}, still_in_recovery={in_recovery}; logs={logs[-5000:]}")
-        encrypted_bytes = sum(path.stat().st_size for path in (bundle / "artifacts").rglob("*.aead"))
-        result = {
-            "evidence_version": "1.0",
-            "drill": "postgres-physical-backup-encrypted-wal-pitr",
-            "result": "passed",
-            "executed_at": started_at.isoformat(),
-            "postgres_image": IMAGE,
-            "postgres_version": version,
-            "system_identifier": system_id,
-            "timeline": metadata["timeline"],
-            "backup_start_wal": start_wal,
-            "pitr_end_wal": end_wal,
-            "wal_segment_size": segment_size,
-            "required_wal_segment_count": len(required_wal),
-            "encrypted_artifact_count": len(manifest["artifacts"]),
-            "encrypted_artifact_bytes": encrypted_bytes,
-            "manifest_sha256": hashlib.sha256((bundle / "manifest.json").read_bytes().rstrip(b"\n")).hexdigest(),
-            "recovery_target_time": target_time.isoformat(),
-            "recovered_events": events,
-            "expected_recovered_events": expected,
-            "excluded_post_target_event": "after_basebackup_two",
-            "recovery_promoted": not in_recovery,
-            "measured_restore_seconds": recovery_seconds,
-            "intentional_recovery_gap_seconds": round((second_commit_observed - target_time).total_seconds(), 4),
-            "plaintext_staging": "temporary /dev/shm workspace, removed at drill exit",
-            "limitations": [
-                "single disposable PostgreSQL 17.12 container and one timeline",
-                "ephemeral local AES-256 key; no external KMS or durable key custody",
-                "WAL and physical backup exist only in temporary memory-backed storage",
-                "no object-lock, retention, multi-region replication, or independent restore host",
-                "measured restore duration is a lab observation, not a production RTO",
-                "the trust anchor is supplied out of band for this run; production trust distribution is not implemented",
-            ],
-        }
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        return result
+    root = Path(tempfile.mkdtemp(prefix="adae-pitr-", dir="/dev/shm"))
+    ACTIVE_WORKSPACES.append(root)
+    source_data = root / "source-data"
+    archive = root / "wal-archive"
+    backup = root / "basebackup"
+    bundle = root / "encrypted-bundle"
+    keys_dir = root / "key-material"
+    restored_data = root / "restored-data"
+    decrypted_wal = root / "decrypted-wal"
+    for path in (source_data, archive, backup):
+        path.mkdir()
+        os.chmod(path, 0o777)
+    passfile = root / ".pgpass"
+    passfile.write_text(f"127.0.0.1:5432:*:{user}:{password}\n", encoding="utf-8")
+    passfile.chmod(0o600)
+    _run([
+        "docker", "run", "-d", "--name", source_container, "-p", "127.0.0.1::5432",
+        "-e", f"POSTGRES_USER={user}", "-e", f"POSTGRES_PASSWORD={password}",
+        "-v", f"{root}:/drill", "-v", f"{source_data}:/var/lib/postgresql/data", "-v", f"{archive}:/wal_archive",
+        IMAGE, "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=1s",
+        "-c", "archive_command=test ! -f /wal_archive/%f && cp %p /wal_archive/%f && chmod 0644 /wal_archive/%f",
+    ])
+    ACTIVE_CONTAINERS.append(source_container)
+    source_port = _port(source_container)
+    with _connect(source_port, user, password) as conn:
+        conn.execute("CREATE TABLE pitr_probe (event text PRIMARY KEY)")
+        conn.execute("INSERT INTO pitr_probe(event) VALUES ('before_basebackup')")
+        conn.commit()
+        version = conn.execute("SHOW server_version").fetchone()[0]
+        system_id = str(conn.execute("SELECT system_identifier FROM pg_control_system()").fetchone()[0])
+        segment_size = int(conn.execute("SELECT pg_size_bytes(current_setting('wal_segment_size'))").fetchone()[0])
+    _run([
+        "docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
+        "-e", "PGPASSFILE=/drill/.pgpass",
+        source_container,
+        "pg_basebackup", "-h", "127.0.0.1", "-p", "5432", "-U", user,
+        "-D", "/drill/basebackup", "-Fp", "-X", "stream", "-c", "fast",
+    ])
+    # No credential is persisted beyond this disposable run.
+    passfile.unlink(missing_ok=True)
+    backup_label = backup / "backup_label"
+    if not backup_label.exists():
+        raise RuntimeError("pg_basebackup completed without a backup_label")
+    label = backup_label.read_text(encoding="utf-8", errors="replace")
+    match = SEGMENT_NAME.search(next((line for line in label.splitlines() if line.startswith("START WAL LOCATION:")), ""))
+    if not match:
+        raise RuntimeError("could not extract the physical backup start WAL segment")
+    start_wal = match.group(1)
+    with _connect(source_port, user, password) as conn:
+        conn.execute("INSERT INTO pitr_probe(event) VALUES ('after_basebackup_one')")
+        conn.commit()
+        target_time = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        conn.commit()
+        time.sleep(2.0)
+        conn.execute("INSERT INTO pitr_probe(event) VALUES ('after_basebackup_two')")
+        conn.commit()
+        second_commit_observed = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        end_wal, end_lsn = conn.execute(
+            "SELECT pg_walfile_name(pg_current_wal_lsn()), pg_current_wal_lsn()::text"
+        ).fetchone()
+        conn.execute("SELECT pg_switch_wal()")
+        conn.commit()
+    required_wal = _wal_range(start_wal, end_wal, segment_size)
+    _wait_for_segments(archive, required_wal)
+    backup_stop_lsn = ""
+    with _connect(source_port, user, password) as conn:
+        backup_stop_lsn = str(conn.execute("SELECT pg_current_wal_lsn()::text").fetchone()[0])
+    key_paths = generate_key_material(keys_dir)
+    metadata = {
+        "postgres_version": version,
+        "system_identifier": system_id,
+        "timeline": int(start_wal[:8], 16),
+        "backup_start_wal": start_wal,
+        "pitr_end_wal": end_wal,
+        "start_lsn": next(line.split(":", 1)[1].strip().split(" ")[0] for line in label.splitlines() if line.startswith("START WAL LOCATION:")),
+        "pitr_end_lsn": end_lsn,
+        "backup_stop_observed_lsn": backup_stop_lsn,
+        "wal_segment_size": segment_size,
+        "required_wal_segments": required_wal,
+        "recovery_target_time": target_time.isoformat(),
+        "scenario": "recover to after_basebackup_one; after_basebackup_two must be absent",
+    }
+    manifest = create_bundle(
+        backup, archive, bundle, Path(key_paths["encryption_key"]),
+        Path(key_paths["signing_private_key"]), Path(key_paths["trusted_public_key"]), metadata,
+    )
+    restore_started = time.monotonic()
+    restore_bundle(
+        bundle, Path(key_paths["encryption_key"]), Path(key_paths["trusted_public_key"]),
+        restored_data, decrypted_wal,
+    )
+    (restored_data / "recovery.signal").touch(mode=0o600)
+    _run([
+        "docker", "run", "-d", "--name", restore_container, "-p", "127.0.0.1::5432",
+        "-v", f"{restored_data}:/var/lib/postgresql/data", "-v", f"{decrypted_wal}:/wal_archive:ro",
+        IMAGE,
+        "-c", "restore_command=cp /wal_archive/%f %p",
+        "-c", f"recovery_target_time={target_time.isoformat()}",
+        "-c", "recovery_target_inclusive=on", "-c", "recovery_target_action=promote",
+    ])
+    ACTIVE_CONTAINERS.append(restore_container)
+    recovered_port = _port(restore_container)
+    with _connect(recovered_port, user, password, timeout_seconds=120) as conn:
+        events = [row[0] for row in conn.execute("SELECT event FROM pitr_probe ORDER BY event").fetchall()]
+        in_recovery = bool(conn.execute("SELECT pg_is_in_recovery()").fetchone()[0])
+    recovery_seconds = round(time.monotonic() - restore_started, 4)
+    expected = ["after_basebackup_one", "before_basebackup"]
+    if set(events) != set(expected) or in_recovery:
+        logs = _run(["docker", "logs", "--tail", "80", restore_container], check=False).stderr
+        raise RuntimeError(f"PITR result mismatch; events={events}, still_in_recovery={in_recovery}; logs={logs[-5000:]}")
+    encrypted_bytes = sum(path.stat().st_size for path in (bundle / "artifacts").rglob("*.aead"))
+    result = {
+        "evidence_version": "1.0",
+        "drill": "postgres-physical-backup-encrypted-wal-pitr",
+        "result": "passed",
+        "executed_at": started_at.isoformat(),
+        "postgres_image": IMAGE,
+        "postgres_version": version,
+        "system_identifier": system_id,
+        "timeline": metadata["timeline"],
+        "backup_start_wal": start_wal,
+        "pitr_end_wal": end_wal,
+        "wal_segment_size": segment_size,
+        "required_wal_segment_count": len(required_wal),
+        "encrypted_artifact_count": len(manifest["artifacts"]),
+        "encrypted_artifact_bytes": encrypted_bytes,
+        "manifest_sha256": hashlib.sha256((bundle / "manifest.json").read_bytes().rstrip(b"\n")).hexdigest(),
+        "recovery_target_time": target_time.isoformat(),
+        "recovered_events": events,
+        "expected_recovered_events": expected,
+        "excluded_post_target_event": "after_basebackup_two",
+        "recovery_promoted": not in_recovery,
+        "measured_restore_seconds": recovery_seconds,
+        "intentional_recovery_gap_seconds": round((second_commit_observed - target_time).total_seconds(), 4),
+        "plaintext_staging": "temporary /dev/shm workspace, removed at drill exit",
+        "limitations": [
+            "single disposable PostgreSQL 17.12 container and one timeline",
+            "ephemeral local AES-256 key; no external KMS or durable key custody",
+            "WAL and physical backup exist only in temporary memory-backed storage",
+            "no object-lock, retention, multi-region replication, or independent restore host",
+            "measured restore duration is a lab observation, not a production RTO",
+            "the trust anchor is supplied out of band for this run; production trust distribution is not implemented",
+        ],
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return result
 
 
 def main() -> int:
@@ -248,6 +249,19 @@ def main() -> int:
         # Remove even failed disposable containers; this never touches external cloud resources.
         for container_name in ACTIVE_CONTAINERS:
             _run(["docker", "rm", "-f", container_name], check=False)
+        ACTIVE_CONTAINERS.clear()
+        host_identity = f"{os.getuid()}:{os.getgid()}"
+        for workspace in ACTIVE_WORKSPACES:
+            if workspace.exists():
+                # PostgreSQL containers create 0600/0700 files owned by UID 999.
+                # Reassign the private tmpfs workspace through a short-lived root
+                # helper container before the non-root CI runner removes it.
+                _run([
+                    "docker", "run", "--rm", "-v", f"{workspace}:/drill",
+                    "--entrypoint", "sh", IMAGE, "-c", f"chown -R {host_identity} /drill",
+                ], timeout=120)
+                shutil.rmtree(workspace)
+        ACTIVE_WORKSPACES.clear()
 
 
 if __name__ == "__main__":

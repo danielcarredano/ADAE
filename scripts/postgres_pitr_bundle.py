@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Create and verify signed, encrypted PostgreSQL physical-backup/WAL bundles."""
 from __future__ import annotations
 

@@ -12,7 +12,7 @@
 - Verification rejects altered or missing artifacts, unexpected unmanifested files, wrong key material, duplicate/missing/reordered/cross-timeline WAL segments, unsupported crypto formats, and expired trust policy. Restore uses authenticated decryption, refuses non-empty or overlapping output paths, and safely rejects archive path traversal and symlink/hard-link members.
 - `scripts/run_postgres_pitr_drill.py` starts disposable PostgreSQL 17.12 source and restore containers, uses `pg_basebackup -X stream`, archives the required WAL interval, encrypts and signs the artifacts, creates `recovery.signal`, and performs PITR with `restore_command` and `recovery_target_time`.
 
-All source data, plaintext backup/WAL staging, keys, decrypted restore files and containers are temporary. The lab stages plaintext under `/dev/shm` and removes that workspace on exit. The committed JSON evidence contains measurements and identifiers, not keys, connection passwords or backup data.
+All source data, plaintext backup/WAL staging, keys, decrypted restore files and containers are temporary. The lab stages plaintext under `/dev/shm` and removes that workspace on exit. `pg_basebackup` runs as the host runner UID so its output remains readable to non-root CI workers; after database containers stop, a short-lived root helper container returns PostgreSQL-owned workspace files to the runner UID before secure tmpfs cleanup. The committed JSON evidence contains measurements and identifiers, not keys, connection passwords or backup data.
 
 ## Recorded live run
 
