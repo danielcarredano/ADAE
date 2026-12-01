@@ -8,8 +8,12 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/__init__.py`
 - `src/adae_conformance/runner.py`
 - `src/adae_conformance/spiffe_jwt_svid_v1.json`
+- `src/adae_conformance/delegation_chain_v1.py`
+- `src/adae_conformance/delegation_chain_v1.json`
 - `docs/adversarial-conformance-v1.md`
+- `docs/delegation-chain-conformance-v1.md`
 - `tests/test_conformance.py`
+- `tests/test_delegation_conformance.py`
 
 This is a file-level license grant for the conformance runner, corpus, specification and associated tests only. It does **not** relicense the ADAE product core, the rest of this repository, its database migrations, deployment code, or other files. The project's general package metadata remains proprietary unless another file expressly states otherwise.
 
