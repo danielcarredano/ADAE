@@ -24,7 +24,11 @@ from ada_ledger.postgres import (
     PostgresLedger,
     ReplayDetected,
 )
-from ada_ledger.revocation_delivery import RevocationFreshnessError
+from ada_ledger.revocation_delivery import (
+    RevocationFreshnessError,
+    RevocationPropagationWorker,
+    create_revocation_ack_jws,
+)
 
 try:
     import psycopg
@@ -1699,3 +1703,401 @@ def test_revocation_outbox_claims_are_exclusive_across_os_processes():
     assert len(claimed) == 1
     assert claimed[0][0] == 1
     assert len({delivery_id for _, delivery_id in claimed}) == 1
+
+
+class _NetworkFaultAckSigner:
+    def __init__(self, key_id: str) -> None:
+        self.kid = key_id
+        self._private_key = Ed25519PrivateKey.generate()
+
+    def sign(self, message: bytes) -> bytes:
+        return self._private_key.sign(message)
+
+    def public_jwk(self) -> dict[str, str]:
+        raw = self._private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        return {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "alg": "EdDSA",
+            "kid": self.kid,
+            "x": base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii"),
+        }
+
+
+class _TcpRevocationConsumerBackend:
+    """Test consumer with an event-keyed idempotent side-effect boundary."""
+
+    def __init__(self, *, consumer_id: str, signer: _NetworkFaultAckSigner) -> None:
+        self.consumer_id = consumer_id
+        self.signer = signer
+        self.received_epochs: list[int] = []
+        self.delivery_counts: dict[str, int] = {}
+        self.effect_counts: dict[str, int] = {}
+        self._applied: set[tuple[str, str]] = set()
+        self._server: asyncio.AbstractServer | None = None
+        self.host = "127.0.0.1"
+        self.port = 0
+
+    async def start(self) -> None:
+        self._server = await asyncio.start_server(self._handle, self.host, 0)
+        self.port = int(self._server.sockets[0].getsockname()[1])
+
+    async def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            line = await reader.readline()
+            if not line:
+                return
+            request = json.loads(line)
+            if request.get("consumer_id") != self.consumer_id:
+                raise ValueError("consumer ID does not match this backend")
+            tenant_id = request["tenant_id"]
+            event_digest = request["event_digest"]
+            epoch = int(request["epoch"])
+            self.received_epochs.append(epoch)
+            self.delivery_counts[event_digest] = self.delivery_counts.get(event_digest, 0) + 1
+            idempotency_key = (tenant_id, event_digest)
+            if idempotency_key not in self._applied:
+                self._applied.add(idempotency_key)
+                self.effect_counts[event_digest] = self.effect_counts.get(event_digest, 0) + 1
+            ack = create_revocation_ack_jws(
+                signer=self.signer,
+                key_id=self.signer.kid,
+                tenant_id=tenant_id,
+                consumer_id=self.consumer_id,
+                event_digest=event_digest,
+                consumer_epoch=epoch,
+            )
+            writer.write(json.dumps({"ack": ack}, separators=(",", ":")).encode() + b"\n")
+            await writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except ConnectionError:
+                pass
+
+
+class _TcpRevocationFaultProxy:
+    """A deterministic TCP fault point between ADAE and a test consumer."""
+
+    def __init__(self, *, backend: _TcpRevocationConsumerBackend) -> None:
+        self.backend = backend
+        self.partitioned = False
+        self.drop_responses_once: set[str] = set()
+        self.delay_responses: dict[str, float] = {}
+        self._server: asyncio.AbstractServer | None = None
+        self.host = "127.0.0.1"
+        self.port = 0
+
+    async def start(self) -> None:
+        self._server = await asyncio.start_server(self._handle, self.host, 0)
+        self.port = int(self._server.sockets[0].getsockname()[1])
+
+    async def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _handle(self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
+        backend_writer: asyncio.StreamWriter | None = None
+        try:
+            line = await client_reader.readline()
+            if not line:
+                return
+            request = json.loads(line)
+            event_digest = request["event_digest"]
+            # Black-hole the request path: the TCP connection is accepted but
+            # no packet is forwarded to the consumer until the client times out.
+            if self.partitioned:
+                await client_reader.read()
+                return
+            backend_reader, backend_writer = await asyncio.open_connection(
+                self.backend.host, self.backend.port
+            )
+            backend_writer.write(line)
+            await backend_writer.drain()
+            response = await backend_reader.readline()
+            if not response:
+                return
+            delay = self.delay_responses.get(event_digest, 0.0)
+            if delay:
+                await asyncio.sleep(delay)
+            # Forward the request and let the consumer commit its idempotent
+            # effect, then drop only the response to model a partition on ACK.
+            if event_digest in self.drop_responses_once:
+                self.drop_responses_once.remove(event_digest)
+                return
+            client_writer.write(response)
+            await client_writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError, OSError):
+            pass
+        finally:
+            client_writer.close()
+            try:
+                await client_writer.wait_closed()
+            except ConnectionError:
+                pass
+            if backend_writer is not None:
+                backend_writer.close()
+                try:
+                    await backend_writer.wait_closed()
+                except ConnectionError:
+                    pass
+
+
+class _TcpRevocationConsumerAdapter:
+    def __init__(self, *, consumer_id: str, proxy: _TcpRevocationFaultProxy, timeout: float = 0.12) -> None:
+        self.consumer_id = consumer_id
+        self.proxy = proxy
+        self.timeout = timeout
+
+    async def deliver_revocation(self, event) -> str:
+        request = json.dumps({
+            "tenant_id": event.tenant_id,
+            "consumer_id": self.consumer_id,
+            "epoch": event.epoch,
+            "event_digest": event.event_digest,
+        }, separators=(",", ":")).encode() + b"\n"
+
+        async def exchange() -> str:
+            reader, writer = await asyncio.open_connection(self.proxy.host, self.proxy.port)
+            try:
+                writer.write(request)
+                await writer.drain()
+                response = await reader.readline()
+                if not response:
+                    raise OSError("TCP consumer closed before returning the acknowledgement")
+                value = json.loads(response)
+                ack = value.get("ack")
+                if not isinstance(ack, str):
+                    raise TypeError("TCP consumer returned no acknowledgement")
+                return ack
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except ConnectionError:
+                    pass
+
+        return await asyncio.wait_for(exchange(), timeout=self.timeout)
+
+
+async def _wait_for_consumer_retry_due(tenant_id: str, consumer_id: str, event_digest: str) -> None:
+    """Wait on PostgreSQL's persisted retry deadline, not a guessed sleep."""
+    while True:
+        with psycopg.connect(DSN) as conn:
+            row = conn.execute(
+                """SELECT min(next_attempt_at) FROM public.ada_revocation_delivery_outbox
+                   WHERE tenant_id=%s AND consumer_id=%s AND event_digest=%s AND status='pending'""",
+                (tenant_id, consumer_id, event_digest),
+            ).fetchone()
+        if not row or row[0] is None:
+            raise AssertionError("expected a pending retry deadline")
+        remaining = (row[0] - datetime.now(UTC)).total_seconds()
+        if remaining <= 0:
+            return
+        await asyncio.sleep(min(remaining + 0.02, 0.25))
+
+
+def test_tcp_partition_delayed_ack_and_multi_consumer_recovery_are_fail_closed_and_ordered():
+    """Independent workers recover through TCP faults without cross-consumer coupling."""
+    tenant_id = new_tenant()
+    consumer_a = "spiffe://example.org/worker/consumer-a-partitioned"
+    consumer_b = "spiffe://example.org/worker/consumer-b-delayed"
+    signer_a = _NetworkFaultAckSigner("network-consumer-key-a")
+    signer_b = _NetworkFaultAckSigner("network-consumer-key-b")
+    digest_one = "b" * 64
+    digest_two = "d" * 64
+
+    async def run() -> None:
+        seed_ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        ledger_a = PostgresLedger(DSN, min_size=1, max_size=3)
+        ledger_b = PostgresLedger(DSN, min_size=1, max_size=3)
+        backend_a = _TcpRevocationConsumerBackend(consumer_id=consumer_a, signer=signer_a)
+        backend_b = _TcpRevocationConsumerBackend(consumer_id=consumer_b, signer=signer_b)
+        proxy_a = _TcpRevocationFaultProxy(backend=backend_a)
+        proxy_b = _TcpRevocationFaultProxy(backend=backend_b)
+        try:
+            await seed_ledger.open()
+            await seed_ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_a,
+                display_name="Partitioned TCP Consumer", key_id=signer_a.kid,
+                public_jwk=signer_a.public_jwk(),
+            )
+            await seed_ledger.register_revocation_consumer(
+                tenant_id=tenant_id, consumer_id=consumer_b,
+                display_name="Delayed TCP Consumer", key_id=signer_b.kid,
+                public_jwk=signer_b.public_jwk(),
+            )
+            await seed_ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=0, revoked_digest="a" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest=digest_one, signed_event="signed-tcp-partition-event-0001",
+            )
+            await seed_ledger.append_revocation_event(
+                tenant_id=tenant_id, expected_epoch=1, revoked_digest="c" * 64,
+                reason_code="operator_action", effective_at=datetime.now(UTC),
+                event_digest=digest_two, signed_event="signed-tcp-partition-event-0002",
+            )
+            await seed_ledger.close()
+
+            await backend_a.start()
+            await backend_b.start()
+            await proxy_a.start()
+            await proxy_b.start()
+            proxy_a.partitioned = True
+            # The second consumer has a real, bounded response delay on epoch 1.
+            # It must still apply/ack epoch 1 before receiving epoch 2.
+            proxy_b.delay_responses[digest_one] = 0.05
+
+            await ledger_a.open()
+            await ledger_b.open()
+            adapter_a = _TcpRevocationConsumerAdapter(consumer_id=consumer_a, proxy=proxy_a)
+            adapter_b = _TcpRevocationConsumerAdapter(consumer_id=consumer_b, proxy=proxy_b, timeout=1.0)
+
+            def verify_event(event):
+                return {
+                    "tenant_id": event.tenant_id,
+                    "subject_digest": f"sha256:{event.revoked_digest}",
+                    "reason_code": event.reason_code,
+                    "effective_at": int(event.effective_at.timestamp()),
+                    "iss": "urn:adae:test:revocation-authority",
+                    "jti": f"tcp-revocation-event-{event.epoch:04d}",
+                }
+
+            worker_a = RevocationPropagationWorker(
+                ledger=ledger_a,
+                consumers={consumer_a: adapter_a},
+                trusted_consumer_keys={consumer_a: {signer_a.kid: signer_a.public_jwk()}},
+                event_verifier=verify_event,
+                max_attempts=5,
+            )
+            worker_b = RevocationPropagationWorker(
+                ledger=ledger_b,
+                consumers={consumer_b: adapter_b},
+                trusted_consumer_keys={consumer_b: {signer_b.kid: signer_b.public_jwk()}},
+                event_verifier=verify_event,
+                max_attempts=5,
+            )
+
+            first_a, first_b = await asyncio.gather(
+                worker_a.deliver_pending(
+                    tenant_id=tenant_id, limit_per_consumer=10,
+                    lease_seconds=10, worker_id="tcp-partition-worker-a",
+                ),
+                worker_b.deliver_pending(
+                    tenant_id=tenant_id, limit_per_consumer=10,
+                    lease_seconds=10, worker_id="tcp-delayed-worker-b",
+                ),
+            )
+            assert first_a[0].attempted == 1
+            assert first_a[0].retried == 1
+            assert first_a[0].acknowledged == 0
+            assert first_a[0].is_fresh is False
+            assert first_b[0].attempted == 2
+            assert first_b[0].acknowledged == 2
+            assert first_b[0].is_fresh is True
+            assert backend_a.received_epochs == []  # black-holed request never reached consumer
+            assert backend_b.received_epochs == [1, 2]
+            assert backend_b.effect_counts == {digest_one: 1, digest_two: 1}
+
+            stale_a = await ledger_a.get_revocation_freshness(
+                tenant_id=tenant_id, consumer_id=consumer_a
+            )
+            fresh_b = await ledger_b.require_revocation_freshness(
+                tenant_id=tenant_id, consumer_id=consumer_b
+            )
+            assert stale_a.current_epoch == 2 and stale_a.acknowledged_epoch == 0
+            assert fresh_b.current_epoch == fresh_b.acknowledged_epoch == 2
+            with pytest.raises(RevocationFreshnessError):
+                await ledger_a.require_revocation_freshness(
+                    tenant_id=tenant_id, consumer_id=consumer_a
+                )
+            # One consumer can be current while another remains fail-closed.
+            with psycopg.connect(DSN) as conn:
+                states = dict(conn.execute(
+                    """SELECT consumer_id,max(consumer_epoch) FROM public.ada_revocation_delivery_acks
+                       WHERE tenant_id=%s GROUP BY consumer_id""",
+                    (tenant_id,),
+                ).fetchall())
+            assert states == {consumer_b: 2}
+
+            # Heal the network. The consumer applies epoch 1, but the proxy drops
+            # the ACK response after the backend commits its idempotent effect.
+            proxy_a.partitioned = False
+            proxy_a.drop_responses_once.add(digest_one)
+            await _wait_for_consumer_retry_due(tenant_id, consumer_a, digest_one)
+            lost_ack = await worker_a.deliver_pending(
+                tenant_id=tenant_id, limit_per_consumer=10,
+                lease_seconds=10, worker_id="tcp-partition-worker-a",
+            )
+            assert lost_ack[0].attempted == 1
+            assert lost_ack[0].retried == 1
+            assert lost_ack[0].acknowledged == 0
+            assert backend_a.received_epochs == [1]
+            assert backend_a.effect_counts == {digest_one: 1}
+            with pytest.raises(RevocationFreshnessError):
+                await ledger_a.require_revocation_freshness(
+                    tenant_id=tenant_id, consumer_id=consumer_a
+                )
+
+            # Retry after the database deadline. The event is re-delivered, but
+            # the consumer's (tenant,event_digest) idempotency key prevents the
+            # same external effect from occurring twice. Epoch 2 remains behind
+            # epoch 1 until that exact acknowledgement is durably accepted.
+            await _wait_for_consumer_retry_due(tenant_id, consumer_a, digest_one)
+            recovered = await worker_a.deliver_pending(
+                tenant_id=tenant_id, limit_per_consumer=10,
+                lease_seconds=10, worker_id="tcp-partition-worker-a",
+            )
+            assert recovered[0].attempted == 2
+            assert recovered[0].acknowledged == 2
+            assert recovered[0].retried == 0
+            assert recovered[0].is_fresh is True
+            assert backend_a.received_epochs == [1, 1, 2]
+            assert backend_a.delivery_counts == {digest_one: 2, digest_two: 1}
+            assert backend_a.effect_counts == {digest_one: 1, digest_two: 1}
+            final_a = await ledger_a.require_revocation_freshness(
+                tenant_id=tenant_id, consumer_id=consumer_a
+            )
+            assert final_a.current_epoch == final_a.acknowledged_epoch == 2
+            assert backend_b.received_epochs == [1, 2]
+            assert backend_b.effect_counts == {digest_one: 1, digest_two: 1}
+
+            with psycopg.connect(DSN) as conn:
+                outbox = conn.execute(
+                    """SELECT event_digest,status,attempt_count
+                       FROM public.ada_revocation_delivery_outbox
+                       WHERE tenant_id=%s AND consumer_id=%s ORDER BY event_digest""",
+                    (tenant_id, consumer_a),
+                ).fetchall()
+                assert outbox == [(digest_one, "delivered", 3), (digest_two, "delivered", 1)]
+                history = conn.execute(
+                    """SELECT event_digest,outcome FROM public.ada_revocation_delivery_attempts
+                       WHERE tenant_id=%s AND consumer_id=%s""",
+                    (tenant_id, consumer_a),
+                ).fetchall()
+                assert sum(1 for digest, outcome in history if digest == digest_one and outcome == "retry_scheduled") == 2
+                assert sum(1 for digest, outcome in history if outcome == "delivered") == 2
+        finally:
+            await seed_ledger.close()
+            await ledger_a.close()
+            await ledger_b.close()
+            await proxy_a.close()
+            await proxy_b.close()
+            await backend_a.close()
+            await backend_b.close()
+
+    asyncio.run(run())

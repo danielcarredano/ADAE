@@ -16,7 +16,7 @@ This record covers the current local working-tree verification for the ADAE draf
 
 | Gate | Result |
 |---|---:|
-| Complete Python + PostgreSQL suite | 262 passed; 0 failed; 8.78 s |
+| Complete Python + PostgreSQL suite | 263 passed; 0 failed; 22.29 s |
 | Repository-wide Ruff | Passed |
 | Python compile checks | Passed |
 | SPIFFE JWT-SVID profile | 22/22 per run; 3 runs |
@@ -29,10 +29,10 @@ This record covers the current local working-tree verification for the ADAE draf
 
 | Profile | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| SPIFFE JWT-SVID | 0.133 ms | 0.227 ms | 0.521 ms |
-| Delegation chain | 0.348 ms | 0.458 ms | 0.783 ms |
-| Cross-layer binding | 0.180 ms | 0.550 ms | 0.609 ms |
-| Revocation freshness | 0.027 ms | 0.218 ms | 0.855 ms |
+| SPIFFE JWT-SVID | 0.134 ms | 0.243 ms | 0.485 ms |
+| Delegation chain | 0.351 ms | 0.451 ms | 0.790 ms |
+| Cross-layer binding | 0.167 ms | 0.537 ms | 0.597 ms |
+| Revocation freshness | 0.025 ms | 0.213 ms | 0.907 ms |
 
 The latency percentiles aggregate the per-probe adapter-call durations across three warmed repetitions. The target is ADAE's in-process reference verifier. These figures do not include a network hop, cloud ingress, hosted database round trip, concurrent load, or customer execution adapter. They are not directly comparable to vendor marketing benchmarks or production service SLOs.
 
@@ -44,7 +44,19 @@ The latency percentiles aggregate the per-probe adapter-call durations across th
 4. A second OS process reclaims the delivery and completes the acknowledgement. It replays the consumer-side effect using `(tenant_id, event_digest)` as the idempotency key, so the effect row remains singular.
 5. PostgreSQL records two claims, one successful delivery acknowledgement and the recovered outbox state.
 
-This is a realistic lost-ack/process-crash test. It intentionally demonstrates at-least-once transport with idempotent consumer processing; it does not claim that ADAE can guarantee exactly-once side effects in arbitrary external systems. TCP partition injection, delayed/reordered multi-consumer delivery and host restarts under sustained load remain open.
+## TCP partition and multi-consumer fault test added
+
+A second independent integration scenario uses two separately pooled PostgreSQL worker instances, two TCP consumer backends and fault proxies:
+
+1. The first consumer's request path is black-holed at the TCP proxy. It receives no event and its durable watermark remains at epoch 0.
+2. The second consumer has a delayed response on epoch 1, then successfully applies/acknowledges epochs 1 and 2 in order while the first consumer remains partitioned.
+3. ADAE reports the first consumer stale and `require_revocation_freshness` fails closed, while the second consumer independently passes the freshness check at epoch 2.
+4. After the partition heals, the first consumer applies epoch 1, but the proxy drops the acknowledgement response. ADAE schedules a retry and remains fail-closed.
+5. The retry re-delivers epoch 1; the consumer's `(tenant_id,event_digest)` idempotency key prevents a second effect. Only after the epoch-1 acknowledgement is durably accepted does ADAE deliver epoch 2. The consumer reaches a fresh watermark at epoch 2.
+
+The observed backend delivery order for the recovered consumer is `[1, 1, 2]` (the duplicate is the lost-ack retry); unique side-effect application count is exactly one per event. The healthy consumer independently observes `[1, 2]` and reaches epoch 2 before the other consumer recovers. This tests per-consumer order rather than imposing a global total order across fan-out consumers.
+
+This is a deterministic TCP fault-proxy integration test, not a cross-region network partition or a production-network test. Together with the process-kill test it demonstrates at-least-once delivery, stale-worker/lease fencing and consumer-side idempotency; it does not claim exactly-once side effects in arbitrary external systems.
 
 ## Reproduction
 
@@ -61,8 +73,8 @@ The script runs compile checks, Ruff, all pytest tests, warms each profile once,
 
 ## Not yet verified
 
-- Current draft PR CI after these additions (the previous green 260-test run predates them).
-- Deterministic network partition, delay, reordering and multi-consumer fault injection.
+- Current draft PR CI after the TCP fault test (the previous green run #110 predates this commit).
+- Host restarts with independent pools under sustained load and crash injection at every durable boundary.
 - X.509-SVID/mTLS peer extraction from a real TLS socket and SPIRE integration.
 - Full MCP tool-invocation and execution-receipt conformance beyond the two scoped upstream scenarios.
 - Hosted end-to-end p50/p95/p99, concurrent throughput, time-to-deny, recovery SLOs and load saturation.
