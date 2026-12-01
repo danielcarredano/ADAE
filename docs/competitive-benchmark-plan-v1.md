@@ -209,15 +209,15 @@ Only after the security gates pass should the suite publish a separate capabilit
 
 ## 8. Proposed execution order
 
-1. **Add a scoped official MCP protocol gate:** select only MCP server scenarios implemented by ADAE, pin the `@modelcontextprotocol/conformance` runner commit and protocol revision, and run against a local test host with synthetic identities and non-side-effecting backends. Do not claim full MCP conformance for unsupported resources/prompts features.
-2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
-3. **Profile 4 — Live transport identity:** extend the cross-layer binding vectors with a real mTLS test server, SPIRE-issued X.509/JWT-SVID fixtures and proof that the peer identity is extracted from the live socket, not an HTTP header.
-3. **Profile 5 — Distributed revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL and isolated consumer processes.
-5. **Profile 6 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
+1. **Scoped official MCP protocol gate (implemented):** CI pins `@modelcontextprotocol/conformance@0.1.11` and runs the supported `server-initialize` and `tools-list` scenarios against ADAE's loopback test host. This is not full MCP conformance or certification.
+2. **Local identity/delegation/revocation baseline (implemented):** keep the 22 JWT-SVID, 29 delegation-chain, 17 cross-layer binding and 35 revocation acknowledgement/freshness vectors green. The cross-layer profile still uses a synthetic pre-verified SVID fixture; the revocation profile uses synthetic watermark inputs.
+3. **PostgreSQL concurrency gates (partially implemented):** two independent workers race for one outbox lease and concurrent duplicate acknowledgement retries produce one durable acknowledgement. A separate action-versus-revocation race test now checks the shared tenant advisory lock's linearization property. CI must verify the new race test before treating it as a passing gate.
+4. **Profile 5 — Distributed revocation and replay:** extend beyond the current same-database race tests to independently running consumer processes, process kill/restart at each delivery boundary, delayed/reordered/duplicated delivery, network partitions, lease expiry under load, and measured revocation propagation latency. Use isolated PostgreSQL and an idempotent fake side-effect counter.
+5. **Profile 6 — Live transport identity:** add a real mTLS test server, SPIRE-issued X.509/JWT-SVID fixtures and proof that peer identity is extracted from the live socket, not an HTTP header.
+6. **Profile 7 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
 7. **Profile 8 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
 8. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
 9. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
-
 ## 9. Product positioning
 
 The strongest defensible position is **vendor-neutral agent authorization assurance and verifiable execution enforcement**—a layer that can consume identities from SPIFFE, cloud identity platforms and enterprise IdPs, then independently verify delegated scope, revocation freshness, replay protection and execution evidence.
