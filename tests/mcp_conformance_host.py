@@ -11,7 +11,6 @@ from mcp.server.auth.provider import AccessToken
 
 from ada_ledger.mcp_server import create_adae_mcp_server
 
-
 HOST = "127.0.0.1"
 PORT = 3001
 RESOURCE_URL = f"http://{HOST}:{PORT}/mcp"
