@@ -13,6 +13,7 @@ ADAE publishes two independently versioned adversarial conformance profiles. Eac
 - **Suite:** `adae.delegation-chain.v1`
 - **Corpus:** `src/adae_conformance/delegation_chain_v1.json`
 - **Builder:** `src/adae_conformance/delegation_chain_v1.py`
+- **Specification:** [delegation-chain profile v1](docs/delegation-chain-conformance-v1.md)
 - **Coverage:** 29 positive-control and adversarial vectors for parent-bound Ed25519 chains, signer/key binding, action/resource/audience attenuation, validity windows, hop/call/spend ceilings, currency, cycle prevention, strict schema validation, and configured depth limits.
 
 ## Run
