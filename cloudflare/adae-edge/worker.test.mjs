@@ -112,3 +112,34 @@ test("refuses to proxy when the private origin secret is missing", async () => {
   }), missingSecretEnv, async (input) => typeof input === "string" ? Response.json({ keys: [] }) : new Response("bad"));
   assert.equal(response.status, 503);
 });
+
+test("proxies only the exact OAuth protected-resource metadata route", async () => {
+  const { token, jwk } = await signedAssertion();
+  let captured;
+  const response = await handleRequest(new Request("https://edge.example.net/.well-known/oauth-protected-resource/mcp", {
+    method: "GET",
+    headers: { "cf-access-jwt-assertion": token },
+  }), env, async (input) => {
+    if (typeof input === "string") return Response.json({ keys: [jwk] });
+    captured = input;
+    return Response.json({ resource: "https://adae-origin.example.net/mcp" });
+  });
+  assert.equal(response.status, 200);
+  assert.equal(new URL(captured.url).pathname, "/.well-known/oauth-protected-resource/mcp");
+  assert.equal(captured.headers.get("x-adae-edge-authorization"), env.ADAE_EDGE_SHARED_SECRET);
+});
+
+test("rejects non-GET metadata requests and unrelated well-known paths", async () => {
+  const { token } = await signedAssertion();
+  const options = await handleRequest(new Request("https://edge.example.net/.well-known/oauth-protected-resource/mcp", {
+    method: "POST",
+    headers: { "cf-access-jwt-assertion": token },
+    body: "{}",
+  }), env);
+  const unrelated = await handleRequest(new Request("https://edge.example.net/.well-known/openid-configuration", {
+    method: "GET",
+    headers: { "cf-access-jwt-assertion": token },
+  }), env);
+  assert.equal(options.status, 404);
+  assert.equal(unrelated.status, 404);
+});
