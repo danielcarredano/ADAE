@@ -273,14 +273,13 @@ async def run_conformance_suite(
             if actual not in {"accept", "reject"}:
                 raise ValueError("target decision must be accept or reject")
             outcome = "PASS" if actual == probe.expected else "FAIL"
-            reason_code = response.get("reason_code")
-            if reason_code is not None and not isinstance(reason_code, str):
-                reason_code = "invalid_reason_code"
+            # Deliberately ignore all adapter-provided text and metadata.
+            # A compromised adapter must not be able to smuggle tokens or
+            # claims into otherwise-redacted reports.
             error = None
         except Exception as exc:
             actual = "error"
             outcome = "ERROR"
-            reason_code = None
             error = type(exc).__name__
 
         results.append(
@@ -293,7 +292,6 @@ async def run_conformance_suite(
                 "expected": probe.expected,
                 "actual": actual,
                 "outcome": outcome,
-                "reason_code": reason_code,
                 "error_type": error,
             }
         )
@@ -303,7 +301,8 @@ async def run_conformance_suite(
         for label in ("PASS", "FAIL", "ERROR")
     }
     finished = datetime.now(UTC)
-    target_name = getattr(target, "name", target.__class__.__name__)
+    # Use the Python class name only; do not trust adapter-controlled labels.
+    target_name = target.__class__.__name__
     return {
         "report_version": "1.0",
         "suite_id": "adae.spiffe-jwt-svid.v1",
