@@ -41,9 +41,9 @@ References:
 
 ### Model Context Protocol
 
-ADAE exposes an MCP server, so it must also run the official Model Context Protocol conformance framework. The official framework exercises MCP client/server protocol scenarios, supports an `auth` client suite, and validates wire JSON-RPC messages against the schema for the negotiated specification version. Its maintainers describe the framework as a work in progress; pin a release or commit and report the exact protocol revision tested.
+ADAE exposes an MCP server and now runs a scoped subset of the official Model Context Protocol conformance framework in CI. The upstream runner is pinned to `@modelcontextprotocol/conformance@0.1.11`. The loopback-only test host uses a synthetic bearer verifier and a backend that refuses authorization/revocation calls. On the verified CI head, the official `server-initialize` and `tools-list` scenarios each passed **1/1 with zero warnings**.
 
-For ADAE, prioritize the official **server** suite against a local test instance with a synthetic OAuth verifier and fake, non-side-effecting authorization backend. Run auth/metadata cases supported by the target server and keep ADAE-specific identity/revocation attacks in the separate red-team suite. Do not count MCP protocol conformance as proof of identity-security correctness.
+This is not a full MCP server-suite result. Tool invocation, resources, prompts, OAuth authorization-server flows, and live authentication are not yet part of this protocol gate. The official framework validates protocol behavior and wire JSON-RPC; it does not prove ADAE identity, delegation, revocation, or execution security. Keep ADAE-specific attacks in separate security profiles.
 
 Reference:
 - [Official MCP conformance framework](https://github.com/modelcontextprotocol/conformance)
@@ -212,9 +212,9 @@ Only after the security gates pass should the suite publish a separate capabilit
 1. **Add a scoped official MCP protocol gate:** select only MCP server scenarios implemented by ADAE, pin the `@modelcontextprotocol/conformance` runner commit and protocol revision, and run against a local test host with synthetic identities and non-side-effecting backends. Do not claim full MCP conformance for unsupported resources/prompts features.
 2. **Complete this baseline:** keep the 22 JWT-SVID vectors green and preserve the current Python/PostgreSQL CI gate.
 3. **Profile 4 — Live transport identity:** extend the cross-layer binding vectors with a real mTLS test server, SPIRE-issued X.509/JWT-SVID fixtures and proof that the peer identity is extracted from the live socket, not an HTTP header.
-4. **Profile 5 — Revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL and isolated consumer processes.
+3. **Profile 5 — Distributed revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL and isolated consumer processes.
 5. **Profile 6 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
-6. **Profile 7 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
+6. **Profile 8 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
 7. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
 8. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
 
