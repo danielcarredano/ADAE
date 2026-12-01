@@ -225,5 +225,6 @@
       "rationale": "Credential size is bounded before expensive parsing and cryptographic work.",
       "requirement": "ADAE profile resource limit"
     }
-  ]
+  ],
+  "license": "Apache-2.0"
 }
