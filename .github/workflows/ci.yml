@@ -62,6 +62,9 @@ jobs:
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
 
+      - name: Verify encrypted PostgreSQL PITR with disposable containers
+        run: python scripts/run_postgres_pitr_drill.py --json-out build/recovery/postgres-pitr-drill.json
+
       - name: Verify clean Supabase bootstrap, RLS, and default ACLs
         env:
           PGPASSWORD: postgres
