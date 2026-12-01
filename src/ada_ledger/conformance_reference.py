@@ -14,6 +14,11 @@ from ada_ledger.interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
+from ada_ledger.revocation_delivery import (
+    RevocationDeliveryError,
+    RevocationFreshnessStatus,
+    verify_revocation_ack_jws,
+)
 
 
 class ReferenceSpiffeTarget:
@@ -128,6 +133,74 @@ class ReferenceCrossLayerTarget:
         return {"decision": "accept"}
 
 
+
+class ReferenceRevocationTarget:
+    """ADAE's in-process signed acknowledgement and watermark freshness verifier."""
+
+    name = "ADAE local revocation freshness verifier"
+
+    def evaluate(self, request: Mapping[str, Any]) -> Mapping[str, Any]:
+        operation = request.get("operation")
+        values = request.get("input")
+        if not isinstance(values, Mapping):
+            return {"decision": "error", "reason_code": "invalid_probe"}
+        try:
+            now_value = values["now"]
+            if not isinstance(now_value, str):
+                raise TypeError("now must be an ISO-8601 timestamp")
+            now = datetime.fromisoformat(now_value)
+            if operation == "verify_revocation_ack":
+                verify_revocation_ack_jws(
+                    values["compact_jws"],
+                    trusted_consumer_keys=values["trusted_consumer_keys"],
+                    expected_tenant_id=values["expected_tenant_id"],
+                    expected_consumer_id=values["expected_consumer_id"],
+                    expected_event_digest=values["expected_event_digest"],
+                    expected_consumer_epoch=values["expected_consumer_epoch"],
+                    now=now,
+                    max_age_seconds=300,
+                    clock_skew_seconds=30,
+                )
+            elif operation == "assert_revocation_freshness":
+                checked_at_value = values["checked_at"]
+                if not isinstance(checked_at_value, str):
+                    raise TypeError("checked_at must be an ISO-8601 timestamp")
+                last_ack_value = values.get("last_ack_received_at")
+                if last_ack_value is not None and not isinstance(last_ack_value, str):
+                    raise TypeError("last_ack_received_at must be an ISO-8601 timestamp")
+                status = RevocationFreshnessStatus(
+                    tenant_id=values["tenant_id"],
+                    consumer_id=values["consumer_id"],
+                    current_epoch=values["current_epoch"],
+                    acknowledged_epoch=values["acknowledged_epoch"],
+                    latest_event_digest=values["latest_event_digest"],
+                    checked_at=datetime.fromisoformat(checked_at_value),
+                    history_integrity_ok=values["history_integrity_ok"],
+                    pending_epoch=values["pending_epoch"],
+                    last_ack_received_at=(
+                        datetime.fromisoformat(last_ack_value)
+                        if last_ack_value is not None
+                        else None
+                    ),
+                )
+                status.assert_fresh(
+                    max_cache_age_seconds=5,
+                    now=now,
+                    clock_skew_seconds=30,
+                )
+            else:
+                return {"decision": "error", "reason_code": "unsupported_operation"}
+        except (
+            RevocationDeliveryError,
+            KeyError,
+            OverflowError,
+            TypeError,
+            ValueError,
+        ):
+            return {"decision": "reject", "reason_code": "revocation_check_rejected"}
+        return {"decision": "accept"}
+
+
 class ReferenceConformanceTarget:
     """Dispatch isolated, side-effect-free probes to local reference verifiers."""
 
@@ -135,6 +208,7 @@ class ReferenceConformanceTarget:
         self._spiffe = ReferenceSpiffeTarget()
         self._delegation = ReferenceDelegationTarget()
         self._cross_layer = ReferenceCrossLayerTarget()
+        self._revocation = ReferenceRevocationTarget()
 
     def evaluate(self, request: Mapping[str, Any]) -> Mapping[str, Any]:
         operation = request.get("operation")
@@ -144,6 +218,8 @@ class ReferenceConformanceTarget:
             return self._delegation.evaluate(request)
         if operation == "verify_cross_layer_binding":
             return self._cross_layer.evaluate(request)
+        if operation in {"verify_revocation_ack", "assert_revocation_freshness"}:
+            return self._revocation.evaluate(request)
         return {"decision": "error", "reason_code": "unsupported_operation"}
 
 
