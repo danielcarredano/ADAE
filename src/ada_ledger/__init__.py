@@ -51,6 +51,22 @@ from .interop import (
 )
 from .oidc import OidcJwksTokenVerifier, OidcTokenVerificationError
 from .postgres import LedgerConflict, LedgerRejected, PostgresLedger, ReplayDetected
+from .provider_interop import (
+    INTEROP_SCENARIOS,
+    AembitAdapter,
+    AWSBedrockAgentCoreAdapter,
+    GoogleCloudAdapter,
+    MicrosoftEntraAdapter,
+    ProviderAdapter,
+    ProviderHttpRequest,
+    ProviderInteropError,
+    ProviderScenarioObservation,
+    ProviderScenarioPlan,
+    ScenarioDecision,
+    compile_scenario_matrix,
+    run_scenario_corpus,
+    scenario_matrix_as_dict,
+)
 from .responsibility import (
     ResponsibilityBindingError,
     VerifiedResponsibilityRecord,
@@ -77,6 +93,12 @@ from .revocation_graph import (
     RevocationGraphError,
     RevocationImpact,
     compute_revocation_cascade,
+)
+from .spiffe_x509_outbound import (
+    SpiffeX509OutboundClient,
+    SpiffeX509OutboundError,
+    SpiffeX509OutboundResponse,
+    SpiffeX509OutboundSnapshot,
 )
 from .supabase import SupabaseConfigurationError, SupabasePostgresConfig
 from .transparency import (
@@ -107,6 +129,7 @@ from .trust import (
     verify_ed25519_proof,
     verify_revocation_jws,
 )
+from .x509_crl import PemFileX509CrlProvider, X509CrlFileError
 from .x509_svid import (
     SpiffeX509SvidError,
     SpiffeX509SvidVerifier,
@@ -117,6 +140,9 @@ __all__ = [
     "ADAE_HTTP_COVERED_COMPONENTS",
     "ADAE_HTTP_SIGNATURE_LABEL",
     "ADAE_HTTP_SIGNATURE_TAG",
+    "INTEROP_SCENARIOS",
+    "AWSBedrockAgentCoreAdapter",
+    "AembitAdapter",
     "CanonicalizationError",
     "CloudOperationReferenceExecutor",
     "ConsumerDeliveryResult",
@@ -126,6 +152,7 @@ __all__ = [
     "ExecutionDenied",
     "ExecutionGateway",
     "ExecutionOutcome",
+    "GoogleCloudAdapter",
     "HttpSignatureError",
     "HttpSignatureResult",
     "InteropCredentialError",
@@ -133,12 +160,19 @@ __all__ = [
     "KmsKeyConfigurationError",
     "LedgerConflict",
     "LedgerRejected",
+    "MicrosoftEntraAdapter",
     "OAuth8693Actor",
     "OAuth8693Context",
     "OidcJwksTokenVerifier",
     "OidcTokenVerificationError",
     "PaymentReferenceExecutor",
+    "PemFileX509CrlProvider",
     "PostgresLedger",
+    "ProviderAdapter",
+    "ProviderHttpRequest",
+    "ProviderInteropError",
+    "ProviderScenarioObservation",
+    "ProviderScenarioPlan",
     "RdsIamConfigurationError",
     "RdsIamDatabasePasswordProvider",
     "ReplayDetected",
@@ -154,7 +188,12 @@ __all__ = [
     "RevocationPropagationWorker",
     "RevocationWorkerService",
     "RevocationWorkerTenantResult",
+    "ScenarioDecision",
     "SpiffeId",
+    "SpiffeX509OutboundClient",
+    "SpiffeX509OutboundError",
+    "SpiffeX509OutboundResponse",
+    "SpiffeX509OutboundSnapshot",
     "SpiffeX509SvidError",
     "SpiffeX509SvidVerifier",
     "SupabaseAccessTokenVerifier",
@@ -172,6 +211,7 @@ __all__ = [
     "VerifiedSpiffeJwtSvidProvider",
     "VerifiedSpiffeX509Svid",
     "VerifiedWitnessCheckpoint",
+    "X509CrlFileError",
     "approval_digest",
     "assert_revocation_event_claims",
     "build_consistency_proof",
@@ -179,6 +219,7 @@ __all__ = [
     "canonicalize_json",
     "canonicalize_json_text",
     "checkpoint_digest",
+    "compile_scenario_matrix",
     "compute_revocation_cascade",
     "create_revocation_ack_jws",
     "create_revocation_jws",
@@ -191,6 +232,8 @@ __all__ = [
     "merkle_root",
     "parse_json_strict",
     "parse_spiffe_id",
+    "run_scenario_corpus",
+    "scenario_matrix_as_dict",
     "sha256_json",
     "sha256_json_text",
     "sign_delegation",
