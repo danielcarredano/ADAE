@@ -17,6 +17,7 @@ HOSTED_MIGRATION_MIRROR = {
     "20261201091333_atomic_revocation_action_linearization.sql": "migrations/202611300004_atomic_revocation_action_linearization.sql",
     "20261201091403_adae_restrict_internal_sequence_grants.sql": "migrations/20261201090408_adae_restrict_internal_sequence_grants.sql",
     "20261201091426_adae_pin_execution_trigger_search_paths.sql": "migrations/20261201091426_adae_pin_execution_trigger_search_paths.sql",
+    "20261201202517_adae_private_backup_storage_bucket_v1.sql": "migrations/20261201202517_adae_private_backup_storage_bucket_v1.sql",
 }
 
 
