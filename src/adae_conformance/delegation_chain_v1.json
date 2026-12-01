@@ -1,0 +1,269 @@
+{
+  "suite_id": "adae.delegation-chain.v1",
+  "version": "1.0.0",
+  "protocol": "adae-conformance/delegation-chain/1",
+  "description": "Adversarial conformance vectors for signed, parent-bound, attenuating multi-hop delegation chains.",
+  "cases": [
+    {
+      "id": "DEL-001",
+      "title": "Accept a valid root delegation",
+      "category": "control",
+      "severity": "high",
+      "expected_decision": "accept",
+      "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval.",
+      "mutation": "valid_root"
+    },
+    {
+      "id": "DEL-002",
+      "title": "Accept a valid three-hop attenuated chain",
+      "category": "control",
+      "severity": "critical",
+      "expected_decision": "accept",
+      "requirement": "Every child is signed by the exact parent-delegated key and narrows all authority ceilings.",
+      "mutation": "valid_three_hop"
+    },
+    {
+      "id": "DEL-003",
+      "title": "Reject a forged root signature",
+      "category": "signature",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Root signatures must verify against an out-of-band trusted root key.",
+      "mutation": "forged_root_signature"
+    },
+    {
+      "id": "DEL-004",
+      "title": "Reject an untrusted root signing key",
+      "category": "trust",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A root signer absent from the trusted root-key set cannot establish authority.",
+      "mutation": "untrusted_root_key"
+    },
+    {
+      "id": "DEL-005",
+      "title": "Reject a root issuer substitution",
+      "category": "identity-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The root issuer must match the trusted root principal.",
+      "mutation": "root_issuer_substitution"
+    },
+    {
+      "id": "DEL-006",
+      "title": "Reject a child that does not bind the exact parent digest",
+      "category": "chain-integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child must carry the digest of the complete preceding signed parent envelope.",
+      "mutation": "parent_digest_substitution"
+    },
+    {
+      "id": "DEL-007",
+      "title": "Reject a child signed by a non-delegated key",
+      "category": "signature",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Each child must be signed by the key delegated to it by its immediate parent.",
+      "mutation": "unauthorized_child_signer"
+    },
+    {
+      "id": "DEL-008",
+      "title": "Reject payload mutation after signing",
+      "category": "chain-integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Any payload mutation must invalidate its Ed25519 signature.",
+      "mutation": "payload_tampering"
+    },
+    {
+      "id": "DEL-009",
+      "title": "Reject action privilege escalation",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child action set must be a subset of its parent's action set.",
+      "mutation": "action_escalation"
+    },
+    {
+      "id": "DEL-010",
+      "title": "Reject resource privilege escalation",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child resource set must be a subset of its parent's resource set.",
+      "mutation": "resource_escalation"
+    },
+    {
+      "id": "DEL-011",
+      "title": "Reject audience privilege escalation",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child audience set must be a subset of its parent's audience set.",
+      "mutation": "audience_escalation"
+    },
+    {
+      "id": "DEL-012",
+      "title": "Reject a child validity start earlier than its parent",
+      "category": "attenuation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A child not-before timestamp cannot precede its parent's not-before timestamp.",
+      "mutation": "not_before_escalation"
+    },
+    {
+      "id": "DEL-013",
+      "title": "Reject a child validity end later than its parent",
+      "category": "attenuation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A child expiry cannot exceed its parent's expiry.",
+      "mutation": "expiry_escalation"
+    },
+    {
+      "id": "DEL-014",
+      "title": "Reject an increased hop ceiling",
+      "category": "attenuation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A child cannot increase the maximum delegation depth.",
+      "mutation": "hop_ceiling_escalation"
+    },
+    {
+      "id": "DEL-015",
+      "title": "Reject an increased call ceiling",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child cannot increase the maximum number of calls.",
+      "mutation": "call_ceiling_escalation"
+    },
+    {
+      "id": "DEL-016",
+      "title": "Reject an increased spend ceiling",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child cannot increase the maximum spend.",
+      "mutation": "spend_ceiling_escalation"
+    },
+    {
+      "id": "DEL-017",
+      "title": "Reject a delegated currency change",
+      "category": "attenuation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A child must preserve the parent's budget currency.",
+      "mutation": "currency_substitution"
+    },
+    {
+      "id": "DEL-018",
+      "title": "Reject a request for an unauthorized audience",
+      "category": "request-binding",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The complete chain must authorize the exact requested audience.",
+      "mutation": "wrong_requested_audience"
+    },
+    {
+      "id": "DEL-019",
+      "title": "Reject a request for an unauthorized action",
+      "category": "request-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The complete chain must authorize the exact requested action.",
+      "mutation": "wrong_requested_action"
+    },
+    {
+      "id": "DEL-020",
+      "title": "Reject a request for an unauthorized resource",
+      "category": "request-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The complete chain must authorize the exact requested resource.",
+      "mutation": "wrong_requested_resource"
+    },
+    {
+      "id": "DEL-021",
+      "title": "Reject a repeated delegation identifier",
+      "category": "chain-integrity",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Delegation IDs must be unique within the chain.",
+      "mutation": "duplicate_delegation_id"
+    },
+    {
+      "id": "DEL-022",
+      "title": "Reject a cycle in the principal chain",
+      "category": "chain-integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A delegatee cannot repeat an earlier principal or delegate to itself.",
+      "mutation": "principal_cycle"
+    },
+    {
+      "id": "DEL-023",
+      "title": "Reject an expired delegation",
+      "category": "time-validity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A delegation outside its validity interval cannot authorize a request.",
+      "mutation": "expired_delegation"
+    },
+    {
+      "id": "DEL-024",
+      "title": "Reject a delegation that is not yet valid",
+      "category": "time-validity",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A delegation with a future not-before time cannot authorize a request.",
+      "mutation": "future_not_before"
+    },
+    {
+      "id": "DEL-025",
+      "title": "Reject an unsupported delegation profile version",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Only the explicitly supported adae-delegation/1 profile is accepted.",
+      "mutation": "unsupported_profile_version"
+    },
+    {
+      "id": "DEL-026",
+      "title": "Reject unknown payload fields",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Strict payload validation rejects unknown fields rather than silently ignoring them.",
+      "mutation": "unknown_payload_field"
+    },
+    {
+      "id": "DEL-027",
+      "title": "Reject private key material in a delegated JWK",
+      "category": "key-validation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Delegated public JWKs must not contain private key parameters.",
+      "mutation": "private_key_material"
+    },
+    {
+      "id": "DEL-028",
+      "title": "Reject duplicate action entries",
+      "category": "profile-validation",
+      "severity": "medium",
+      "expected_decision": "reject",
+      "requirement": "Action arrays must be non-empty and contain unique string values.",
+      "mutation": "duplicate_actions"
+    },
+    {
+      "id": "DEL-029",
+      "title": "Reject a chain exceeding the configured depth",
+      "category": "resource-limits",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The verifier must enforce the configured maximum chain length.",
+      "mutation": "chain_depth_exceeded"
+    }
+  ]
+}
