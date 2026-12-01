@@ -9,10 +9,11 @@ import json
 import sys
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
-from typing import Any, Mapping, Protocol
+from typing import Any, Protocol
 
 import jwt
 from cryptography.hazmat.primitives import hashes
@@ -82,8 +83,7 @@ def build_spiffe_jwt_svid_probes() -> list[Probe]:
     audience = "adae://conformance/test-verifier"
     now = datetime.now(UTC).replace(microsecond=0)
     jwk = _public_jwk(key, kid=kid)
-    trusted_bundle = {"keys": [jwk]}
-
+    
     def token(
         claims: Mapping[str, Any] | None = None,
         *,
@@ -105,7 +105,7 @@ def build_spiffe_jwt_svid_probes() -> list[Probe]:
         return jwt.encode(base, signing_key, algorithm="RS256", headers=headers)
 
     specs = json.loads(
-        files("adae_conformance").joinpath("_conformance_spiffe_jwt_svid_v1.json").read_text(
+        files("adae_conformance").joinpath("spiffe_jwt_svid_v1.json").read_text(
             encoding="utf-8"
         )
     )["cases"]
@@ -277,7 +277,7 @@ async def run_conformance_suite(
             # A compromised adapter must not be able to smuggle tokens or
             # claims into otherwise-redacted reports.
             error = None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate third-party adapter failures
             actual = "error"
             outcome = "ERROR"
             error = type(exc).__name__
