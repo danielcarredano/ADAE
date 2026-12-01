@@ -214,9 +214,9 @@ Only after the security gates pass should the suite publish a separate capabilit
 3. **Profile 4 — Live transport identity:** extend the cross-layer binding vectors with a real mTLS test server, SPIRE-issued X.509/JWT-SVID fixtures and proof that the peer identity is extracted from the live socket, not an HTTP header.
 3. **Profile 5 — Distributed revocation and replay:** add multi-instance concurrency, race, stale acknowledgement, outage, restart and propagation-latency tests against real PostgreSQL and isolated consumer processes.
 5. **Profile 6 — Execution receipt and evidence:** run dummy tools with side-effect counters, replay/TOCTOU injection, crash reconciliation, tamper-evident audit checks and offline evidence verification.
-6. **Profile 8 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
-7. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
-8. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
+7. **Profile 8 — Standards interop:** implement SPIRE Workload API, X.509-SVID and version-pinned WIMSE WPT/HTTP-signature adapters; add matching conformance plans where available.
+8. **External benchmark:** build approved adapters for Google Agent Identity, AWS AgentCore Identity, Microsoft Entra Agent ID, Aembit and later other vendors when test access is available.
+9. **Independent validation:** commission a third-party security review and publish a signed report with limitations, versions and reproducible artifacts.
 
 ## 9. Product positioning
 
