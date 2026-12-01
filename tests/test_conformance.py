@@ -39,12 +39,14 @@ def test_suite_manifest_and_runtime_probe_ids_match():
 @pytest.mark.asyncio
 async def test_adapter_never_receives_expected_decision_and_report_is_redacted():
     class RejectEverything:
-        name = "test-adapter"
-
         async def evaluate(self, request):
             assert "expected" not in request
             assert "expected_decision" not in request
-            return {"decision": "reject"}
+            return {
+                "decision": "reject",
+                "reason_code": "JWT=adae-conformance-token",
+                "identity": "spiffe://conformance.example/ns/test/sa/agent",
+            }
 
     report = await run_conformance_suite(RejectEverything())
     assert report["summary"]["fail"] == 2
@@ -52,6 +54,9 @@ async def test_adapter_never_receives_expected_decision_and_report_is_redacted()
     assert "adae-conformance-token" not in rendered
     assert "spiffe://conformance.example" not in rendered
     assert "private_key" not in rendered
+    assert "JWT=adae-conformance-token" not in rendered
+    assert '"identity"' not in rendered
+    assert report["target"] == "RejectEverything"
 
 
 def test_junit_output_contains_only_case_results():
