@@ -1,6 +1,6 @@
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
 
-This package is the shared transactional persistence and signing-provider layer for the Agent Delegation Attestation Engine. It is intentionally narrow: it does not provide a dashboard or agent runtime.
+This repository contains the Agent Delegation Attestation Engine (ADAE): a delegated-authority verification service, PostgreSQL-backed revocation and acceptance ledger, MCP authorization gateway, tool-execution enforcement boundary, reference simulators, and an independently verifiable evidence workflow. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
 
 ## Transaction model
 
@@ -146,6 +146,14 @@ The optional `mcp` extra provides an OAuth-protected Model Context Protocol reso
 
 Install with `pip install '.[mcp]'`. See `docs/mcp-integration-v1.md` and `docs/enterprise-authorization-engine-v1.md` for the host wiring, policy/trust schema assumptions, SVID requirements, and remaining deployment boundaries. No live MCP service or production AWS/Supabase resource is provisioned by importing the package.
 
+## Tool execution enforcement and replay prevention
+
+ADAE 0.16.0 adds a separate `adae_execute_action` MCP tool that verifies the actual durable receipt at the tool boundary before any adapter can run. The executor derives tenant, subject and OAuth client from the verified token; it rechecks the action and parameter JCS/SHA-256 digests, verification evidence, resource/audience binding, executor SPIFFE workload identity and complete delegation ancestry. PostgreSQL serializes the one-time claim against revocation under the same tenant advisory lock. A unique execution-attempt key makes receipt replay fail closed across workers and process restarts.
+
+Migration 006 adds immutable receipt context, one-time execution attempts, and append-only hash-linked outcome events. A committed claim precedes downstream invocation. The only permitted attempt transition is `claimed` to `succeeded`, `failed`, or `indeterminate`. ADAE deliberately does not claim exactly-once effects against arbitrary remote APIs: a crash or uncertain downstream response remains non-retryable until reconciled with the downstream system using the stable idempotency key. See `docs/execution-enforcement-v1.md`.
+
+`PaymentReferenceExecutor` performs a synthetic payment in local memory; `CloudOperationReferenceExecutor` mutates only `sim://` resources. Neither calls a processor, bank, AWS, Azure or GCP. Run `python -m ada_ledger.demo --host 127.0.0.1 --port 8765` for the administrator dashboard and revocation drill. Export the evidence bundle and verify it offline with `adae-verify-evidence <bundle.json>`. The runnable demo uses an in-memory fixture identity/ledger and is not a production service. See `docs/enterprise-demo-v1.md`.
+
 ## Canonical JSON and evidence digests
 
 All digest and signature payloads that require canonical JSON use RFC 8785 JSON Canonicalization Scheme through the pinned jcs 0.3.0 implementation. The ADAE wrapper rejects duplicate JSON properties, invalid Unicode surrogates, non-finite numbers, non-string object keys, and non-JSON Python types before canonicalization. It preserves array order and does not normalize Unicode. Object keys are ordered by UTF-16 code units, and number output follows ECMAScript IEEE-754 serialization.
@@ -192,7 +200,7 @@ pip install .
 
 Use the direct PostgreSQL endpoint for long-lived workers, or the Supabase transaction pooler for short-lived/serverless workers. Transaction-pooler compatibility is supported by disabling psycopg prepared statements (`prepare_threshold=None`). Configure `sslmode=verify-full` and a trusted CA certificate in production.
 
-Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300005_revocation_consumer_outbox_v1.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. Deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
+Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300006_execution_enforcement_v1.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. Deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
 
 ## Concurrency verification
 
@@ -210,4 +218,4 @@ AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. 
 
 ## Verification status
 
-The enterprise MCP authorization backend is covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed 180 tests. GitHub Actions is the publication gate for the current source commit. These are software tests, not an independent security certification or proof of a deployed production service. No production AWS or Supabase resource was changed by these tests.
+The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed **194 tests**. This includes actual PostgreSQL claim/completion/replay/revocation integration, MCP execution-scope tests, both reference executors, tamper/replay tests, and offline evidence verification. Ruff and Python compile checks pass. These are software tests, not an independent security certification or proof of a deployed production service. GitHub Actions remains the publication gate for the current source commit. These are software tests, not an independent security certification or proof of a deployed production service. No production AWS or Supabase resource was changed by these tests.

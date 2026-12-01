@@ -1,0 +1,356 @@
+from __future__ import annotations
+
+import copy
+import re
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from .canonical_json import sha256_json
+from .interop import VerifiedSpiffeJwtSvid
+from .mcp_server import ADAE_SCOPE_EXECUTE, McpPrincipal
+
+
+class ExecutionDenied(RuntimeError):
+    """Receipt verification, revocation, or execution policy denied an operation."""
+
+
+class ExecutionAdapter(Protocol):
+    action_name: str
+    audiences: frozenset[str]
+
+    async def execute(
+        self,
+        *,
+        resource: str,
+        parameters: Mapping[str, Any],
+        amount_minor: int,
+        currency: str | None,
+        idempotency_key: str,
+    ) -> Mapping[str, Any]:
+        """Perform one idempotent downstream operation."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionOutcome:
+    status: str
+    action_jti: str
+    action_digest: str
+    attempt_id: str
+    idempotency_key: str
+    result: Mapping[str, Any]
+    result_digest: str
+    event_digest: str
+
+
+class PaymentReferenceExecutor:
+    """A local payment simulator. It never connects to a payment processor."""
+
+    action_name = "payment.create"
+    audiences = frozenset({"adae://payments/reference"})
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._operations: dict[str, dict[str, Any]] = {}
+
+    async def execute(
+        self,
+        *,
+        resource: str,
+        parameters: Mapping[str, Any],
+        amount_minor: int,
+        currency: str | None,
+        idempotency_key: str,
+    ) -> Mapping[str, Any]:
+        with self._lock:
+            prior = self._operations.get(idempotency_key)
+            if prior is not None:
+                return copy.deepcopy(prior)
+            beneficiary = parameters.get("beneficiary")
+            if not isinstance(beneficiary, str) or not beneficiary or len(beneficiary) > 128:
+                raise ValueError("payment simulator requires a bounded beneficiary label")
+            if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
+                raise ValueError("payment simulator requires a positive integer amount_minor")
+            if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+                raise ValueError("payment simulator requires an ISO-style currency code")
+            result = {
+                "simulated": True,
+                "processor": "ADAE in-memory payment simulator",
+                "payment_id": f"sim_pay_{sha256_json({'key': idempotency_key})[:20]}",
+                "resource": resource,
+                "beneficiary": beneficiary,
+                "amount_minor": amount_minor,
+                "currency": currency,
+                "status": "succeeded",
+                "idempotency_key": idempotency_key,
+            }
+            self._operations[idempotency_key] = result
+            return copy.deepcopy(result)
+
+    @property
+    def operation_count(self) -> int:
+        return len(self._operations)
+
+
+class CloudOperationReferenceExecutor:
+    """An in-memory cloud-resource simulator. It never calls AWS or another cloud."""
+
+    action_name = "cloud.resource.apply"
+    audiences = frozenset({"adae://cloud/reference"})
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._operations: dict[str, dict[str, Any]] = {}
+        self._resources: dict[str, dict[str, Any]] = {}
+
+    async def execute(
+        self,
+        *,
+        resource: str,
+        parameters: Mapping[str, Any],
+        amount_minor: int,
+        currency: str | None,
+        idempotency_key: str,
+    ) -> Mapping[str, Any]:
+        del amount_minor, currency
+        with self._lock:
+            prior = self._operations.get(idempotency_key)
+            if prior is not None:
+                return copy.deepcopy(prior)
+            if not isinstance(resource, str) or not resource.startswith("sim://"):
+                raise ValueError("cloud simulator accepts sim:// resources only")
+            operation = parameters.get("operation")
+            if operation not in {"create", "update", "delete"}:
+                raise ValueError("cloud simulator operation must be create, update, or delete")
+            desired_state = parameters.get("desired_state", {})
+            if not isinstance(desired_state, Mapping):
+                raise TypeError("cloud simulator desired_state must be a JSON object")
+            if operation == "delete":
+                self._resources.pop(resource, None)
+                current_state = None
+            else:
+                current_state = copy.deepcopy(dict(desired_state))
+                self._resources[resource] = current_state
+            result = {
+                "simulated": True,
+                "provider": "ADAE in-memory cloud simulator",
+                "operation": operation,
+                "resource": resource,
+                "resource_state": current_state,
+                "status": "succeeded",
+                "idempotency_key": idempotency_key,
+            }
+            self._operations[idempotency_key] = result
+            return copy.deepcopy(result)
+
+    @property
+    def operation_count(self) -> int:
+        return len(self._operations)
+
+
+class ExecutionGateway:
+    """Actual tool-execution boundary: re-read receipt, claim once, then execute.
+
+    The database claim is durable and revocation-linearized. An external process
+    crash after claiming is intentionally not retried automatically. Exactly-once
+    delivery to arbitrary remote systems is not generally achievable; adapters must
+    honor the same stable idempotency key and operators reconcile an indeterminate
+    attempt before any manual replay.
+    """
+
+    def __init__(
+        self,
+        *,
+        ledger: Any,
+        executor_svid: VerifiedSpiffeJwtSvid,
+        executor_svid_audience: str,
+        adapters: list[ExecutionAdapter],
+        clock: Any | None = None,
+    ) -> None:
+        if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
+            raise TypeError("executor_svid must be obtained from the host SPIFFE JWT-SVID verifier")
+        if executor_svid.audience != (executor_svid_audience,):
+            raise ValueError("execution SVID must have exactly the configured gateway audience")
+        if executor_svid.expires_at.tzinfo is None:
+            raise ValueError("execution SVID expiry must be timezone-aware")
+        required = ("claim_action_execution", "complete_action_execution")
+        if any(not callable(getattr(ledger, item, None)) for item in required):
+            raise TypeError("ledger does not implement the execution claim contract")
+        if not adapters or len({item.action_name for item in adapters}) != len(adapters):
+            raise ValueError("execution adapters must be non-empty with unique action names")
+        self.ledger = ledger
+        self.executor_svid = executor_svid
+        self.executor_svid_audience = executor_svid_audience
+        self.adapters = {item.action_name: item for item in adapters}
+        self.clock = clock or (lambda: datetime.now(UTC))
+
+    @property
+    def executor_id(self) -> str:
+        return self.executor_svid.spiffe_id.value
+
+    def _assert_workload_identity(self) -> None:
+        now = self.clock()
+        if now.tzinfo is None or self.executor_svid.expires_at <= now.astimezone(UTC):
+            raise ExecutionDenied("execution_workload_identity_expired")
+        if self.executor_svid.audience != (self.executor_svid_audience,):
+            raise ExecutionDenied("execution_workload_audience_mismatch")
+
+    def _verify_receipt_context(
+        self,
+        *,
+        context: Mapping[str, Any],
+        principal: McpPrincipal,
+        action_jti: str,
+        action_digest: str,
+    ) -> tuple[ExecutionAdapter, dict[str, Any], dict[str, Any]]:
+        action_record = context.get("action_record_json")
+        parameters = context.get("parameters_json")
+        delegation_digests = context.get("delegation_digests")
+        verification = context.get("verification_json")
+        if not all(isinstance(value, Mapping) for value in (action_record, parameters, verification)):
+            raise ExecutionDenied("receipt_context_schema_invalid")
+        action = dict(action_record)
+        stored_digest = action.pop("action_digest", None)
+        if stored_digest != action_digest or sha256_json(action) != action_digest:
+            raise ExecutionDenied("action_receipt_digest_mismatch")
+        if (
+            context.get("tenant_id") != principal.tenant_id
+            or context.get("action_jti") != action_jti
+            or context.get("action_digest") != action_digest
+            or action.get("jti") != action_jti
+            or action.get("agent_id") != principal.subject
+            or action.get("principal_subject") != principal.subject
+            or action.get("oauth_client_id") != principal.client_id
+        ):
+            raise ExecutionDenied("receipt_identity_binding_mismatch")
+        parameter_record = dict(parameters)
+        if (
+            action.get("parameters") != parameter_record
+            or action.get("parameters_digest") != sha256_json(parameter_record)
+            or context.get("parameters_digest") != sha256_json(parameter_record)
+        ):
+            raise ExecutionDenied("receipt_parameters_digest_mismatch")
+        if (
+            not isinstance(delegation_digests, list)
+            or not delegation_digests
+            or any(not isinstance(item, str) or not re.fullmatch(r"[a-f0-9]{64}", item) for item in delegation_digests)
+            or len(delegation_digests) != len(set(delegation_digests))
+            or action.get("delegation_digest") != delegation_digests[-1]
+        ):
+            raise ExecutionDenied("receipt_delegation_chain_incomplete")
+        verification_record = dict(verification)
+        result_json = verification_record.get("result_json")
+        if (
+            context.get("verification_digest") != sha256_json(verification_record)
+            or context.get("evidence_digest") != verification_record.get("result_digest")
+            or not isinstance(result_json, Mapping)
+            or verification_record.get("result_digest") != sha256_json(dict(result_json))
+            or dict(result_json).get("parameters_digest") != context.get("parameters_digest")
+            or dict(result_json).get("parameters") != parameter_record
+            or dict(result_json).get("executor_spiffe_id") != self.executor_id
+        ):
+            raise ExecutionDenied("receipt_verification_evidence_mismatch")
+        adapter = self.adapters.get(str(action.get("action")))
+        if adapter is None or action.get("audience") not in adapter.audiences:
+            raise ExecutionDenied("no_executor_registered_for_receipt_action_and_audience")
+        if not all(isinstance(action.get(field), str) and action.get(field) for field in ("resource", "audience")):
+            raise ExecutionDenied("receipt_resource_binding_invalid")
+        amount = action.get("amount_minor", 0)
+        currency = action.get("currency")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+            raise ExecutionDenied("receipt_amount_invalid")
+        if currency is not None and (not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency)):
+            raise ExecutionDenied("receipt_currency_invalid")
+        return adapter, dict(action), parameter_record
+
+    async def execute(
+        self,
+        *,
+        principal: McpPrincipal,
+        action_jti: str,
+        action_digest: str,
+    ) -> ExecutionOutcome:
+        if ADAE_SCOPE_EXECUTE not in principal.scopes:
+            raise ExecutionDenied("missing_execute_scope")
+        if not isinstance(action_jti, str) or not action_jti or not re.fullmatch(r"[a-f0-9]{64}", action_digest):
+            raise ExecutionDenied("invalid_receipt_reference")
+        self._assert_workload_identity()
+        claim = await self.ledger.claim_action_execution(
+            tenant_id=principal.tenant_id,
+            action_jti=action_jti,
+            action_digest=action_digest,
+            principal_subject=principal.subject,
+            oauth_client_id=principal.client_id,
+            executor_id=self.executor_id,
+            allowed_audiences=sorted({aud for item in self.adapters.values() for aud in item.audiences}),
+        )
+        attempt_id = str(claim["attempt_id"])
+        idempotency_key = str(claim["idempotency_key"])
+        context = claim.get("receipt_context")
+        if not isinstance(context, Mapping):
+            result = {"status": "failed", "reason_code": "receipt_context_missing"}
+            completed = await self.ledger.complete_action_execution(
+                tenant_id=principal.tenant_id, action_jti=action_jti,
+                status="failed", result=result, failure_code="receipt_context_missing",
+            )
+            return ExecutionOutcome(
+                status="failed", action_jti=action_jti, action_digest=action_digest,
+                attempt_id=attempt_id, idempotency_key=idempotency_key,
+                result=result, result_digest=sha256_json(result),
+                event_digest=str(completed["event_digest"]),
+            )
+        try:
+            adapter, action, parameters = self._verify_receipt_context(
+                context=context, principal=principal,
+                action_jti=action_jti, action_digest=action_digest,
+            )
+        except (ExecutionDenied, TypeError, ValueError, KeyError, AttributeError):
+            result = {"status": "failed", "reason_code": "receipt_verification_failed"}
+            completed = await self.ledger.complete_action_execution(
+                tenant_id=principal.tenant_id, action_jti=action_jti,
+                status="failed", result=result, failure_code="receipt_verification_failed",
+            )
+            return ExecutionOutcome(
+                status="failed", action_jti=action_jti, action_digest=action_digest,
+                attempt_id=attempt_id, idempotency_key=idempotency_key,
+                result=result, result_digest=sha256_json(result),
+                event_digest=str(completed["event_digest"]),
+            )
+        try:
+            self._assert_workload_identity()
+            downstream_result = await adapter.execute(
+                resource=str(action["resource"]),
+                parameters=parameters,
+                amount_minor=int(action.get("amount_minor", 0)),
+                currency=action.get("currency"),
+                idempotency_key=idempotency_key,
+            )
+            if not isinstance(downstream_result, Mapping):
+                raise TypeError("executor result must be an object")
+            result = dict(downstream_result)
+            status = "succeeded"
+            failure_code = None
+        except Exception:  # noqa: BLE001 - effect may have happened before transport failure
+            result = {"status": "indeterminate", "reason_code": "executor_outcome_unknown"}
+            status = "indeterminate"
+            failure_code = "executor_outcome_unknown"
+        completed = await self.ledger.complete_action_execution(
+            tenant_id=principal.tenant_id,
+            action_jti=action_jti,
+            status=status,
+            result=result,
+            failure_code=failure_code,
+        )
+        return ExecutionOutcome(
+            status=status,
+            action_jti=action_jti,
+            action_digest=action_digest,
+            attempt_id=attempt_id,
+            idempotency_key=idempotency_key,
+            result=result,
+            result_digest=str(completed["result_digest"]),
+            event_digest=str(completed["event_digest"]),
+        )

@@ -8,6 +8,7 @@ from ada_ledger.canonical_json import sha256_json
 from ada_ledger.mcp_server import (
     ADAE_SCOPE_AUTHORIZE,
     ADAE_SCOPE_CONNECT,
+    ADAE_SCOPE_EXECUTE,
     ADAE_SCOPE_REVOCATION_READ,
     McpActionRequest,
     McpAuthorizationDecision,
@@ -442,3 +443,118 @@ async def test_authenticated_streamable_http_call_reaches_adae_backend():
             assert backend.action_request.principal.subject == "user:42"
     finally:
         await http_client.aclose()
+
+
+class FakeExecutionGateway:
+    def __init__(self) -> None:
+        self.calls = []
+        self.status = "succeeded"
+
+    async def execute(self, *, principal, action_jti, action_digest):
+        from types import SimpleNamespace
+
+        self.calls.append((principal, action_jti, action_digest))
+        return SimpleNamespace(
+            status=self.status,
+            action_jti=action_jti,
+            action_digest=action_digest,
+            attempt_id="attempt-123",
+            idempotency_key=f"adae:{principal.tenant_id}:{action_jti}",
+            result={"simulated": True},
+            result_digest="b" * 64,
+            event_digest="c" * 64,
+        )
+
+
+def make_server_with_execution(backend: FakeBackend, gateway: FakeExecutionGateway):
+    return create_adae_mcp_server(
+        backend=backend,
+        token_verifier=FakeTokenVerifier(),
+        issuer_url=ISSUER,
+        resource_server_url=RESOURCE,
+        execution_gateway=gateway,
+    )
+
+
+@pytest.mark.asyncio
+async def test_execution_tool_is_registered_and_requires_dedicated_scope(monkeypatch):
+    backend = FakeBackend()
+    gateway = FakeExecutionGateway()
+    server = make_server_with_execution(backend, gateway)
+    async with Client(server) as client:
+        tools = await client.list_tools()
+    assert {tool.name for tool in tools.tools} == {
+        "adae_authorize_action", "adae_check_revocation", "adae_execute_action"
+    }
+
+    token = access_token(scopes=[ADAE_SCOPE_CONNECT, ADAE_SCOPE_AUTHORIZE])
+    denied = await call_tool(
+        monkeypatch, server, token, "adae_execute_action",
+        {"action_jti": "action-123", "action_digest": "a" * 64},
+    )
+    assert denied["decision"] == "denied"
+    assert denied["reason"] == "missing_scope"
+    assert gateway.calls == []
+
+
+@pytest.mark.asyncio
+async def test_execution_tool_binds_verified_oauth_identity_and_returns_durable_receipt(monkeypatch):
+    backend = FakeBackend()
+    gateway = FakeExecutionGateway()
+    server = make_server_with_execution(backend, gateway)
+    token = access_token(scopes=[ADAE_SCOPE_CONNECT, ADAE_SCOPE_EXECUTE], subject="agent:executor")
+
+    result = await call_tool(
+        monkeypatch, server, token, "adae_execute_action",
+        {"action_jti": "action-123", "action_digest": "a" * 64},
+    )
+
+    assert result["decision"] == "executed"
+    assert result["executed"] is True
+    assert result["attempt_id"] == "attempt-123"
+    assert result["result_digest"] == "b" * 64
+    principal, action_jti, action_digest = gateway.calls[0]
+    assert principal.tenant_id == "tenant-123"
+    assert principal.subject == "agent:executor"
+    assert principal.client_id == "agent-runtime"
+    assert action_jti == "action-123"
+    assert action_digest == "a" * 64
+
+
+@pytest.mark.asyncio
+async def test_execution_tool_resource_metadata_advertises_scope_only_when_enabled():
+    backend = FakeBackend()
+    gateway = FakeExecutionGateway()
+    app = make_server_with_execution(backend, gateway).streamable_http_app()
+    import httpx2
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url="https://adae.example.com",
+    ) as client:
+        metadata = await client.get("/.well-known/oauth-protected-resource/mcp")
+    assert metadata.status_code == 200
+    assert ADAE_SCOPE_EXECUTE in metadata.json()["scopes_supported"]
+
+
+@pytest.mark.asyncio
+async def test_authorize_rejects_secret_bearing_parameters_before_backend(monkeypatch):
+    backend = FakeBackend()
+    token = access_token(scopes=[ADAE_SCOPE_CONNECT, ADAE_SCOPE_AUTHORIZE])
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        token,
+        "adae_authorize_action",
+        {
+            "action": "payment:create",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "parameters": {"metadata": {"api_key": "must-not-be-stored"}},
+        },
+    )
+    assert result["allowed"] is False
+    assert result["decision"] == "indeterminate"
+    assert result["fail_closed"] is True
+    assert backend.calls == 0

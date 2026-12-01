@@ -32,6 +32,7 @@ except ImportError as exc:  # pragma: no cover - covered by optional-extra insta
 ADAE_SCOPE_CONNECT = "adae:connect"
 ADAE_SCOPE_AUTHORIZE = "adae:authorize"
 ADAE_SCOPE_REVOCATION_READ = "adae:revocation:read"
+ADAE_SCOPE_EXECUTE = "adae:execute"
 _MAX_CHAIN_LENGTH = 16
 _MAX_CHAIN_BYTES = 256 * 1024
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -44,10 +45,18 @@ class McpIntegrationError(RuntimeError):
 class _ADAEHTTPServer(MCPServer):
     """MCP server with DNS-rebinding allowlists derived from its public URL."""
 
-    def __init__(self, *, public_resource_url: str, issuer_url: str, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        public_resource_url: str,
+        issuer_url: str,
+        scopes_supported: Sequence[str],
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
         self._adae_public_resource_url = AnyHttpUrl(public_resource_url)
         self._adae_issuer_url = AnyHttpUrl(issuer_url)
+        self._adae_scopes_supported = list(scopes_supported)
         parsed = urlsplit(public_resource_url)
         allowed_hosts = list(dict.fromkeys((parsed.netloc, parsed.hostname or "")))
         self._adae_transport_security = TransportSecuritySettings(
@@ -76,11 +85,7 @@ class _ADAEHTTPServer(MCPServer):
             create_protected_resource_routes(
                 resource_url=self._adae_public_resource_url,
                 authorization_servers=[self._adae_issuer_url],
-                scopes_supported=[
-                    ADAE_SCOPE_CONNECT,
-                    ADAE_SCOPE_AUTHORIZE,
-                    ADAE_SCOPE_REVOCATION_READ,
-                ],
+                scopes_supported=self._adae_scopes_supported,
                 resource_name="ADAE Delegated Authority Gateway",
             )
         )
@@ -110,6 +115,7 @@ class McpActionRequest:
     request_id: str
     amount_minor: int = 0
     currency: str | None = None
+    parameters: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +306,34 @@ def _principal_from_token(token: AccessToken | None, *, resource_server_url: str
     )
 
 
+_SENSITIVE_PARAMETER_KEYS = frozenset({
+    "password", "passwd", "secret", "client_secret", "access_token", "refresh_token",
+    "authorization", "api_key", "apikey", "private_key", "privatekey", "secret_key",
+})
+
+
+def _validated_action_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(parameters, Mapping):
+        raise TypeError("action parameters must be an object")
+
+    def inspect(value: Any, path: str = "$") -> None:
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                if not isinstance(key, str) or key.lower().replace("-", "_") in _SENSITIVE_PARAMETER_KEYS:
+                    raise ValueError(f"sensitive or invalid action parameter key at {path}")
+                inspect(item, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                inspect(item, f"{path}[{index}]")
+
+    copied = copy.deepcopy(dict(parameters))
+    inspect(copied)
+    encoded = canonicalize_json(copied)
+    if len(encoded) > 64 * 1024:
+        raise ValueError("action parameters exceed the 64 KiB tool boundary limit")
+    return copied
+
+
 def _validated_chain(chain: Sequence[Mapping[str, Any]]) -> tuple[tuple[Mapping[str, Any], ...], str]:
     if isinstance(chain, (str, bytes)) or not isinstance(chain, Sequence):
         raise TypeError("delegation_chain must be an array of signed delegation envelopes")
@@ -320,8 +354,9 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.15.0",
+    version: str = "0.16.0",
     allow_insecure_localhost: bool = False,
+    execution_gateway: Any | None = None,
 ) -> MCPServer:
     """Create an OAuth-protected MCP server backed by ADAE's live authorization service.
 
@@ -340,6 +375,12 @@ def create_adae_mcp_server(
     server = _ADAEHTTPServer(
         public_resource_url=resource_value,
         issuer_url=str(issuer),
+        scopes_supported=[
+            ADAE_SCOPE_CONNECT,
+            ADAE_SCOPE_AUTHORIZE,
+            ADAE_SCOPE_REVOCATION_READ,
+            *([ADAE_SCOPE_EXECUTE] if execution_gateway is not None else []),
+        ],
         name="ADAE",
         title="ADAE Delegated Authority Gateway",
         description="Verifies delegated authority and checks revocation through ADAE.",
@@ -367,6 +408,7 @@ def create_adae_mcp_server(
         delegation_chain: list[dict[str, Any]],
         amount_minor: int = 0,
         currency: str | None = None,
+        parameters: dict[str, Any] | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state."""
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
@@ -385,6 +427,7 @@ def create_adae_mcp_server(
         ):
             return {"decision": "denied", "allowed": False, "reason": "invalid_amount_or_currency", "fail_closed": True}
         try:
+            safe_parameters = _validated_action_parameters(parameters or {})
             chain, chain_digest = _validated_chain(delegation_chain)
             request = McpActionRequest(
                 principal=principal,
@@ -396,6 +439,7 @@ def create_adae_mcp_server(
                 request_id=str(uuid.uuid4()),
                 amount_minor=amount_minor,
                 currency=currency,
+                parameters=safe_parameters,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):
@@ -418,6 +462,41 @@ def create_adae_mcp_server(
             "reason": decision.reason,
             "fail_closed": not decision.allowed,
         }
+
+    if execution_gateway is not None:
+        @server.tool(name="adae_execute_action")
+        async def adae_execute_action(action_jti: str, action_digest: str) -> dict[str, object]:
+            """Execute only an action whose receipt is re-verified and atomically claimed."""
+            principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
+            if principal is None:
+                return {"decision": "indeterminate", "executed": False,
+                        "reason": "authenticated_tenant_subject_required", "fail_closed": True}
+            if ADAE_SCOPE_EXECUTE not in principal.scopes:
+                return {"decision": "denied", "executed": False,
+                        "reason": "missing_scope", "fail_closed": True}
+            if (not isinstance(action_jti, str) or not action_jti or len(action_jti) > 256
+                    or not isinstance(action_digest, str) or not _SHA256_RE.fullmatch(action_digest)):
+                return {"decision": "denied", "executed": False,
+                        "reason": "invalid_receipt_reference", "fail_closed": True}
+            try:
+                outcome = await execution_gateway.execute(
+                    principal=principal, action_jti=action_jti, action_digest=action_digest
+                )
+            except Exception:  # noqa: BLE001 - execution uncertainty must fail closed
+                return {"decision": "indeterminate", "executed": False,
+                        "reason": "execution_gateway_unavailable_or_rejected", "fail_closed": True}
+            return {
+                "decision": "executed" if outcome.status == "succeeded" else outcome.status,
+                "executed": outcome.status == "succeeded",
+                "action_jti": outcome.action_jti,
+                "action_digest": outcome.action_digest,
+                "attempt_id": outcome.attempt_id,
+                "idempotency_key": outcome.idempotency_key,
+                "result": dict(outcome.result),
+                "result_digest": outcome.result_digest,
+                "event_digest": outcome.event_digest,
+                "fail_closed": outcome.status != "succeeded",
+            }
 
     @server.tool(name="adae_check_revocation")
     async def adae_check_revocation(

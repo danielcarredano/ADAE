@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-delegation-attestation-ledger"
-version = "0.15.0"
-description = "Transactional PostgreSQL ledger and trust-anchor lifecycle for the Agent Delegation Attestation Engine"
+version = "0.16.0"
+description = "Enterprise delegation authorization, one-time tool execution enforcement, and verifiable evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary - all rights reserved" }
@@ -16,6 +16,10 @@ dependencies = [
   "jcs==0.3.0",
   "http-message-signatures==3.0.0",
 ]
+
+[project.scripts]
+adae-demo = "ada_ledger.demo:main"
+adae-verify-evidence = "ada_ledger.verify_evidence:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3"]

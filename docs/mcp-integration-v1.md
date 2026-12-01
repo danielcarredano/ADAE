@@ -4,10 +4,11 @@ ADAE exposes an optional MCP resource-server adapter using the official Model Co
 
 ## What this adapter provides
 
-`adae_ledger.mcp_server.create_adae_mcp_server` creates an MCP server with two tools:
+`adae_ledger.mcp_server.create_adae_mcp_server` creates an MCP server with two baseline tools and an optional third execution tool:
 
 - `adae_authorize_action` sends one exact action request to a host-supplied ADAE authorization backend.
 - `adae_check_revocation` checks the complete supplied delegation chain through that backend.
+- `adae_execute_action` is registered only when a separately configured `ExecutionGateway` is supplied. It takes only an accepted action JTI and digest, then re-verifies and atomically claims the durable receipt before invoking a registered adapter.
 
 The adapter derives `tenant_id` from a verified token claim and the caller `subject` from the verified token subject. Neither value is accepted as a tool argument. The MCP caller also cannot supply trust roots, policy overrides, executor identities, or database credentials. The complete delegation chain is size/depth bounded and digested before it is passed to the backend.
 
@@ -16,8 +17,9 @@ The Protected Resource Metadata advertises all supported OAuth scopes. The SDK H
 - `adae:connect` — required by MCP's HTTP authorization layer for every request.
 - `adae:authorize` — required by the action authorization tool.
 - `adae:revocation:read` — required by the revocation status tool.
+- `adae:execute` — advertised and required only when the execution gateway is configured.
 
-The authorization tool also accepts optional `amount_minor` and `currency` inputs. Amounts are integer minor units; positive amounts must use the exact currency in the signed delegation chain. The resulting decision includes the durable action receipt identifiers when the backend commits successfully.
+The authorization tool also accepts optional `amount_minor`, `currency`, and structured `parameters` inputs. Amounts are integer minor units; positive amounts must use the exact currency in the signed delegation chain. Parameter objects are canonicalized, size bounded, and reject common secret/token/private-key field names. Parameters are bound to the accepted action receipt and verification evidence. The resulting decision includes the durable action receipt identifiers when the backend commits successfully.
 
 The configured `resource_server_url` must match the URL clients use and the resource indicator returned by the token verifier. Production issuer and resource URLs must use HTTPS. Insecure HTTP is available only for explicitly enabled localhost development.
 
@@ -85,3 +87,9 @@ For an existing ASGI application, mount `server.streamable_http_app()` and expos
 This package adds the MCP protocol adapter and its backend contract; it does not deploy an MCP endpoint, provision an identity provider, create customer tenants, register public trust anchors, configure DNS/TLS, or connect to a production database. No production service is started by importing the module. Deployments must add rate limits, request-size controls at ingress, audit log forwarding, metrics/alerts, key rotation, tenant provisioning, and independent security review.
 
 The authorization tool returns a decision/reservation record. The protected application or tool executor must enforce the one-time decision at the side-effect boundary and preserve the same tenant/action/resource binding. Do not treat tool availability or a positive response from an unrelated policy cache as authorization.
+
+## Execution-boundary gateway
+
+When `execution_gateway` is provided, `adae_execute_action` is added and the `adae:execute` scope is included in Protected Resource Metadata. The tool derives tenant, subject and OAuth client from the verified request token; none are accepted as tool parameters. The gateway re-reads the accepted receipt and immutable context, verifies action/parameter/evidence digests, binds the configured adapter's exact action and audience, and checks its host-supplied verified SPIFFE JWT-SVID. PostgreSQL creates a unique execution claim and first event under the same tenant advisory lock used by authorization and revocation. A duplicate JTI receives a replay denial; a concurrent or earlier revocation prevents the claim from committing and therefore prevents any adapter call.
+
+Migration `202611300006_execution_enforcement_v1.sql` adds immutable receipt context, one-time attempts, and an append-only hash-linked event chain. The only attempt transition is `claimed` to `succeeded`, `failed`, or `indeterminate`. A crash after claiming is not automatically retried. Arbitrary external effects cannot be made exactly-once by PostgreSQL alone: downstream adapters must honor the stable idempotency key and operators must reconcile indeterminate outcomes before any recovery. Full details and the local admin dashboard are in `docs/execution-enforcement-v1.md` and `docs/enterprise-demo-v1.md`.

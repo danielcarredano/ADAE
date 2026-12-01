@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+from dataclasses import replace
+
+import pytest
+
+from ada_ledger.demo import EnterpriseDemo
+from ada_ledger.evidence import (
+    EvidenceVerificationError,
+    verify_execution_evidence_bundle,
+)
+from ada_ledger.postgres import LedgerRejected, ReplayDetected
+
+
+@pytest.mark.asyncio
+async def test_payment_and_cloud_reference_executors_are_reached_only_after_receipt_claim():
+    demo = EnterpriseDemo()
+
+    payment = await demo.execute(demo.payment_jti)
+    cloud = await demo.execute(demo.cloud_jti)
+
+    assert payment["status"] == "succeeded"
+    assert payment["result"]["simulated"] is True
+    assert payment["result"]["processor"] == "ADAE in-memory payment simulator"
+    assert payment["result"]["amount_minor"] == 1299
+    assert cloud["status"] == "succeeded"
+    assert cloud["result"]["simulated"] is True
+    assert cloud["result"]["provider"] == "ADAE in-memory cloud simulator"
+    assert cloud["result"]["resource_state"] == {"versioning": True, "encryption": "AES256"}
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert demo.ledger.cloud_executor.operation_count == 1
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "succeeded"
+    assert demo.ledger.attempts[demo.cloud_jti]["status"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_one_time_claim_prevents_concurrent_replay_before_second_adapter_call():
+    demo = EnterpriseDemo()
+
+    outcomes = await asyncio.gather(
+        demo.execute(demo.payment_jti),
+        demo.execute(demo.payment_jti),
+        return_exceptions=True,
+    )
+
+    assert sum(isinstance(item, dict) and item["status"] == "succeeded" for item in outcomes) == 1
+    assert sum(isinstance(item, ReplayDetected) for item in outcomes) == 1
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert len(demo.ledger.events[demo.payment_jti]) == 2
+
+
+@pytest.mark.asyncio
+async def test_revocation_blocks_agent_before_next_protected_operation():
+    demo = EnterpriseDemo()
+    await demo.execute(demo.payment_jti)
+    await demo.execute(demo.cloud_jti)
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert demo.ledger.cloud_executor.operation_count == 1
+
+    revoke_event = demo.ledger.revoke()
+    blocked = await demo.execute_after_revocation()
+
+    assert revoke_event["event_type"] == "revocation_committed"
+    assert blocked["status"] == "blocked"
+    assert blocked["downstream_invoked"] is False
+    assert blocked["reason"] == "delegation_revoked_before_execution"
+    assert demo.after_revoke_jti not in demo.ledger.attempts
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert demo.ledger.cloud_executor.operation_count == 1
+    assert demo.ledger.state()["revoked"] is True
+
+
+@pytest.mark.asyncio
+async def test_receipt_context_tampering_fails_closed_before_executor_invocation():
+    demo = EnterpriseDemo()
+    context = demo.ledger.receipts[demo.payment_jti]["receipt_context"]
+    context["parameters_json"]["beneficiary"] = "tampered-beneficiary"
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "receipt_verification_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_wrong_tenant_or_authenticated_subject_cannot_claim_receipt():
+    demo = EnterpriseDemo()
+    principal = replace(demo.principal, subject="agent:other-tenant")
+    action = demo.ledger.receipts[demo.payment_jti]["receipt_context"]["action_record_json"]
+
+    with pytest.raises(LedgerRejected):
+        await demo.gateway.execute(
+            principal=principal,
+            action_jti=demo.payment_jti,
+            action_digest=action["action_digest"],
+        )
+    assert demo.ledger.payment_executor.operation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_already_revoked_chain_is_denied_before_a_claim_is_created():
+    demo = EnterpriseDemo()
+    demo.ledger.revoke()
+
+    blocked = await demo.execute_after_revocation()
+
+    assert blocked["status"] == "blocked"
+    assert demo.after_revoke_jti not in demo.ledger.attempts
+    assert demo.ledger.payment_executor.operation_count == 0
+
+
+def test_independent_evidence_verifier_accepts_demo_bundle_and_detects_mutation():
+    demo = EnterpriseDemo()
+    asyncio.run(demo.execute(demo.payment_jti))
+    demo.ledger.revoke()
+    asyncio.run(demo.execute_after_revocation())
+    bundle = demo.ledger.export_bundle()
+
+    result = verify_execution_evidence_bundle(bundle)
+
+    assert result["valid"] is True
+    assert result["receipt_count"] == 3
+    assert result["revocation_event_count"] == 1
+    assert result["demonstration_event_count"] == 2
+
+    tampered = copy.deepcopy(bundle)
+    tampered["receipts"][0]["receipt_context"]["action_record_json"]["resource"] = "other"
+    with pytest.raises(EvidenceVerificationError, match="bundle_digest_mismatch"):
+        verify_execution_evidence_bundle(tampered)
+
+
+def test_evidence_event_hash_verification_detects_a_rewritten_event():
+    demo = EnterpriseDemo()
+    asyncio.run(demo.execute(demo.payment_jti))
+    bundle = demo.ledger.export_bundle()
+    bundle["bundle_digest"] = None  # keep testing the underlying action evidence below
+    bundle["receipts"][0]["events"][0]["event_json"]["executor_id"] = "spiffe://attacker.invalid"
+    from ada_ledger.canonical_json import sha256_json
+
+    material = dict(bundle)
+    material.pop("bundle_digest", None)
+    bundle["bundle_digest"] = sha256_json(material)
+    with pytest.raises(EvidenceVerificationError, match="execution_event_canonicalization_mismatch"):
+        verify_execution_evidence_bundle(bundle)
+
+
+def test_independent_verifier_detects_changed_terminal_result_payload():
+    demo = EnterpriseDemo()
+    asyncio.run(demo.execute(demo.payment_jti))
+    bundle = demo.ledger.export_bundle()
+    bundle["receipts"][0]["attempt"]["result_json"]["amount_minor"] = 1
+    from ada_ledger.canonical_json import sha256_json
+
+    material = dict(bundle)
+    material.pop("bundle_digest", None)
+    bundle["bundle_digest"] = sha256_json(material)
+    with pytest.raises(EvidenceVerificationError, match="execution_result_digest_or_terminal_event_mismatch"):
+        verify_execution_evidence_bundle(bundle)

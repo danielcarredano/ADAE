@@ -15,7 +15,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ada_ledger.canonical_json import sha256_json
-from ada_ledger.postgres import LedgerConflict, LedgerRejected, PostgresLedger
+from ada_ledger.postgres import (
+    LedgerConflict,
+    LedgerRejected,
+    PostgresLedger,
+    ReplayDetected,
+)
 from ada_ledger.revocation_delivery import RevocationFreshnessError
 
 try:
@@ -37,6 +42,7 @@ def prepare_database():
     exact_ack_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300003_revocation_ack_exact_epoch.sql").read_text()
     atomic_revocation_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300004_atomic_revocation_action_linearization.sql").read_text()
     durable_outbox_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300005_revocation_consumer_outbox_v1.sql").read_text()
+    execution_enforcement_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300006_execution_enforcement_v1.sql").read_text()
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(fixture_sql)
         conn.execute(migration_sql)
@@ -44,6 +50,7 @@ def prepare_database():
         conn.execute(exact_ack_migration_sql)
         conn.execute(atomic_revocation_migration_sql)
         conn.execute(durable_outbox_migration_sql)
+        conn.execute(execution_enforcement_migration_sql)
     yield
 
 
@@ -1065,3 +1072,164 @@ def test_authorized_action_lock_serializes_revocation_check_and_action_commit():
             "SELECT count(*) FROM public.ada_request_nonces WHERE tenant_id=%s",
             (tenant_id,),
         ).fetchone()[0] == 2
+
+
+def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation():
+    tenant_id = new_tenant()
+    executor_id = "spiffe://example.org/ns/prod/execution-gateway"
+    root_digest = "e" * 64
+    leaf_digest = "f" * 64
+    delegation_digests = [root_digest, leaf_digest]
+    _, consumer_jwk = new_consumer_jwk("execution-consumer-key")
+    params = {"beneficiary": "Integration test payment"}
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=3)
+        await ledger.open()
+        try:
+            await ledger.register_revocation_consumer(
+                tenant_id=tenant_id,
+                consumer_id=executor_id,
+                display_name="ADAE execution integration test",
+                key_id="execution-consumer-key",
+                public_jwk=consumer_jwk,
+            )
+
+            async def authorize(jti: str):
+                parameters_digest = sha256_json(params)
+                result_json = {
+                    "profile": "adae-mcp-authorization/1",
+                    "tenant_id": tenant_id,
+                    "principal_subject": "agent:integration-payments",
+                    "oauth_client_id": "integration-agent-client",
+                    "action": "payment.create",
+                    "resource": "acct_integration_01",
+                    "audience": "adae://payments/reference",
+                    "amount_minor": 125,
+                    "currency": "USD",
+                    "executor_spiffe_id": executor_id,
+                    "parameters": params,
+                    "parameters_digest": parameters_digest,
+                }
+                verification = {
+                    "bundle_digest": sha256_json({"jti": jti, "verification": "integration"}),
+                    "profile_version": "adae-mcp-authorization/1",
+                    "trust_policy_version": "integration-test-v1",
+                    "result_digest": sha256_json(result_json),
+                    "result_json": result_json,
+                    "spiffe_identity": {
+                        "spiffe_id": executor_id,
+                        "svid_expires_at": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
+                        "svid_audience": ["adae://execution-gateway"],
+                    },
+                }
+                return await ledger.consume_authorized_action(
+                    tenant_id=tenant_id,
+                    nonce=f"execution-nonce-{jti}-0123456789",
+                    nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                    action={
+                        "jti": jti,
+                        "agent_id": "agent:integration-payments",
+                        "delegation_digest": leaf_digest,
+                        "amount_minor": 125,
+                        "currency": "USD",
+                        "action": "payment.create",
+                        "resource": "acct_integration_01",
+                        "audience": "adae://payments/reference",
+                        "principal_subject": "agent:integration-payments",
+                        "oauth_client_id": "integration-agent-client",
+                        "request_id": f"request-{jti}",
+                        "parameters": params,
+                        "parameters_digest": parameters_digest,
+                    },
+                    delegations=[
+                        {"delegation_digest": root_digest, "max_calls": 8, "max_spend_minor": 1000, "currency": "USD"},
+                        {"delegation_digest": leaf_digest, "max_calls": 8, "max_spend_minor": 1000, "currency": "USD"},
+                    ],
+                    consumer_id=executor_id,
+                    revoked_digests=delegation_digests,
+                    verification=verification,
+                )
+
+            accepted_one = await authorize("execution-action-one")
+            accepted_two = await authorize("execution-action-two")
+            assert accepted_one["action_digest"] != accepted_two["action_digest"]
+
+            claim = await ledger.claim_action_execution(
+                tenant_id=tenant_id,
+                action_jti="execution-action-one",
+                action_digest=accepted_one["action_digest"],
+                principal_subject="agent:integration-payments",
+                oauth_client_id="integration-agent-client",
+                executor_id=executor_id,
+                allowed_audiences=["adae://payments/reference"],
+            )
+            assert claim["status"] == "claimed"
+            assert claim["receipt_context"]["action_jti"] == "execution-action-one"
+            assert claim["receipt_context"]["action_record_json"]["parameters"] == params
+
+            completed = await ledger.complete_action_execution(
+                tenant_id=tenant_id,
+                action_jti="execution-action-one",
+                status="succeeded",
+                result={"simulated": True, "payment_id": "integration-sim-payment-1"},
+            )
+            assert completed["status"] == "succeeded"
+            with pytest.raises(ReplayDetected):
+                await ledger.claim_action_execution(
+                    tenant_id=tenant_id,
+                    action_jti="execution-action-one",
+                    action_digest=accepted_one["action_digest"],
+                    principal_subject="agent:integration-payments",
+                    oauth_client_id="integration-agent-client",
+                    executor_id=executor_id,
+                    allowed_audiences=["adae://payments/reference"],
+                )
+
+            bundle = await ledger.get_execution_evidence_bundle(
+                tenant_id=tenant_id, action_jti="execution-action-one"
+            )
+            from ada_ledger.evidence import verify_execution_evidence_bundle
+
+            verified = verify_execution_evidence_bundle(bundle)
+            assert verified["valid"] is True
+            assert verified["receipt_count"] == 1
+            assert verified["verified_receipts"][0]["event_count"] == 2
+
+            # The second accepted receipt is revoked in the legacy compatibility
+            # table before execution. The claim RPC sees it under the tenant lock
+            # and must not insert an attempt or permit a downstream invocation.
+            with psycopg.connect(DSN) as conn:
+                conn.execute(
+                    """INSERT INTO public.ada_revocations(
+                         tenant_id,subject_type,subject_digest,authority_key_id,
+                         reason_code,effective_at,revocation_jws
+                       ) VALUES(%s,'delegation',%s,'integration-root-key',
+                         'operator_action',clock_timestamp(),'test-signed-revocation-object')""",
+                    (tenant_id, leaf_digest),
+                )
+            with pytest.raises(LedgerRejected, match="execution receipt failed durable"):
+                await ledger.claim_action_execution(
+                    tenant_id=tenant_id,
+                    action_jti="execution-action-two",
+                    action_digest=accepted_two["action_digest"],
+                    principal_subject="agent:integration-payments",
+                    oauth_client_id="integration-agent-client",
+                    executor_id=executor_id,
+                    allowed_audiences=["adae://payments/reference"],
+                )
+            with psycopg.connect(DSN) as conn:
+                assert conn.execute(
+                    """SELECT count(*) FROM public.ada_action_execution_attempts
+                       WHERE tenant_id=%s AND action_jti='execution-action-two'""",
+                    (tenant_id,),
+                ).fetchone()[0] == 0
+                assert conn.execute(
+                    """SELECT count(*) FROM public.ada_action_receipt_context
+                       WHERE tenant_id=%s""",
+                    (tenant_id,),
+                ).fetchone()[0] == 2
+        finally:
+            await ledger.close()
+
+    asyncio.run(run())

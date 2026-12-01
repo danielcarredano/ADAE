@@ -20,6 +20,14 @@ from .delegation import (
     sign_delegation,
     verify_delegation_chain,
 )
+from .evidence import EvidenceVerificationError, verify_execution_evidence_bundle
+from .execution import (
+    CloudOperationReferenceExecutor,
+    ExecutionDenied,
+    ExecutionGateway,
+    ExecutionOutcome,
+    PaymentReferenceExecutor,
+)
 from .http_signatures import (
     ADAE_HTTP_COVERED_COMPONENTS,
     ADAE_HTTP_SIGNATURE_LABEL,
@@ -101,9 +109,14 @@ __all__ = [
     "ADAE_HTTP_SIGNATURE_LABEL",
     "ADAE_HTTP_SIGNATURE_TAG",
     "CanonicalizationError",
+    "CloudOperationReferenceExecutor",
     "ConsumerDeliveryResult",
     "CrossLayerBindingError",
     "DelegationChainError",
+    "EvidenceVerificationError",
+    "ExecutionDenied",
+    "ExecutionGateway",
+    "ExecutionOutcome",
     "HttpSignatureError",
     "HttpSignatureResult",
     "InteropCredentialError",
@@ -113,6 +126,7 @@ __all__ = [
     "LedgerRejected",
     "OAuth8693Actor",
     "OAuth8693Context",
+    "PaymentReferenceExecutor",
     "PostgresLedger",
     "ReplayDetected",
     "ResponsibilityBindingError",
@@ -169,6 +183,7 @@ __all__ = [
     "verify_cross_layer_binding",
     "verify_delegation_chain",
     "verify_ed25519_proof",
+    "verify_execution_evidence_bundle",
     "verify_http_message",
     "verify_inclusion_proof",
     "verify_jwt_svid",

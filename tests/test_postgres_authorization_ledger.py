@@ -200,11 +200,12 @@ def test_atomic_authorized_action_checks_revocation_under_tenant_lock_then_consu
     )
 
     assert result["accepted_actions"] == 1
-    assert len(connection.calls) == 4
+    assert len(connection.calls) == 5
     lock_sql, _lock_params, lock_tx = connection.calls[0]
     revoke_sql, revoke_params, revoke_tx = connection.calls[1]
     head_sql, head_params, head_tx = connection.calls[2]
     consume_sql, consume_params, consume_tx = connection.calls[3]
+    receipt_sql, receipt_params, receipt_tx = connection.calls[4]
     assert "pg_advisory_xact_lock" in lock_sql
     assert "ada-revocation-epoch" in lock_sql
     assert lock_tx == revoke_tx == head_tx == consume_tx == 1
@@ -226,6 +227,14 @@ def test_atomic_authorized_action_checks_revocation_under_tenant_lock_then_consu
     assert stored_action["previous_action_digest"] == "prior-action-digest"
     expected_action_digest = sha256_json({key: value for key, value in stored_action.items() if key != "action_digest"})
     assert stored_action["action_digest"] == expected_action_digest
+    assert stored_action["parameters"] == {}
+    assert stored_action["parameters_digest"] == sha256_json({})
+    assert "ada_action_receipt_context" in receipt_sql
+    assert receipt_tx == 1
+    stored_receipt_action = json.loads(receipt_params[3])
+    assert stored_receipt_action["action_digest"] == stored_action["action_digest"]
+    assert json.loads(receipt_params[4]) == {}
+    assert receipt_params[5] == sha256_json({})
 
 
 def test_atomic_authorized_action_stops_before_receipt_if_revocation_found():

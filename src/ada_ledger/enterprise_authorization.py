@@ -222,6 +222,8 @@ class PostgresMcpAuthorizationBackend:
             "amount_minor": request.amount_minor,
             "currency": request.currency or terminal.get("currency"),
             "executor_spiffe_id": self.executor_svid.spiffe_id.value,
+            "parameters": dict(request.parameters or {}),
+            "parameters_digest": sha256_json(dict(request.parameters or {})),
         }
         result_digest = sha256_json(result_json)
         bundle_digest = sha256_json(
@@ -347,6 +349,7 @@ class PostgresMcpAuthorizationBackend:
                 root_issuer=str(request.delegation_chain[0]["payload"]["issuer"]),
                 terminal=terminal,
             )
+            parameters = dict(request.parameters or {})
             action_record = {
                 "jti": str(uuid.uuid4()),
                 "agent_id": request.principal.subject,
@@ -359,6 +362,8 @@ class PostgresMcpAuthorizationBackend:
                 "principal_subject": request.principal.subject,
                 "oauth_client_id": request.principal.client_id,
                 "request_id": request.request_id,
+                "parameters": parameters,
+                "parameters_digest": sha256_json(parameters),
             }
             delegation_records = []
             for envelope, digest in zip(request.delegation_chain, digests, strict=True):

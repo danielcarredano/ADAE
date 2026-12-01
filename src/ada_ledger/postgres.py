@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -245,6 +246,15 @@ class PostgresLedger:
                     )
                     head_row = await head_cursor.fetchone()
                     action_record = dict(action)
+                    parameters = action_record.get("parameters", {})
+                    if not isinstance(parameters, dict):
+                        raise TypeError("action parameters must be a JSON object")
+                    parameters_digest = sha256_json(parameters)
+                    supplied_parameters_digest = action_record.get("parameters_digest")
+                    if supplied_parameters_digest not in {None, parameters_digest}:
+                        raise ValueError("action parameters digest does not match the payload")
+                    action_record["parameters"] = parameters
+                    action_record["parameters_digest"] = parameters_digest
                     action_record["previous_action_digest"] = head_row[0] if head_row else None
                     action_record["action_digest"] = sha256_json(action_record)
                     result_cursor = await conn.execute(
@@ -264,6 +274,37 @@ class PostgresLedger:
                         ),
                     )
                     row = await result_cursor.fetchone()
+                    if not row or row[0] is None:
+                        raise RuntimeError("PostgreSQL ledger returned no authorization receipt")
+                    # The receipt context is committed in the same transaction as the
+                    # accepted action, so no accepted JTI can exist without its bound
+                    # action payload, ancestor chain and verification evidence.
+                    parameters = action_record["parameters"]
+                    parameters_digest = action_record["parameters_digest"]
+                    if not isinstance(verification.get("result_digest"), str):
+                        raise TypeError("verification evidence is missing its result digest")
+                    await conn.execute(
+                        """INSERT INTO public.ada_action_receipt_context(
+                               tenant_id,action_jti,action_digest,action_record_json,
+                               parameters_json,parameters_digest,delegation_digests,
+                               verification_json,verification_digest,evidence_digest
+                           ) VALUES (
+                               %s::uuid,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,
+                               %s::jsonb,%s,%s
+                           )""",
+                        (
+                            tenant_id,
+                            action_record["jti"],
+                            action_record["action_digest"],
+                            json.dumps(action_record, separators=(",", ":"), ensure_ascii=False),
+                            json.dumps(parameters, separators=(",", ":"), ensure_ascii=False),
+                            parameters_digest,
+                            json.dumps(revoked_digests, separators=(",", ":")),
+                            json.dumps(verification, separators=(",", ":"), ensure_ascii=False),
+                            sha256_json(verification),
+                            verification["result_digest"],
+                        ),
+                    )
             except LedgerRejected:
                 raise
             except Exception as exc:
@@ -273,13 +314,184 @@ class PostgresLedger:
                 if sqlstate in {"P0001", "22023", "23514", "22003", "40001"}:
                     raise LedgerRejected("PostgreSQL rejected the authorization against durable policy") from exc
                 raise
-        if not row or row[0] is None:
-            raise RuntimeError("PostgreSQL ledger returned no authorization receipt")
         result = json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
         result["action_jti"] = action_record["jti"]
         result["action_digest"] = action_record["action_digest"]
         result["previous_action_digest"] = action_record["previous_action_digest"]
         return result
+
+    async def claim_action_execution(
+        self,
+        *,
+        tenant_id: str,
+        action_jti: str,
+        action_digest: str,
+        principal_subject: str,
+        oauth_client_id: str,
+        executor_id: str,
+        allowed_audiences: list[str],
+    ) -> dict[str, Any]:
+        """Verify a durable accepted receipt and claim its one-time execution slot.
+
+        The PostgreSQL function shares the tenant revocation serialization lock
+        with authorization and revocation. Its unique attempt key makes replay
+        denial cross-process and crash durable.
+        """
+        required = (tenant_id, action_jti, action_digest, principal_subject, oauth_client_id, executor_id)
+        if any(not isinstance(value, str) or not value for value in required):
+            raise ValueError("execution receipt and authenticated identity fields are required")
+        if not re.fullmatch(r"[a-f0-9]{64}", action_digest):
+            raise ValueError("action_digest must be a lowercase SHA-256 digest")
+        if not allowed_audiences or any(not isinstance(item, str) or not item for item in allowed_audiences):
+            raise ValueError("at least one configured downstream audience is required")
+        attempt_id = str(uuid.uuid4())
+        claimed_at = datetime.now(UTC)
+        idempotency_key = f"adae:{tenant_id}:{action_jti}"
+        event_json = {
+            "profile": "adae-execution-event/1",
+            "event_type": "claimed",
+            "tenant_id": tenant_id,
+            "action_jti": action_jti,
+            "action_digest": action_digest,
+            "attempt_id": attempt_id,
+            "executor_id": executor_id,
+            "idempotency_key": idempotency_key,
+            "sequence_id": 1,
+            "previous_event_digest": None,
+            "created_at": claimed_at.isoformat(),
+        }
+        event_canonical = canonicalize_json(event_json).decode("utf-8")
+        event_digest = sha256_json(event_json)
+        async with self._pool.connection() as conn:
+            try:
+                async with conn.transaction():
+                    cursor = await conn.execute(
+                        """SELECT public.ada_claim_action_execution_v1(
+                               %s::uuid,%s,%s,%s,%s,%s,%s::text[],%s::uuid,
+                               %s::timestamptz,%s,%s::jsonb,%s,%s
+                           ) AS result""",
+                        (
+                            tenant_id, action_jti, action_digest, principal_subject,
+                            oauth_client_id, executor_id, allowed_audiences, attempt_id,
+                            claimed_at, idempotency_key,
+                            json.dumps(event_json, separators=(",", ":"), ensure_ascii=False),
+                            event_canonical, event_digest,
+                        ),
+                    )
+                    row = await cursor.fetchone()
+            except Exception as exc:
+                sqlstate = getattr(exc, "sqlstate", None)
+                if sqlstate == "23505":
+                    raise ReplayDetected("accepted action receipt already has an execution claim") from exc
+                if sqlstate in {"P0001", "22023", "23514", "22003", "40001"}:
+                    raise LedgerRejected("execution receipt failed durable identity, revocation, or policy checks") from exc
+                raise
+        if not row or row[0] is None:
+            raise RuntimeError("PostgreSQL returned no execution claim")
+        result = json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
+        return result
+
+    async def complete_action_execution(
+        self,
+        *,
+        tenant_id: str,
+        action_jti: str,
+        status: str,
+        result: dict[str, Any],
+        failure_code: str | None = None,
+    ) -> dict[str, Any]:
+        """Move a claimed execution once to a terminal state and append evidence."""
+        if status not in {"succeeded", "failed", "indeterminate"}:
+            raise ValueError("execution completion status must be terminal")
+        if not isinstance(result, dict):
+            raise TypeError("execution result must be a JSON object")
+        if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
+            raise ValueError("failure_code must be a stable lowercase code")
+        result_digest = sha256_json(result)
+        completed_at = datetime.now(UTC)
+        async with self._pool.connection() as conn, conn.transaction():
+            attempt_cursor = await conn.execute(
+                """SELECT id,status FROM public.ada_action_execution_attempts
+                   WHERE tenant_id=%s::uuid AND action_jti=%s FOR UPDATE""",
+                (tenant_id, action_jti),
+            )
+            attempt = await attempt_cursor.fetchone()
+            if not attempt or attempt[1] != "claimed":
+                raise ReplayDetected("execution attempt is missing or already terminal")
+            event_cursor = await conn.execute(
+                """SELECT sequence_id,event_digest FROM public.ada_action_execution_events
+                   WHERE tenant_id=%s::uuid AND action_jti=%s
+                   ORDER BY sequence_id DESC LIMIT 1""",
+                (tenant_id, action_jti),
+            )
+            previous = await event_cursor.fetchone()
+            if not previous:
+                raise LedgerRejected("execution event chain is missing its claim event")
+            event_json = {
+                "profile": "adae-execution-event/1",
+                "event_type": status,
+                "tenant_id": tenant_id,
+                "action_jti": action_jti,
+                "attempt_id": str(attempt[0]),
+                "sequence_id": int(previous[0]) + 1,
+                "previous_event_digest": str(previous[1]),
+                "result_digest": result_digest,
+                "failure_code": failure_code,
+                "created_at": completed_at.isoformat(),
+            }
+            event_canonical = canonicalize_json(event_json).decode("utf-8")
+            event_digest = sha256_json(event_json)
+            cursor = await conn.execute(
+                """SELECT public.ada_complete_action_execution_v1(
+                       %s::uuid,%s,%s,%s::timestamptz,%s::jsonb,%s,%s,
+                       %s::jsonb,%s,%s
+                   ) AS result""",
+                (
+                    tenant_id, action_jti, status, completed_at,
+                    json.dumps(result, separators=(",", ":"), ensure_ascii=False),
+                    result_digest, failure_code,
+                    json.dumps(event_json, separators=(",", ":"), ensure_ascii=False),
+                    event_canonical, event_digest,
+                ),
+            )
+            row = await cursor.fetchone()
+        if not row or row[0] is None:
+            raise RuntimeError("PostgreSQL returned no execution completion receipt")
+        return json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
+
+    async def get_execution_evidence_bundle(self, *, tenant_id: str, action_jti: str) -> dict[str, Any]:
+        """Export the immutable authorization context and execution event chain."""
+        async with self._pool.connection() as conn:
+            receipt_cursor = await conn.execute(
+                """SELECT to_jsonb(c) FROM public.ada_action_receipt_context c
+                   WHERE tenant_id=%s::uuid AND action_jti=%s""",
+                (tenant_id, action_jti),
+            )
+            receipt_row = await receipt_cursor.fetchone()
+            if not receipt_row:
+                raise KeyError("accepted action receipt was not found")
+            attempt_cursor = await conn.execute(
+                """SELECT to_jsonb(a) FROM public.ada_action_execution_attempts a
+                   WHERE tenant_id=%s::uuid AND action_jti=%s""",
+                (tenant_id, action_jti),
+            )
+            attempt_row = await attempt_cursor.fetchone()
+            event_cursor = await conn.execute(
+                """SELECT to_jsonb(e) FROM public.ada_action_execution_events e
+                   WHERE tenant_id=%s::uuid AND action_jti=%s ORDER BY sequence_id""",
+                (tenant_id, action_jti),
+            )
+            event_rows = await event_cursor.fetchall()
+        return {
+            "profile": "adae-execution-evidence/1",
+            "tenant_id": tenant_id,
+            "action_jti": action_jti,
+            "receipt_context": json.loads(receipt_row[0]) if isinstance(receipt_row[0], str) else dict(receipt_row[0]),
+            "attempt": None if not attempt_row else (
+                json.loads(attempt_row[0]) if isinstance(attempt_row[0], str) else dict(attempt_row[0])
+            ),
+            "events": [json.loads(row[0]) if isinstance(row[0], str) else dict(row[0]) for row in event_rows],
+        }
 
     async def resolve_executor_public_keys(
         self, *, tenant_id: str, spiffe_id: str
