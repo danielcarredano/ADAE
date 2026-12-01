@@ -157,3 +157,73 @@ def test_from_env_requires_project_and_api_key_but_not_server_token(monkeypatch)
     store = SupabaseObjectStore.from_env()
     assert store.bucket == "adae-backup-archive"
     assert store._storage_token is None
+
+
+def test_content_key_supports_distinct_metadata_suffixes():
+    payload = b"signed catalog"
+    json_key = SupabaseObjectStore.content_key("tenant-a", "catalog", payload, suffix="json")
+    sig_key = SupabaseObjectStore.content_key("tenant-a", "catalog-signature", payload, suffix="sig")
+    assert json_key.endswith(".json")
+    assert sig_key.endswith(".sig")
+    with pytest.raises(ValueError, match="suffix"):
+        SupabaseObjectStore.content_key("tenant-a", "catalog", payload, suffix="../bad")
+
+
+def test_large_upload_uses_tus_and_resumes_after_lost_chunk_response():
+    import hashlib
+
+    payload = b"x" * (6 * 1024 * 1024 + 123)
+    uploaded = bytearray()
+    completed: dict[str, bytes] = {}
+    lost_first_patch_response = True
+    calls = []
+
+    def header(request, name):
+        return next((value for key, value in request.header_items() if key.lower() == name.lower()), None)
+
+    def opener(request, timeout):
+        nonlocal lost_first_patch_response
+        calls.append(request)
+        method = request.get_method()
+        if method == "POST" and request.full_url.endswith("/storage/v1/upload/resumable"):
+            assert request.full_url.startswith("https://project.storage.supabase.co/")
+            assert header(request, "Upload-Length") == str(len(payload))
+            assert "bucketName " in header(request, "Upload-Metadata")
+            assert header(request, "x-upsert") == "false"
+            return FakeResponse(201, b"", {"Location": "/storage/v1/upload/resumable/session-1"})
+        if method == "PATCH":
+            assert header(request, "Tus-Resumable") == "1.0.0"
+            assert header(request, "Content-Type") == "application/offset+octet-stream"
+            offset = int(header(request, "Upload-Offset"))
+            assert offset == len(uploaded)
+            uploaded.extend(request.data or b"")
+            if lost_first_patch_response:
+                lost_first_patch_response = False
+                raise urllib.error.URLError("simulated response lost after server commit")
+            if len(uploaded) == len(payload):
+                completed["v1/tenant/object.enc"] = bytes(uploaded)
+            return FakeResponse(204, b"", {"Upload-Offset": str(len(uploaded))})
+        if method == "HEAD":
+            return FakeResponse(200, b"", {"Upload-Offset": str(len(uploaded))})
+        raise AssertionError(f"unexpected request: {method} {request.full_url}")
+
+    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", opener=opener)
+    result = store.put_if_absent("v1/tenant/object.enc", payload)
+    assert result.sha256 == hashlib.sha256(payload).hexdigest()
+    assert result.size_bytes == len(payload)
+    assert bytes(uploaded) == payload
+    assert len(completed) == 1
+    assert any(request.get_method() == "HEAD" for request in calls)
+
+
+def test_tus_upload_rejects_an_untrusted_location_before_sending_chunks():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request)
+        return FakeResponse(201, b"", {"Location": "https://attacker.invalid/collect"})
+
+    store = SupabaseObjectStore("https://project.supabase.co", "publishable-key", opener=opener)
+    with pytest.raises(Exception, match="unsafe resumable upload location"):
+        store.put_if_absent("v1/tenant/object.enc", b"x" * (6 * 1024 * 1024 + 1))
+    assert len(calls) == 1

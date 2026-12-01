@@ -15,12 +15,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
+from postgres_pitr_archive import archive_bundle, download_bundle
 from postgres_pitr_bundle import (
     create_bundle,
     generate_key_material,
     restore_bundle,
     wal_order,
 )
+
+from ada_ledger.object_storage import SupabaseObjectStore
 
 IMAGE = "postgres:17.12"
 ACTIVE_CONTAINERS: list[str] = []
@@ -79,7 +82,13 @@ def _wait_for_segments(archive: Path, required: list[str], timeout: float = 90) 
     raise RuntimeError(f"WAL archiver did not publish all required segments: {missing}")
 
 
-def run_drill(output: Path) -> dict[str, object]:
+def run_drill(
+    output: Path,
+    *,
+    archive_supabase: bool = False,
+    tenant_id: str = "pitr-drill",
+    backup_id: str | None = None,
+) -> dict[str, object]:
     if shutil.which("docker") is None:
         raise RuntimeError("Docker is required for the disposable PITR lab")
     run_id = uuid.uuid4().hex[:10]
@@ -97,6 +106,7 @@ def run_drill(output: Path) -> dict[str, object]:
     keys_dir = root / "key-material"
     restored_data = root / "restored-data"
     decrypted_wal = root / "decrypted-wal"
+    downloaded_bundle = root / "downloaded-bundle"
     for path in (source_data, archive, backup):
         path.mkdir()
         os.chmod(path, 0o777)
@@ -174,9 +184,34 @@ def run_drill(output: Path) -> dict[str, object]:
         backup, archive, bundle, Path(key_paths["encryption_key"]),
         Path(key_paths["signing_private_key"]), Path(key_paths["trusted_public_key"]), metadata,
     )
+    restore_source = bundle
+    archive_evidence: dict[str, object] | None = None
+    download_evidence: dict[str, object] | None = None
+    if archive_supabase:
+        active_backup_id = backup_id or f"pitr-{started_at:%Y%m%dT%H%M%SZ}-{run_id}"
+        store = SupabaseObjectStore.from_env()
+        archive_evidence = archive_bundle(
+            bundle,
+            store,
+            tenant_id=tenant_id,
+            backup_id=active_backup_id,
+            encryption_key_path=Path(key_paths["encryption_key"]),
+            trusted_public_key_path=Path(key_paths["trusted_public_key"]),
+            signing_private_key_path=Path(key_paths["signing_private_key"]),
+        )
+        download_evidence = download_bundle(
+            store,
+            tenant_id=tenant_id,
+            backup_id=active_backup_id,
+            destination=downloaded_bundle,
+            encryption_key_path=Path(key_paths["encryption_key"]),
+            trusted_public_key_path=Path(key_paths["trusted_public_key"]),
+        )
+        restore_source = downloaded_bundle
+
     restore_started = time.monotonic()
     restore_bundle(
-        bundle, Path(key_paths["encryption_key"]), Path(key_paths["trusted_public_key"]),
+        restore_source, Path(key_paths["encryption_key"]), Path(key_paths["trusted_public_key"]),
         restored_data, decrypted_wal,
     )
     (restored_data / "recovery.signal").touch(mode=0o600)
@@ -220,6 +255,9 @@ def run_drill(output: Path) -> dict[str, object]:
         "expected_recovered_events": expected,
         "excluded_post_target_event": "after_basebackup_two",
         "recovery_promoted": not in_recovery,
+        "restore_source": "supabase_object_archive_readback" if archive_supabase else "local_encrypted_bundle",
+        "supabase_archive": archive_evidence,
+        "supabase_download_verification": download_evidence,
         "measured_restore_seconds": recovery_seconds,
         "intentional_recovery_gap_seconds": round((second_commit_observed - target_time).total_seconds(), 4),
         "plaintext_staging": "temporary /dev/shm workspace, removed at drill exit",
@@ -240,9 +278,17 @@ def run_drill(output: Path) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json-out", type=Path, default=Path("docs/benchmark-evidence/2026-12-01/postgres-pitr-drill-v1.json"))
+    parser.add_argument("--archive-supabase", action="store_true", help="upload the signed encrypted bundle, fetch it back, and restore from the downloaded copy")
+    parser.add_argument("--tenant-id", default="pitr-drill", help="tenant namespace for the archive catalog")
+    parser.add_argument("--backup-id", help="stable archive identity; default is unique to this drill run")
     args = parser.parse_args()
     try:
-        result = run_drill(args.json_out)
+        result = run_drill(
+            args.json_out,
+            archive_supabase=args.archive_supabase,
+            tenant_id=args.tenant_id,
+            backup_id=args.backup_id,
+        )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     finally:

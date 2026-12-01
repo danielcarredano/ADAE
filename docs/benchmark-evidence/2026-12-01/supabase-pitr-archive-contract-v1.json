@@ -1,0 +1,99 @@
+{
+  "archive_contract_tests": {
+    "failed": 0,
+    "passed": 42,
+    "scope": [
+      "signed manifest and ciphertext inventory verification",
+      "signed archive catalog round trip",
+      "remote object digest and size verification",
+      "decrypt and extract after archive download",
+      "lost-response idempotent retry",
+      "corrupted object rejection",
+      "missing object failure",
+      "catalog signature tamper rejection",
+      "wrong trust anchor rejection",
+      "per-object size-limit rejection",
+      "no-overwrite restore destination",
+      "backup ID conflict",
+      "TUS upload above 6 MiB with simulated lost response, HEAD offset resume, and same-host upload URL validation"
+    ],
+    "skipped": 0
+  },
+  "bucket": "adae-backup-archive",
+  "bucket_configuration": {
+    "allowed_mime_types": [
+      "application/octet-stream",
+      "application/json"
+    ],
+    "file_size_limit_bytes": 104857600,
+    "private": true
+  },
+  "clean_postgres_17_12_bootstrap": {
+    "functions": 37,
+    "public_tables": 32,
+    "result": "passed",
+    "rls_policies": 32
+  },
+  "compileall_src_tests_scripts": "passed",
+  "evidence_version": "1.0",
+  "executed_at": "2026-12-01T23:05:53Z",
+  "full_adae_suite": {
+    "failed": 0,
+    "passed": 370,
+    "skipped": 2
+  },
+  "hosted_supabase_round_trip": {
+    "downloaded_pitr_objects": 0,
+    "reason": "The command carrying the hosted Storage credentials was blocked before execution by the tool safety gate; no upload was attempted.",
+    "remote_postgres_restore": "not_run",
+    "status": "not_run",
+    "uploaded_pitr_objects": 0
+  },
+  "limitations": [
+    "No live Supabase PITR archive/download/restore has been proven by this milestone.",
+    "TUS resumable upload is implemented above 6 MiB with 6 MiB chunks; the upload URL and offset are not persisted across process restarts, so exact-session resume does not survive process loss.",
+    "S3 multipart upload is not implemented.",
+    "Supabase Storage does not provide native object lock/WORM or S3 versioning.",
+    "No durable KMS-backed encryption-key custody, independent-region replication, retention/legal hold or production RPO/RTO.",
+    "The local recovery keys are ephemeral test keys; production key distribution and retention remain unimplemented."
+  ],
+  "local_postgres_pitr_drill": {
+    "encrypted_artifact_bytes": 54404621,
+    "encrypted_artifact_count": 4,
+    "excluded_post_target_event": "after_basebackup_two",
+    "manifest_sha256": "8fba93ae40cd2f0d4f2ac83895eeab5cfda76d68ec6e934b09d828dcc35965f7",
+    "measured_restore_seconds": 1.8058,
+    "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "recovered_events": [
+      "after_basebackup_one",
+      "before_basebackup"
+    ],
+    "recovery_promoted": true,
+    "recovery_target_time": "2026-12-01T23:05:53.291536+00:00",
+    "required_wal_segment_count": 3,
+    "restore_source": "local_encrypted_bundle",
+    "result": "passed",
+    "system_identifier": "7714475739789086758"
+  },
+  "milestone": "supabase-signed-pitr-archive-v1",
+  "result": "passed_local_contract_hosted_round_trip_not_run",
+  "ruff_repository": "passed",
+  "storage_provider": "Supabase Storage",
+  "temporary_hosted_rls_policies": {
+    "created_for_drill": true,
+    "migration_versions": [
+      "20261201225948_adae_temporary_pitr_archive_drill_20261201",
+      "20261201225959_adae_remove_temporary_pitr_archive_drill_20261201"
+    ],
+    "post_cleanup_policy_query_matches": 0,
+    "revoked_after_blocked_attempt": true,
+    "scope": "bucket adae-backup-archive and tenant prefix v1/drill-pitr-archive-20261201-a1b2/%"
+  },
+  "tus_large_upload_tests": {
+    "chunk_bytes": 6291456,
+    "cross_process_resume": "not implemented",
+    "result": "passed",
+    "simulated_lost_response": "recovered by HEAD Upload-Offset",
+    "untrusted_location_rejected": true
+  }
+}

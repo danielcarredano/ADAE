@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -92,17 +93,19 @@ class SupabaseObjectStore:
         )
 
     @staticmethod
-    def content_key(tenant_id: str, artifact_id: str, payload: bytes) -> str:
-        """Return a deterministic key bound to tenant, artifact and ciphertext hash."""
+    def content_key(tenant_id: str, artifact_id: str, payload: bytes, *, suffix: str = "enc") -> str:
+        """Return a deterministic key bound to tenant, artifact and payload hash."""
         safe = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
         if not safe.fullmatch(tenant_id) or tenant_id in {".", ".."}:
             raise ValueError("invalid tenant identifier")
         if not safe.fullmatch(artifact_id) or artifact_id in {".", ".."}:
             raise ValueError("invalid artifact identifier")
+        if not re.fullmatch(r"[a-z0-9]{1,8}", suffix):
+            raise ValueError("invalid object key suffix")
         if not isinstance(payload, bytes) or not payload:
             raise ValueError("backup artifact must be non-empty bytes")
         digest = hashlib.sha256(payload).hexdigest()
-        return f"v1/{tenant_id}/{digest[:2]}/{digest}/{artifact_id}.enc"
+        return f"v1/{tenant_id}/{digest[:2]}/{digest}/{artifact_id}.{suffix}"
 
     @staticmethod
     def _validate_key(key: str) -> str:
@@ -153,11 +156,131 @@ class SupabaseObjectStore:
             pass
         return "provider error"
 
+    def _tus_base_url(self) -> str:
+        parsed = urllib.parse.urlsplit(self._base_url)
+        host = parsed.hostname or ""
+        if host.endswith(".supabase.co") and not host.endswith(".storage.supabase.co"):
+            host = host.removesuffix(".supabase.co") + ".storage.supabase.co"
+        netloc = host if parsed.port is None else f"{host}:{parsed.port}"
+        return urllib.parse.urlunsplit((parsed.scheme, netloc, "", "", ""))
+
+    def _tus_request(self, url: str, method: str, *, body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
+        request_headers = {
+            "apikey": self._api_key,
+            "Tus-Resumable": "1.0.0",
+            "Accept": "application/json",
+        }
+        if self._storage_token:
+            request_headers["Authorization"] = f"Bearer {self._storage_token}"
+        if headers:
+            request_headers.update(headers)
+        request = urllib.request.Request(url, data=body, headers=request_headers, method=method)
+        try:
+            response = self._opener(request, timeout=self.timeout)
+            with response:  # type: ignore[attr-defined]
+                return response.status, response.read(), dict(response.headers.items())
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), dict(exc.headers.items())
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ObjectStoreError(f"Supabase Storage resumable {method} request failed: {type(exc).__name__}") from exc
+
+    def _put_resumable(self, key: str, payload: bytes, digest: str) -> StoredObject:
+        """Upload a large object over the TUS protocol, resuming chunk offsets after failures."""
+        encoded_key = self._validate_key(key)
+        base = self._tus_base_url()
+        metadata = {
+            "bucketName": self.bucket,
+            "objectName": urllib.parse.unquote(encoded_key),
+            "contentType": "application/octet-stream",
+            "cacheControl": "0",
+        }
+        encoded_metadata = ",".join(
+            f"{name} {base64.b64encode(value.encode()).decode('ascii')}" for name, value in metadata.items()
+        )
+        endpoint = f"{base}/storage/v1/upload/resumable"
+        status, body, headers = self._tus_request(
+            endpoint,
+            "POST",
+            body=b"",
+            headers={
+                "Upload-Length": str(len(payload)),
+                "Upload-Metadata": encoded_metadata,
+                "x-upsert": "false",
+                "Content-Length": "0",
+            },
+        )
+        if status in {400, 409}:
+            detail = self._error_detail(body)
+            if "already exists" in detail.lower() or "duplicate" in detail.lower():
+                existing = self.get(key)
+                if hashlib.sha256(existing).hexdigest() != digest:
+                    raise ObjectConflictError("immutable object key already contains different bytes")
+                return StoredObject(key, digest, len(existing), False)
+        if status not in {201, 200}:
+            raise ObjectStoreError(f"Supabase Storage resumable upload creation failed ({status}): {self._error_detail(body)}")
+        location = headers.get("Location") or headers.get("location")
+        if not location:
+            raise ObjectStoreError("Supabase Storage resumable upload omitted its upload location")
+        upload_url = urllib.parse.urljoin(endpoint, location)
+        upload_parts = urllib.parse.urlsplit(upload_url)
+        base_parts = urllib.parse.urlsplit(base)
+        if upload_parts.scheme != "https" or upload_parts.netloc != base_parts.netloc:
+            raise ObjectStoreError("Supabase Storage returned an unsafe resumable upload location")
+
+        offset = 0
+        chunk_size = 6 * 1024 * 1024
+        retries = 5
+        while offset < len(payload):
+            chunk = payload[offset : offset + chunk_size]
+            try:
+                patch_status, patch_body, patch_headers = self._tus_request(
+                    upload_url,
+                    "PATCH",
+                    body=chunk,
+                    headers={
+                        "Content-Type": "application/offset+octet-stream",
+                        "Upload-Offset": str(offset),
+                    },
+                )
+                if patch_status == 204:
+                    reported = patch_headers.get("Upload-Offset") or patch_headers.get("upload-offset")
+                    if reported is None:
+                        raise ObjectStoreError("Supabase TUS response omitted Upload-Offset")
+                    next_offset = int(reported)
+                    if next_offset != offset + len(chunk):
+                        raise ObjectStoreError("Supabase TUS response returned an unexpected upload offset")
+                    offset = next_offset
+                    continue
+                if patch_status not in {409, 423, 500, 502, 503, 504}:
+                    raise ObjectStoreError(f"Supabase Storage resumable PATCH failed ({patch_status}): {self._error_detail(patch_body)}")
+            except (ObjectStoreError, ValueError):
+                if retries <= 0:
+                    raise
+                retries -= 1
+            # The PATCH may have committed even if its response was lost. Ask the server for its durable offset.
+            head_status, _, head_headers = self._tus_request(upload_url, "HEAD")
+            if head_status != 200:
+                if retries <= 0:
+                    raise ObjectStoreError(f"Supabase Storage could not resume upload (HEAD {head_status})")
+                retries -= 1
+                continue
+            try:
+                remote_offset = int(head_headers.get("Upload-Offset") or head_headers.get("upload-offset") or "-1")
+            except ValueError as exc:
+                raise ObjectStoreError("Supabase TUS HEAD returned an invalid upload offset") from exc
+            if remote_offset < offset or remote_offset > len(payload):
+                raise ObjectStoreError("Supabase TUS upload offset is outside the expected range")
+            offset = remote_offset
+
+        return StoredObject(key, digest, len(payload), True)
+
     def put_if_absent(self, key: str, payload: bytes) -> StoredObject:
-        """Create an object once; identical retries are idempotent, mutations fail."""
+        """Create an object once; large objects use resumable TUS uploads."""
         if not isinstance(payload, bytes) or not payload:
             raise ValueError("object payload must be non-empty bytes")
         digest = hashlib.sha256(payload).hexdigest()
+        if len(payload) > 6 * 1024 * 1024:
+            return self._put_resumable(key, payload, digest)
         status, body, response_headers = self._request(
             "POST",
             key,
