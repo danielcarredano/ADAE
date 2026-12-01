@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: I001 - keep standard and crypto dependency imports in explicit groups
 from __future__ import annotations
 
 import argparse
