@@ -320,7 +320,7 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.14.0",
+    version: str = "0.15.0",
     allow_insecure_localhost: bool = False,
 ) -> MCPServer:
     """Create an OAuth-protected MCP server backed by ADAE's live authorization service.
