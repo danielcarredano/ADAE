@@ -28,7 +28,7 @@ def _jwk(key: Ed25519PrivateKey, kid: str) -> dict[str, str]:
     return {"kty": "OKP", "crv": "Ed25519", "kid": kid, "x": _b64url(raw)}
 
 
-def _fixture(now: datetime) -> tuple[dict[str, Any], dict[str, Any], Ed25519PrivateKey]:
+def _fixture(now: datetime) -> tuple[dict[str, Any], dict[str, Any]]:
     root_key = Ed25519PrivateKey.generate()
     agent_key = Ed25519PrivateKey.generate()
     now_epoch = int(now.timestamp())
@@ -79,7 +79,7 @@ def _fixture(now: datetime) -> tuple[dict[str, Any], dict[str, Any], Ed25519Priv
         "relay_policy_version": "1",
         "now": now.isoformat(),
     }
-    return inputs, svid, root_key
+    return inputs, svid
 
 
 def build_cross_layer_binding_probes() -> list[Probe]:
@@ -92,7 +92,7 @@ def build_cross_layer_binding_probes() -> list[Probe]:
     )
     probes: list[Probe] = []
     for spec in manifest["cases"]:
-        inputs, svid, root_key = _fixture(now)
+        inputs, svid = _fixture(now)
         mutation = spec["mutation"]
         if mutation == "svid_subject_mismatch":
             svid["subject"] = "spiffe://example.org/ns/prod/other"
