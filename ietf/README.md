@@ -1,6 +1,6 @@
 # IETF Internet-Draft submission package
 
-The protocol proposal is authored in RFCXML v3. The source document is `draft-adae-agent-delegation-attestation-00.xml`; the reproducibly generated plaintext rendering is `draft-adae-agent-delegation-attestation-00.txt`.
+The protocol proposal is authored in RFCXML v3. The source document is `draft-adae-agent-delegation-attestation-00.xml`. Plaintext and HTML renderings are generated locally and are not committed; use the reproducible renderer below.
 
 ## Document positioning
 
@@ -12,16 +12,13 @@ The protocol proposal is authored in RFCXML v3. The source document is `draft-ad
 
 ## Validation
 
-The RFCXML source was rendered with `xml2rfc 3.35.0` on 2026-12-02. The IETF Tools `idnits` submission-mode check against the RFCXML source reported **pass, 0 errors, 0 warnings, and 0 comments**. Before formal submission, regenerate the plaintext file from the exact final XML and run the current IETF Author Tools validator against that plaintext as well.
+The RFCXML source was rendered with `xml2rfc 3.35.0` on 2026-12-02. The IETF Tools `idnits` submission-mode check against the RFCXML source reported **pass, 0 errors, 0 warnings, and 0 comments**. Before formal submission, regenerate the plaintext rendering from the exact final XML and run the current IETF Author Tools validator against that plaintext as well.
 
-Reproduce the renderings with the pinned toolchain:
+Install the pinned toolchain and render both formats:
 
 ~~~bash
 python -m pip install xml2rfc==3.35.0
-xml2rfc --v3 draft-adae-agent-delegation-attestation-00.xml \
-  --text draft-adae-agent-delegation-attestation-00.txt
-xml2rfc --v3 draft-adae-agent-delegation-attestation-00.xml \
-  --html draft-adae-agent-delegation-attestation-00.html
+./render.sh
 ~~~
 
 Check every warning that applies. Verify the extracted title, author, date, document name, and expiry in Datatracker before posting.
