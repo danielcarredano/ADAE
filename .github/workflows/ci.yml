@@ -254,8 +254,8 @@ jobs:
               if missing:
                   raise SystemExit(f"wheel missing release files: {missing}")
               migration_count = sum(path.startswith("ada_ledger/sql/migrations/") and path.endswith(".sql") for path in names)
-              if migration_count != 21:
-                  raise SystemExit(f"expected 21 migrations in wheel, found {migration_count}")
+              if migration_count != 22:
+                  raise SystemExit(f"expected 22 migrations in wheel, found {migration_count}")
               metadata_path = next(path for path in names if path.endswith(".dist-info/METADATA"))
               metadata = archive.read(metadata_path).decode()
               if "Version: 0.21.0" not in metadata:
@@ -272,7 +272,7 @@ jobs:
               for script in ("adae-conformance =", "adae-conformance-021 =", "adae-redteam =", "adae-verify =", "adae-witness ="):
                   if script not in entries:
                       raise SystemExit(f"wheel missing console entrypoint: {script}")
-          print(f"Verified {wheel.name}, 21 migrations, both conformance suites, 0.21 metadata and all required entrypoints.")
+          print(f"Verified {wheel.name}, 22 migrations (including one pending forward migration), both conformance suites, 0.21 metadata and all required entrypoints.")
           PY
 
       - name: Set up Node.js for official MCP conformance
