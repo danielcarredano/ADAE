@@ -384,6 +384,7 @@ async def create_production_runtime(
     x509_workload_api_client: SpiffeX509WorkloadApiClient | None = None,
     database_password_provider: Any | None = None,
     ledger_factory: Any = PostgresLedger,
+    replay_guard: Any | None = None,
 ) -> ProductionHostRuntime:
     """Build the customer-host MCP runtime after verifying every startup dependency.
 
@@ -520,6 +521,7 @@ async def create_production_runtime(
             executor_svid_provider=svid_provider,
             adapters=list(adapters),
             require_cross_layer_binding=config.require_cross_layer_binding,
+            replay_guard=replay_guard,
         )
         server = create_adae_mcp_server(
             backend=backend,

@@ -89,6 +89,18 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Install Cloudflare Durable Object test dependencies
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Run Cloudflare Durable Object conformance tests
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npm test
+
+      - name: Validate Cloudflare Worker deployment configuration
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npx wrangler deploy --dry-run
+
       - name: Run scoped official MCP server conformance
         shell: bash
         run: |

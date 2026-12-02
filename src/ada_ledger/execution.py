@@ -172,6 +172,7 @@ class ExecutionGateway:
         executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
         clock: Any | None = None,
         require_cross_layer_binding: bool = False,
+        replay_guard: Any | None = None,
     ) -> None:
         if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
             raise TypeError("executor_svid must be obtained from the host SPIFFE JWT-SVID verifier")
@@ -193,6 +194,9 @@ class ExecutionGateway:
         if not isinstance(require_cross_layer_binding, bool):
             raise TypeError("require_cross_layer_binding must be boolean")
         self.require_cross_layer_binding = require_cross_layer_binding
+        if replay_guard is not None and not callable(getattr(replay_guard, "claim_execution", None)):
+            raise TypeError("replay_guard must implement claim_execution")
+        self.replay_guard = replay_guard
 
     @property
     def executor_id(self) -> str:
@@ -358,6 +362,38 @@ class ExecutionGateway:
                 result=result, result_digest=sha256_json(result),
                 event_digest=str(completed["event_digest"]),
             )
+        if self.replay_guard is not None:
+            try:
+                await self.replay_guard.claim_execution(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    delegation_digest=str(action["delegation_digest"]),
+                    delegation_digests=list(context["delegation_digests"]),
+                    attempt_id=attempt_id,
+                    principal_subject=principal.subject,
+                    oauth_client_id=principal.client_id,
+                    executor_id=self.executor_id,
+                )
+            except Exception:  # noqa: BLE001 - replay coordinator failure must fail closed before effects
+                result = {"status": "failed", "reason_code": "distributed_replay_claim_rejected"}
+                completed = await self.ledger.complete_action_execution(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    status="failed",
+                    result=result,
+                    failure_code="distributed_replay_claim_rejected",
+                )
+                return ExecutionOutcome(
+                    status="failed",
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    attempt_id=attempt_id,
+                    idempotency_key=idempotency_key,
+                    result=result,
+                    result_digest=str(completed.get("result_digest") or sha256_json(result)),
+                    event_digest=str(completed["event_digest"]),
+                )
         try:
             # Revalidate identity after the durable claim but before entering the
             # adapter call. Failure here is known to precede the external effect,

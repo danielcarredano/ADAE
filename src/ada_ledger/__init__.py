@@ -15,6 +15,15 @@ from .canonical_json import (
     sha256_json,
     sha256_json_text,
 )
+from .cloudflare_trust import (
+    CloudflareTrustCoordinator,
+    CloudflareTrustError,
+    CloudflareTrustProtocolError,
+    CloudflareTrustReplayDetected,
+    CloudflareTrustUnavailable,
+    VerifiedCoordinatorStatus,
+    VerifiedReplayClaim,
+)
 from .delegation import (
     DelegationChainError,
     delegation_digest,
@@ -145,6 +154,11 @@ __all__ = [
     "AembitAdapter",
     "CanonicalizationError",
     "CloudOperationReferenceExecutor",
+    "CloudflareTrustCoordinator",
+    "CloudflareTrustError",
+    "CloudflareTrustProtocolError",
+    "CloudflareTrustReplayDetected",
+    "CloudflareTrustUnavailable",
     "ConsumerDeliveryResult",
     "CrossLayerBindingError",
     "DelegationChainError",
@@ -204,7 +218,9 @@ __all__ = [
     "TrustAnchorJwsError",
     "TrustAnchorLifecycle",
     "TrustAnchorProofError",
+    "VerifiedCoordinatorStatus",
     "VerifiedCrossLayerBinding",
+    "VerifiedReplayClaim",
     "VerifiedResponsibilityRecord",
     "VerifiedRevocationAck",
     "VerifiedSpiffeJwtSvid",
