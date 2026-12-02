@@ -16,7 +16,9 @@ from .mcp_server import (
     McpRevocationStatus,
 )
 from .postgres import LedgerRejected, PostgresLedger
+from .request_path import RequestDenied, RevocationEpochClaim
 from .revocation_delivery import RevocationFreshnessError
+from .revocation_subjects import chain_revocation_subjects, principal_subject_digest
 
 
 class EnterpriseAuthorizationError(RuntimeError):
@@ -53,7 +55,7 @@ class PostgresMcpAuthorizationBackend:
             for name in (
                 "get_principal_policy",
                 "resolve_delegation_root_keys",
-                "get_effective_revoked_digests",
+                "get_effective_revoked_subjects",
                 "get_revocation_freshness",
                 "get_active_revocation_consumer_keys",
                 "consume_authorized_action",
@@ -344,9 +346,11 @@ class PostgresMcpAuthorizationBackend:
             if request.amount_minor > 0 and request.currency != chain_currency:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
             status = await self._freshness(request.principal.tenant_id)
-            revoked = await self.ledger.get_effective_revoked_digests(
+            subjects = sorted({item.digest for item in chain_revocation_subjects(request.delegation_chain)}
+                              | {principal_subject_digest(self.consumer_id)})
+            revoked = await self.ledger.get_effective_revoked_subjects(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                subject_digests=subjects,
             )
             if revoked:
                 return self._decision(
@@ -356,8 +360,21 @@ class PostgresMcpAuthorizationBackend:
                     current_epoch=status.current_epoch,
                     acknowledged_epoch=status.acknowledged_epoch,
                     fresh=True,
-                    evidence={"revoked_digests": sorted(revoked)},
+                    evidence={"revoked_subjects": sorted(revoked)},
                 )
+            if request.revocation_epoch is None or request.revocation_epoch_observed_at is None:
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason="revocation_epoch_required",
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=True,
+                )
+            epoch_claim = RevocationEpochClaim(
+                epoch=request.revocation_epoch,
+                observed_at=request.revocation_epoch_observed_at,
+            )
             verification, result_digest = self._verification_record(
                 request=request,
                 policy=policy,
@@ -369,8 +386,6 @@ class PostgresMcpAuthorizationBackend:
             parameters = dict(request.parameters or {})
             action_record = {
                 "jti": str(uuid.uuid4()),
-                "agent_id": request.principal.subject,
-                "delegation_digest": digests[-1],
                 "amount_minor": request.amount_minor,
                 "currency": request.currency or chain_currency,
                 "action": request.action,
@@ -382,26 +397,17 @@ class PostgresMcpAuthorizationBackend:
                 "parameters": parameters,
                 "parameters_digest": sha256_json(parameters),
             }
-            delegation_records = []
-            for envelope, digest in zip(request.delegation_chain, digests, strict=True):
-                body = envelope["payload"]
-                delegation_records.append(
-                    {
-                        "delegation_digest": digest,
-                        "max_calls": body["max_calls"],
-                        "max_spend_minor": body["max_spend_minor"],
-                        "currency": body["currency"],
-                    }
-                )
             receipt = await self.ledger.consume_authorized_action(
                 tenant_id=request.principal.tenant_id,
                 nonce=uuid.uuid4().hex,
                 nonce_expires_at=self.clock() + timedelta(minutes=5),
                 action=action_record,
-                delegations=delegation_records,
+                delegation_chain=list(request.delegation_chain),
                 consumer_id=self.consumer_id,
-                revoked_digests=list(digests),
                 verification=verification,
+                epoch_claim=epoch_claim,
+                extra_subjects=(principal_subject_digest(self.consumer_id),),
+                now=self.clock(),
             )
             return self._decision(
                 request,
@@ -416,9 +422,20 @@ class PostgresMcpAuthorizationBackend:
             )
         except _PolicyDenied as exc:
             return self._decision(request, allowed=False, reason=str(exc))
+        except RequestDenied as exc:
+            reason = exc.reason
+            if reason == "invalid_delegation_chain":
+                reason = "invalid_or_unauthorized_delegation"
+            return self._decision(request, allowed=False, reason=reason)
         except (DelegationChainError, ValueError):
             return self._decision(request, allowed=False, reason="invalid_or_unauthorized_delegation")
-        except (LedgerRejected, RevocationFreshnessError):
+        except (LedgerRejected, RevocationFreshnessError) as exc:
+            ledger_reason = getattr(exc, "reason", None)
+            reason = (
+                ledger_reason
+                if isinstance(ledger_reason, str) and ledger_reason not in {"ledger_rejected"}
+                else "revocation_or_atomic_ledger_rejection"
+            )
             try:
                 status = await self.ledger.get_revocation_freshness(
                     tenant_id=request.principal.tenant_id,
@@ -427,7 +444,7 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                     current_epoch=status.current_epoch,
                     acknowledged_epoch=status.acknowledged_epoch,
                     fresh=False,
@@ -436,7 +453,7 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                 )
 
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
@@ -460,9 +477,11 @@ class PostgresMcpAuthorizationBackend:
                 audience=audience,
             )
             status = await self._freshness(request.principal.tenant_id)
-            revoked = await self.ledger.get_effective_revoked_digests(
+            subjects = sorted({item.digest for item in chain_revocation_subjects(request.delegation_chain)}
+                              | set(digests) | {principal_subject_digest(self.consumer_id)})
+            revoked = await self.ledger.get_effective_revoked_subjects(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                subject_digests=subjects,
             )
             return McpRevocationStatus(
                 tenant_id=request.principal.tenant_id,

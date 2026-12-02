@@ -173,9 +173,9 @@ class FakeLedger:
         status.assert_fresh(max_cache_age_seconds=max_cache_age_seconds, now=NOW)
         return status
 
-    async def get_effective_revoked_digests(self, *, tenant_id, delegation_digests):
-        self.revocation_lookups.append((tenant_id, list(delegation_digests)))
-        return self.revoked.intersection(delegation_digests)
+    async def get_effective_revoked_subjects(self, *, tenant_id, subject_digests):
+        self.revocation_lookups.append((tenant_id, list(subject_digests)))
+        return self.revoked.intersection(subject_digests)
 
     async def consume_authorized_action(self, **kwargs):
         if self.consume_error:
@@ -203,7 +203,8 @@ def make_backend(ledger: FakeLedger, *, policy_version="test-policy-v1"):
     )
 
 
-def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None):
+def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None,
+                   epoch=2, observed_at=None):
     return McpActionRequest(
         principal=McpPrincipal(
             tenant_id=TENANT,
@@ -219,6 +220,8 @@ def action_request(chain, *, subject="agent:c", action="payment:read", amount_mi
         request_id="request-123",
         amount_minor=amount_minor,
         currency=currency,
+        revocation_epoch=epoch,
+        revocation_epoch_observed_at=int(NOW.timestamp()) if observed_at is None else observed_at,
     )
 
 
@@ -243,11 +246,13 @@ async def test_authorization_verifies_chain_policy_and_atomically_consumes_actio
     committed = ledger.consume_calls[0]
     assert committed["tenant_id"] == TENANT
     assert committed["consumer_id"] == EXECUTOR_ID
-    assert committed["action"]["agent_id"] == "agent:c"
+    assert committed["action"]["principal_subject"] == "agent:c"
     assert committed["action"]["amount_minor"] == 125
     assert committed["action"]["currency"] == "USD"
-    assert committed["revoked_digests"] == [delegation_digest(item) for item in chain]
-    assert [item["max_calls"] for item in committed["delegations"]] == [10, 8, 5]
+    # H2: the backend hands the ledger the signed envelopes, never digests or ceilings.
+    assert committed["delegation_chain"] == list(chain)
+    assert "delegations" not in committed and "revoked_digests" not in committed
+    assert committed["epoch_claim"].epoch == 2
     assert committed["verification"]["spiffe_identity"]["spiffe_id"] == EXECUTOR_ID
     assert committed["verification"]["trust_policy_version"] == "test-policy-v1"
     assert committed["verification"]["result_digest"] == sha256_json(
@@ -337,6 +342,11 @@ async def test_atomic_database_revocation_race_is_denied():
 
     assert decision.allowed is False
     assert decision.reason == "revocation_or_atomic_ledger_rejection"
+    assert ledger.consume_calls == []
+
+    ledger.consume_error = LedgerRejected("gap", reason="revocation_epoch_gap")
+    decision = await make_backend(ledger).authorize_action(action_request(chain))
+    assert decision.reason == "revocation_epoch_gap"
     assert ledger.consume_calls == []
 
 
@@ -490,3 +500,37 @@ async def test_backend_refreshes_verified_executor_svid_for_every_authorization_
     assert status.state == "clear"
     assert provider.calls == 2
     assert backend.executor_svid.jwt_id == "rotated-2"
+
+
+@pytest.mark.asyncio
+async def test_missing_revocation_epoch_claim_is_denied_with_current_epoch():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    request = action_request(chain)
+    request = McpActionRequest(**{**{f: getattr(request, f) for f in request.__slots__},
+                                  "revocation_epoch": None})
+
+    decision = await make_backend(ledger).authorize_action(request)
+
+    assert decision.allowed is False
+    assert decision.reason == "revocation_epoch_required"
+    assert decision.revocation_current_epoch == 2
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_revoked_intermediate_principal_or_key_denies_the_chain():
+    from ada_ledger.revocation_subjects import (
+        key_subject_digest,
+        principal_subject_digest,
+    )
+
+    chain, root = make_chain()
+    for subject in (principal_subject_digest("agent:b"), key_subject_digest(chain[1]["payload"]["delegatee_signing_key"]),
+                    principal_subject_digest(EXECUTOR_ID)):
+        ledger = FakeLedger(root)
+        ledger.revoked.add(subject)
+        decision = await make_backend(ledger).authorize_action(action_request(chain))
+        assert decision.allowed is False
+        assert decision.reason == "delegation_revoked"
+        assert ledger.consume_calls == []

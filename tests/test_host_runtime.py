@@ -177,7 +177,7 @@ class FakeLedger:
 
     async def get_principal_policy(self, **_kwargs): pass
     async def resolve_delegation_root_keys(self, **_kwargs): pass
-    async def get_effective_revoked_digests(self, **_kwargs): pass
+    async def get_effective_revoked_subjects(self, **_kwargs): pass
     async def get_revocation_freshness(self, **_kwargs): pass
     async def get_active_revocation_consumer_keys(self, **_kwargs): pass
     async def consume_authorized_action(self, **_kwargs): pass

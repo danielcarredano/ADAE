@@ -116,6 +116,8 @@ class McpActionRequest:
     amount_minor: int = 0
     currency: str | None = None
     parameters: Mapping[str, Any] | None = None
+    revocation_epoch: int | None = None
+    revocation_epoch_observed_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,8 +411,16 @@ def create_adae_mcp_server(
         amount_minor: int = 0,
         currency: str | None = None,
         parameters: dict[str, Any] | None = None,
+        revocation_epoch: int | None = None,
+        revocation_epoch_observed_at: int | None = None,
     ) -> dict[str, object]:
-        """Authorize one exact action against a signed delegation chain and live revocation state."""
+        """Authorize one exact action against a signed delegation chain and live revocation state.
+
+        ``revocation_epoch``/``revocation_epoch_observed_at`` are the caller's
+        last-seen revocation head (from ``adae_check_revocation`` or a previous
+        denial). A request whose epoch is behind the durable head, or observed
+        more than a few seconds ago, is denied fail-closed.
+        """
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
         if principal is None:
             return {"decision": "indeterminate", "allowed": False, "reason": "authenticated_tenant_subject_required", "fail_closed": True}
@@ -440,6 +450,8 @@ def create_adae_mcp_server(
                 amount_minor=amount_minor,
                 currency=currency,
                 parameters=safe_parameters,
+                revocation_epoch=revocation_epoch,
+                revocation_epoch_observed_at=revocation_epoch_observed_at,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):

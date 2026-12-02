@@ -163,100 +163,53 @@ def test_principal_policy_is_loaded_by_tenant_and_authenticated_subject():
     assert params == ("00000000-0000-0000-0000-000000000123", "agent:c")
 
 
-def test_atomic_authorized_action_checks_revocation_under_tenant_lock_then_consumes():
+def test_authorized_action_runs_one_locked_transaction_through_accept_v4():
+    from adae_testkit import KeySigner, build_chain
+
+    from ada_ledger.request_path import RevocationEpochClaim
+
+    root = KeySigner("root-key")
+    chain, _ = build_chain(root_signer=root)
+    root_jwk = dict(root.public_jwk(), alg="EdDSA")
     connection = Connection()
-    pool = Pool(connection)
-    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: pool)
-    now = datetime.now(UTC)
-    action = {
-        "jti": "action-jti",
-        "agent_id": "agent:c",
-        "delegation_digest": "a" * 64,
-        "amount_minor": 50,
-        "currency": "USD",
-    }
-    result = asyncio.run(
-        ledger.consume_authorized_action(
-            tenant_id="00000000-0000-0000-0000-000000000123",
-            nonce="unique-nonce-0123456789",
-            nonce_expires_at=now + timedelta(minutes=5),
-            action=action,
-            delegations=[{"delegation_digest": "a" * 64, "max_calls": 3, "max_spend_minor": 500, "currency": "USD"}],
-            consumer_id="spiffe://example.org/ns/prod/executor",
-            revoked_digests=["a" * 64],
-            verification={
-                "bundle_digest": "b" * 64,
-                "profile_version": "profile/1",
-                "trust_policy_version": "policy/1",
-                "result_digest": "c" * 64,
-                "result_json": {},
-                "spiffe_identity": {
-                    "spiffe_id": "spiffe://example.org/ns/prod/executor",
-                    "svid_expires_at": int((now + timedelta(hours=1)).timestamp()),
-                    "svid_audience": ["adae-mcp-executor"],
-                },
-            },
-        )
-    )
+    connection.root_rows = [("root-key", root_jwk, jwk_thumbprint(root_jwk))]
+    connection.head_row = ("prior-action-digest",)
+    original_execute = connection.execute
 
+    async def execute(statement, params=None):
+        if "ada_accept_action_v4" in statement:
+            connection.calls.append((statement, params, connection.transaction_depth))
+            return Cursor(one=({"accepted_actions": 1, "nonce_consumed": True},))
+        return await original_execute(statement, params)
+
+    connection.execute = execute
+    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: Pool(connection))
+    now = datetime.now(UTC)
+    result = asyncio.run(ledger.consume_authorized_action(
+        tenant_id="00000000-0000-0000-0000-000000000123",
+        nonce="unique-nonce-0123456789",
+        nonce_expires_at=now + timedelta(minutes=5),
+        action={"action": "payment:create", "resource": "account:123", "audience": "payments-api",
+                "amount_minor": 50, "currency": "USD"},
+        delegation_chain=chain,
+        consumer_id="spiffe://example.org/ns/prod/executor",
+        verification={"bundle_digest": "b" * 64, "profile_version": "p/1", "trust_policy_version": "t/1",
+                      "result_digest": "c" * 64, "result_json": {}, "spiffe_identity": {}},
+        epoch_claim=RevocationEpochClaim(epoch=0, observed_at=int(now.timestamp())),
+    ))
     assert result["accepted_actions"] == 1
-    assert len(connection.calls) == 5
-    lock_sql, _lock_params, lock_tx = connection.calls[0]
-    revoke_sql, revoke_params, revoke_tx = connection.calls[1]
-    head_sql, head_params, head_tx = connection.calls[2]
-    consume_sql, consume_params, consume_tx = connection.calls[3]
-    receipt_sql, receipt_params, receipt_tx = connection.calls[4]
-    assert "pg_advisory_xact_lock" in lock_sql
-    assert "ada-revocation-epoch" in lock_sql
-    assert lock_tx == revoke_tx == head_tx == consume_tx == 1
-    assert "ada_revocation_events" in revoke_sql
-    assert revoke_params == (
-        "00000000-0000-0000-0000-000000000123",
-        ["a" * 64],
-        "00000000-0000-0000-0000-000000000123",
-        ["a" * 64],
-    )
-    assert "FOR UPDATE" in head_sql
-    assert head_params == (
-        "00000000-0000-0000-0000-000000000123",
-        "agent:c",
-        "a" * 64,
-    )
-    assert "ada_consume_action_bundle_v3" in consume_sql
-    stored_action = json.loads(consume_params[3])[0]
-    assert stored_action["previous_action_digest"] == "prior-action-digest"
-    expected_action_digest = sha256_json({key: value for key, value in stored_action.items() if key != "action_digest"})
-    assert stored_action["action_digest"] == expected_action_digest
-    assert stored_action["parameters"] == {}
-    assert stored_action["parameters_digest"] == sha256_json({})
-    assert "ada_action_receipt_context" in receipt_sql
-    assert receipt_tx == 1
-    stored_receipt_action = json.loads(receipt_params[3])
-    assert stored_receipt_action["action_digest"] == stored_action["action_digest"]
-    assert json.loads(receipt_params[4]) == {}
-    assert receipt_params[5] == sha256_json({})
-
-
-def test_atomic_authorized_action_stops_before_receipt_if_revocation_found():
-    connection = Connection(revoked_rows=[("a" * 64,)])
-    pool = Pool(connection)
-    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: pool)
-    now = datetime.now(UTC)
-
-    with pytest.raises(LedgerRejected, match="delegation nodes are revoked"):
-        asyncio.run(
-            ledger.consume_authorized_action(
-                tenant_id="00000000-0000-0000-0000-000000000123",
-                nonce="unique-nonce-0123456789",
-                nonce_expires_at=now + timedelta(minutes=5),
-                action={"jti": "jti", "agent_id": "agent:c", "delegation_digest": "a" * 64},
-                delegations=[{"delegation_digest": "a" * 64}],
-                consumer_id="spiffe://example.org/ns/prod/executor",
-                revoked_digests=["a" * 64],
-                verification={"spiffe_identity": {}},
-            )
-        )
-
-    assert len(connection.calls) == 2
-    assert "pg_advisory_xact_lock" in connection.calls[0][0]
-    assert "ada_revocation_events" in connection.calls[1][0]
+    statements = [call[0] for call in connection.calls]
+    lock_index = next(i for i, sql in enumerate(statements) if "pg_advisory_xact_lock" in sql)
+    v4_index = next(i for i, sql in enumerate(statements) if "ada_accept_action_v4" in sql)
+    receipt_index = next(i for i, sql in enumerate(statements) if "ada_action_receipt_context" in sql)
+    assert lock_index < v4_index < receipt_index
+    assert all(call[2] == 1 for call in connection.calls[lock_index:])
+    assert not any("ada_consume_action_bundle_v3" in sql for sql in statements)
+    payload = json.loads(connection.calls[v4_index][1][0])
+    assert [item["delegation_digest"] for item in payload["chain"]] == result["delegation_digests"]
+    assert all("max_calls" not in item for item in payload["chain"])  # ceilings come from envelopes only
+    assert payload["action"]["previous_action_digest"] == "prior-action-digest"
+    assert payload["action"]["agent_id"] == "agent:c"
+    expected = sha256_json({k: v for k, v in payload["action"].items() if k != "action_digest"})
+    assert payload["action"]["action_digest"] == expected
+    assert payload["epoch_claim"]["epoch"] == 0
