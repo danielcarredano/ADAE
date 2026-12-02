@@ -65,6 +65,8 @@ On 2026-12-02 in the isolated ParallelSandbox Linux development environment (Go 
 - Cross-layer positive and negative integration tests: 21 named Go tests, including a real local mTLS handshake.
 - Live SPIRE Workload API run: passed with separate UID-2201 server and UID-2202 client; both Go processes obtained identities/bundles over the actual agent socket; JWT-SVID audience `adae-gateway` verified at the server; terminal principal `agent:c`; HTTP 200; forged identity headers ignored.
 
+The full self-hosted evaluator was also rerun after committing the live-SPIRE work. Its machine-readable summary at [`security-engineer-evaluation-0.23.json`](../benchmark-evidence/2026-12-02/security-engineer-evaluation-0.23.json) is bound to commit `ed88a82bbe19347f326761888661ddbfa3623b0698448639a913f0c66988eaa4` and reports **8/8 stages passed** on disposable PostgreSQL 17.12: **520 passed, 13 skipped, 2 warnings** in the Python/PostgreSQL/reference suite; **97/97** fresh-schema integration tests; **58/58** open 0.21 protocol vectors; **16/16** database-backed red-team attacks blocked; and **309/309** executions across four conformance profiles over three repetitions. This evaluator does not run customer services or cloud credentials and is not a security certification.
+
 These are local engineering test results, not an independent third-party review. CI will rerun the deterministic tests, static analysis and bounded fuzz smoke on the published branch.
 
 ## Live SPIRE Workload API interoperability
