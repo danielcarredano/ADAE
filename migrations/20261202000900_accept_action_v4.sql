@@ -19,6 +19,9 @@
 --   * the receipt binding (delegation validity window, execute_before,
 --     dependency set, accepted epoch) is persisted for the execution edge.
 --
+--   * the signed receipt is stored and its RFC 6962 leaf appended to the
+--     tenant log in the same transaction (20261202000500).
+--
 -- Everything runs under the tenant revocation lock shared with revocation
 -- append and execution claims. Requires migrations 20261202000200+.
 
@@ -54,6 +57,7 @@ DECLARE
   signed_calls bigint; signed_spend numeric(24,0); signed_currency text;
   chain_head text; terminal jsonb;
   usage_row record;
+  v_receipt jsonb; v_leaf jsonb; v_leaf_doc jsonb;
 BEGIN
   IF pg_catalog.jsonb_typeof(p_request) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'adae:malformed_request request must be an object' USING ERRCODE='22023';
@@ -353,7 +357,39 @@ BEGIN
     head_epoch, v_consumer, v_profile, v_now
   );
 
+  -- Independent provenance: the signed receipt and its log leaf commit in this
+  -- transaction or not at all.
+  v_receipt := p_request->'receipt';
+  IF pg_catalog.jsonb_typeof(v_receipt) IS DISTINCT FROM 'object'
+     OR pg_catalog.jsonb_typeof(v_receipt->'receipt_jws') IS DISTINCT FROM 'string'
+     OR pg_catalog.length(v_receipt->>'receipt_jws') NOT BETWEEN 64 AND 65536
+     OR pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_receipt->>'receipt_jws','UTF8')),'hex')
+        IS DISTINCT FROM v_receipt->>'receipt_digest'
+     OR coalesce(v_receipt->>'signer_thumbprint','') !~ '^[A-Za-z0-9_-]{43}$'
+     OR coalesce(v_receipt->>'signer_kid','') = '' THEN
+    RAISE EXCEPTION 'adae:receipt_required a signed receipt bound to this action is required' USING ERRCODE='22023';
+  END IF;
+  BEGIN
+    v_leaf_doc := (v_receipt->>'leaf_text')::jsonb;
+  EXCEPTION WHEN others THEN
+    RAISE EXCEPTION 'adae:receipt_required receipt leaf is not JSON' USING ERRCODE='22023';
+  END;
+  IF v_leaf_doc->>'kind' IS DISTINCT FROM 'adae-action-receipt'
+     OR v_leaf_doc->>'receipt_digest' IS DISTINCT FROM v_receipt->>'receipt_digest'
+     OR v_leaf_doc->>'action_digest' IS DISTINCT FROM v_action->>'action_digest'
+     OR v_leaf_doc->>'tenant_id' IS DISTINCT FROM v_tenant::text THEN
+    RAISE EXCEPTION 'adae:receipt_required receipt leaf does not bind this tenant, action and receipt' USING ERRCODE='22023';
+  END IF;
+  v_leaf := public.ada_append_log_leaf_v1(v_tenant, 'adae-action-receipt', v_receipt->>'receipt_digest', v_receipt->>'leaf_text');
+  INSERT INTO public.ada_signed_receipts(tenant_id,action_jti,receipt_jws,receipt_digest,signer_kid,signer_thumbprint,leaf_index)
+  VALUES (v_tenant, v_action->>'jti', v_receipt->>'receipt_jws', v_receipt->>'receipt_digest',
+          v_receipt->>'signer_kid', v_receipt->>'signer_thumbprint', (v_leaf->>'leaf_index')::bigint);
+
   RETURN pg_catalog.jsonb_build_object(
+    'leaf_index', (v_leaf->>'leaf_index')::bigint,
+    'tree_size', (v_leaf->>'tree_size')::bigint,
+    'leaf_hash', v_leaf->>'leaf_hash',
+    'receipt_digest', v_receipt->>'receipt_digest',
     'accepted_actions', 1,
     'delegation_nodes_accounted', chain_len,
     'nonce_consumed', true,

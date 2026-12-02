@@ -17,6 +17,14 @@ from .http_signatures import (
     verify_http_message,
 )
 from .interop import VerifiedSpiffeJwtSvid
+from .receipts import (
+    EVIDENCE_TYP,
+    RECEIPT_TYP,
+    receipt_digest,
+    receipt_leaf_text,
+    receipt_payload,
+    sign_jws,
+)
 from .request_path import (
     REQUEST_PROFILE,
     AcceptanceRequest,
@@ -91,7 +99,15 @@ class PostgresLedger:
         max_size: int = 10,
         pool_factory: Callable[..., Any] | None = None,
         password_provider: Callable[[], Any] | None = None,
+        receipt_signer: Any | None = None,
+        log_origin_prefix: str = "adae.local/tlog",
     ) -> None:
+        # Ed25519 signer (LocalEd25519Signer, KmsEd25519Signer, ...) for action
+        # receipts and evidence bundles. Acceptance fails closed without one.
+        self.receipt_signer = receipt_signer
+        if not isinstance(log_origin_prefix, str) or not log_origin_prefix or "\n" in log_origin_prefix:
+            raise ValueError("log_origin_prefix must be a single-line string")
+        self.log_origin_prefix = log_origin_prefix
         if not conninfo or not conninfo.strip():
             raise ValueError("PostgreSQL connection string is required")
         if min_size < 1 or max_size < min_size:
@@ -414,6 +430,8 @@ class PostgresLedger:
     async def _accept_verified(self, request: AcceptanceRequest) -> dict[str, Any]:
         """Private: commit one verified request through ``ada_accept_action_v4``."""
         tenant_id = request.tenant_id
+        if self.receipt_signer is None:
+            raise RuntimeError("a receipt signer is required: every accepted action is signed and logged")
         if not tenant_id or not isinstance(request.nonce, str) or not 16 <= len(request.nonce) <= 256:
             raise ValueError("tenant_id and a 16..256 character nonce are required")
         if not isinstance(request.consumer_id, str) or not 1 <= len(request.consumer_id) <= 512:
@@ -469,6 +487,14 @@ class PostgresLedger:
                     action_record["previous_action_digest"] = head_row[0] if head_row else None
                     action_record.pop("action_digest", None)
                     action_record["action_digest"] = sha256_json(action_record)
+                    receipt_jws = sign_jws(receipt_payload(
+                        tenant_id=tenant_id, action_record=action_record, chain_digests=list(chain.digests),
+                        consumer_id=request.consumer_id, verification_digest=sha256_json(verification),
+                        epoch=None if request.epoch_claim is None else request.epoch_claim.epoch,
+                        issued_at=int(datetime.now(UTC).timestamp()), log_origin=self.log_origin(tenant_id),
+                        binding_digest=(verification.get("request_binding") or {}).get("binding_digest"),
+                    ), self.receipt_signer, RECEIPT_TYP)
+                    signer_jwk = self.receipt_signer.public_jwk()
                     payload = {
                         "tenant_id": tenant_id,
                         "nonce": request.nonce,
@@ -482,6 +508,15 @@ class PostgresLedger:
                         "request_profile": request.request_profile,
                         "max_epoch_staleness_seconds": request.max_epoch_staleness_seconds,
                         "execute_within_seconds": request.execute_within_seconds,
+                        "receipt": {
+                            "receipt_jws": receipt_jws,
+                            "receipt_digest": receipt_digest(receipt_jws),
+                            "signer_kid": signer_jwk["kid"],
+                            "signer_thumbprint": jwk_thumbprint(signer_jwk),
+                            "leaf_text": receipt_leaf_text(tenant_id=tenant_id,
+                                                           action_digest=action_record["action_digest"],
+                                                           receipt_jws=receipt_jws),
+                        },
                     }
                     result_cursor = await conn.execute(
                         "SELECT public.ada_accept_action_v4(%s::jsonb) AS result",
@@ -529,6 +564,7 @@ class PostgresLedger:
         result["action_digest"] = action_record["action_digest"]
         result["previous_action_digest"] = action_record["previous_action_digest"]
         result["delegation_digests"] = list(chain.digests)
+        result["receipt_jws"] = receipt_jws
         return result
 
     async def consume_authorized_action(
@@ -1531,6 +1567,141 @@ class PostgresLedger:
         if not row or row[0] is None:
             raise RuntimeError("PostgreSQL returned no witness checkpoint identifier")
         return str(row[0])
+
+    def log_origin(self, tenant_id: str) -> str:
+        return f"{self.log_origin_prefix}/{tenant_id}"
+
+    async def get_log_leaf_hashes(self, *, tenant_id: str, tree_size: int | None = None) -> list[str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT leaf_hash FROM public.ada_merkle_leaves WHERE tenant_id=%s::uuid
+                    AND (%s::bigint IS NULL OR leaf_index < %s::bigint) ORDER BY leaf_index""",
+                (tenant_id, tree_size, tree_size),
+            )
+            rows = await cursor.fetchall()
+        hashes = [str(row[0]) for row in rows]
+        if tree_size is not None and len(hashes) != tree_size:
+            raise LedgerRejected("log is shorter than the requested tree size", reason="log_truncated")
+        return hashes
+
+    async def latest_log_checkpoint(self, *, tenant_id: str, min_tree_size: int = 1) -> dict[str, Any] | None:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT tree_size,root_hash,origin,note,witnesses FROM public.ada_log_checkpoints
+                    WHERE tenant_id=%s::uuid AND tree_size>=%s ORDER BY tree_size DESC LIMIT 1""",
+                (tenant_id, min_tree_size),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            return None
+        return {"tree_size": int(row[0]), "root_hash": row[1], "origin": row[2], "note": row[3], "witnesses": list(row[4])}
+
+    async def publish_checkpoint(
+        self, *, tenant_id: str, log_signer: Any, log_name: str, witnesses: list[Any],
+        witness_verifiers: list[Any], quorum: int,
+    ) -> dict[str, Any]:
+        """Sign a C2SP checkpoint, gather tlog-witness cosignatures, verify quorum, store it.
+
+        ``witnesses`` expose ``add_checkpoint(request_text) -> (status, body)``
+        (an :class:`~ada_ledger.witness.HttpWitnessClient` or an in-process
+        :class:`~ada_ledger.witness.Witness`). The checkpoint is stored only if
+        a quorum of distinct configured witness keys (never the log key)
+        cosigned it.
+        """
+        import inspect as _inspect
+
+        from .tlog import (
+            add_signature_lines,
+            checkpoint_body,
+            consistency_proof,
+            root_from_leaf_hashes,
+            sign_checkpoint,
+            verifier_for,
+            verify_checkpoint,
+        )
+        from .witness import build_add_checkpoint_request
+
+        leaves = await self.get_log_leaf_hashes(tenant_id=tenant_id)
+        if not leaves:
+            raise LedgerRejected("log is empty", reason="log_empty")
+        size, root = len(leaves), root_from_leaf_hashes(leaves)
+        origin = self.log_origin(tenant_id)
+        note = sign_checkpoint(checkpoint_body(origin, size, root), log_signer, log_name)
+        previous = await self.latest_log_checkpoint(tenant_id=tenant_id)
+        lines: list[str] = []
+        failures: dict[str, str] = {}
+        for index, witness in enumerate(witnesses):
+            old = previous["tree_size"] if previous else 0
+            for _attempt in range(2):
+                if old > size:
+                    failures[str(index)] = "witness is ahead of this log (split view?)"
+                    break
+                request = build_add_checkpoint_request(old, consistency_proof(leaves, old), note)
+                result = witness.add_checkpoint(request)
+                status, body = await result if _inspect.isawaitable(result) else result
+                if status == 409:
+                    old = int(body.strip())
+                    continue
+                if status == 200:
+                    lines.append(body)
+                else:
+                    failures[str(index)] = f"{status}: {body.strip()}"
+                break
+        cosigned = add_signature_lines(note, lines)
+        verified = verify_checkpoint(
+            cosigned, log_verifier=verifier_for(log_signer, log_name), witness_verifiers=witness_verifiers,
+            quorum=quorum, expected_origin=origin,
+        )
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "SELECT public.ada_store_log_checkpoint_v1(%s::uuid,%s,%s,%s,%s,%s::text[])",
+                (tenant_id, size, root, origin, cosigned, list(verified.witnesses)),
+            )
+        return {"tree_size": size, "root_hash": root, "origin": origin, "note": cosigned,
+                "witnesses": list(verified.witnesses), "failures": failures}
+
+    async def get_provenance_evidence(self, *, tenant_id: str, action_jti: str) -> dict[str, Any]:
+        """Export a signed, offline-verifiable evidence bundle for one action.
+
+        Contains the signed receipt, its log leaf and inclusion proof against
+        the latest witness-cosigned checkpoint, the execution evidence chain,
+        and an EdDSA signature over the whole bundle by the receipt key.
+        """
+        from .tlog import inclusion_proof
+
+        if self.receipt_signer is None:
+            raise RuntimeError("a receipt signer is required to sign evidence")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT r.receipt_jws,r.leaf_index,t.leaf_text FROM public.ada_signed_receipts r
+                     JOIN public.ada_merkle_leaf_texts t ON t.tenant_id=r.tenant_id AND t.leaf_index=r.leaf_index
+                    WHERE r.tenant_id=%s::uuid AND r.action_jti=%s""",
+                (tenant_id, action_jti),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise KeyError("signed receipt not found")
+        receipt_jws, leaf_index, leaf_text = row[0], int(row[1]), row[2]
+        checkpoint = await self.latest_log_checkpoint(tenant_id=tenant_id, min_tree_size=leaf_index + 1)
+        if checkpoint is None:
+            raise LedgerRejected("no witnessed checkpoint covers this receipt yet", reason="checkpoint_pending")
+        leaves = await self.get_log_leaf_hashes(tenant_id=tenant_id, tree_size=checkpoint["tree_size"])
+        bundle: dict[str, Any] = {
+            "profile": "adae-provenance-evidence/1",
+            "tenant_id": tenant_id,
+            "action_jti": action_jti,
+            "receipt_jws": receipt_jws,
+            "receipt_key": self.receipt_signer.public_jwk(),
+            "leaf": {"index": leaf_index, "text": leaf_text},
+            "inclusion_proof": inclusion_proof(leaves, leaf_index),
+            "checkpoint": checkpoint["note"],
+            "execution": await self.get_execution_evidence_bundle(tenant_id=tenant_id, action_jti=action_jti),
+        }
+        bundle["signature"] = sign_jws(
+            {"profile": "adae-provenance-evidence/1", "bundle_digest": sha256_json(bundle)},
+            self.receipt_signer, EVIDENCE_TYP,
+        )
+        return bundle
 
     async def consume_bundle(
         self,

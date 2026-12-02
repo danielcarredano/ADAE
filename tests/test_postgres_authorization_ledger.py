@@ -183,7 +183,10 @@ def test_authorized_action_runs_one_locked_transaction_through_accept_v4():
         return await original_execute(statement, params)
 
     connection.execute = execute
-    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: Pool(connection))
+    from adae_testkit import RECEIPT_SIGNER
+
+    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: Pool(connection),
+                            receipt_signer=RECEIPT_SIGNER)
     now = datetime.now(UTC)
     result = asyncio.run(ledger.consume_authorized_action(
         tenant_id="00000000-0000-0000-0000-000000000123",

@@ -112,6 +112,7 @@ DSN = os.getenv("ADA_TEST_DATABASE_URL")
 def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree():
     import psycopg
     from adae_testkit import (
+        RECEIPT_SIGNER,
         ack_all,
         add_trust_anchor,
         new_tenant,
@@ -123,7 +124,7 @@ def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree
     from ada_ledger.revocation_authority import RevocationScopeError as ScopeError
 
     async def run():
-        ledger = PostgresLedger(DSN, min_size=1, max_size=3)
+        ledger = PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=3)
         await ledger.open()
         try:
             tenant = new_tenant(DSN)

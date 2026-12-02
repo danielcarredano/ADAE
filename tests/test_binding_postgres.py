@@ -20,6 +20,7 @@ if not DSN or psycopg is None or not os.getenv("ADA_TEST_BASE_DATABASE_URL"):
 
 import requests
 from adae_testkit import (
+    RECEIPT_SIGNER,
     KeySigner,
     ack_all,
     add_trust_anchor,
@@ -87,7 +88,7 @@ async def signed_request(ledger, ctx, *, signer=None, body_tenant=None):
 
 def run(body, **kwargs):
     async def wrapper():
-        ledger = PostgresLedger(DSN, min_size=1, max_size=3)
+        ledger = PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=3)
         await ledger.open()
         try:
             await body(ledger, await setup(ledger, **kwargs))

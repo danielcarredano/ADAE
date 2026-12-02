@@ -24,6 +24,7 @@ if not DSN or psycopg is None or not os.getenv("ADA_TEST_BASE_DATABASE_URL"):
     pytest.skip("hardened request path tests need ADA_TEST_DATABASE_URL", allow_module_level=True)
 
 from adae_testkit import (
+    RECEIPT_SIGNER,
     KeySigner,
     ack_all,
     add_trust_anchor,
@@ -82,7 +83,7 @@ class Env:
 
 def run(coro_factory):
     async def wrapper():
-        ledger = PostgresLedger(DSN, min_size=1, max_size=4)
+        ledger = PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=4)
         await ledger.open()
         try:
             tenant = new_tenant(DSN)

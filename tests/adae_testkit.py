@@ -162,3 +162,8 @@ async def revoke(ledger, tenant_id: str, digest: str, *, reason: str = "security
         signed_event="test-signed-revocation-event-" + uuid.uuid4().hex,
     )
     return int(result["epoch"])
+
+
+from ada_ledger.signing import LocalEd25519Signer
+
+RECEIPT_SIGNER = LocalEd25519Signer("adae-test-receipt-key")
