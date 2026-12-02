@@ -38,7 +38,7 @@ ADAE publishes five independently versioned adversarial conformance profiles. Ea
 - **Corpus:** `src/adae_conformance/revocation_event_v1.json`
 - **Builder:** `src/adae_conformance/revocation_event_v1.py`
 - **Specification:** [signed revocation-event profile v1](docs/revocation-event-conformance-v1.md)
-- **Coverage:** 32 vectors for Ed25519 event JWS signatures, authority/tenant/subject/reason/time binding, strict JWS encoding and compatibility controls.
+- **Coverage:** 33 vectors for Ed25519 event JWS signatures, authority/tenant/subject/reason/time binding, strict JWS encoding and compatibility controls.
 
 ## Run
 

@@ -18,7 +18,7 @@ async def test_reference_revocation_event_target_matches_published_vectors():
     assert report["suite_id"] == "adae.revocation-event.v1"
     assert report["summary"]["fail"] == 0
     assert report["summary"]["error"] == 0
-    assert report["summary"]["pass"] == report["summary"]["total"] == 32
+    assert report["summary"]["pass"] == report["summary"]["total"] == 33
 
 
 def test_revocation_event_manifest_and_probe_ids_match():

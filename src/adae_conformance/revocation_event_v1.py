@@ -101,7 +101,7 @@ def _header_from(values: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_revocation_event_probes() -> list[Probe]:
-    """Build isolated signed-event probes from the public 32-case manifest."""
+    """Build isolated signed-event probes from the public 33-case manifest."""
     now = datetime.now(UTC).replace(microsecond=0)
     manifest = json.loads(
         files("adae_conformance").joinpath("revocation_event_v1.json").read_text(
@@ -169,6 +169,9 @@ def build_revocation_event_probes() -> list[Probe]:
             values["compact_jws"] = _sign_jws(authority_key, header, payload)
         elif mutation == "excessive_lifetime":
             payload["exp"] = payload["iat"] + 601
+            values["compact_jws"] = _sign_jws(authority_key, header, payload)
+        elif mutation == "expiry_before_issued_at":
+            payload["exp"] = payload["iat"] - 1
             values["compact_jws"] = _sign_jws(authority_key, header, payload)
         elif mutation == "short_signature":
             head, body, _ = values["compact_jws"].split(".")

@@ -112,6 +112,8 @@ func eventFixtureMaps(t *testing.T, caseID, mutation string, now time.Time) (map
 		payload["exp"] = now.Add(-100 * time.Second).Unix()
 	case "excessive_lifetime":
 		payload["exp"] = payload["iat"].(int64) + 601
+	case "expiry_before_issued_at":
+		payload["exp"] = payload["iat"].(int64) - 1
 	case "short_signature":
 		p := strings.Split(values["compact_jws"].(string), ".")
 		values["compact_jws"] = p[0] + "." + p[1] + ".AA"
@@ -189,8 +191,8 @@ func TestPublishedRevocationEventConformance(t *testing.T) {
 	if manifest.SuiteID != "adae.revocation-event.v1" || manifest.Protocol != revocationEventProbeProtocol {
 		t.Fatalf("unexpected event manifest: %+v", manifest)
 	}
-	if len(manifest.Cases) != 32 {
-		t.Fatalf("expected 32 published event vectors, got %d", len(manifest.Cases))
+	if len(manifest.Cases) != 33 {
+		t.Fatalf("expected 33 published event vectors, got %d", len(manifest.Cases))
 	}
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	for _, tc := range manifest.Cases {

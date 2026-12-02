@@ -154,9 +154,18 @@
       "title": "Reject an event lifetime above 600 seconds"
     },
     {
-      "category": "signature",
+      "category": "time-validity",
       "expected_decision": "reject",
       "id": "REV-018",
+      "mutation": "expiry_before_issued_at",
+      "requirement": "The expiration timestamp must be strictly later than the issued-at timestamp.",
+      "severity": "high",
+      "title": "Reject an expiration earlier than issuance"
+    },
+    {
+      "category": "signature",
+      "expected_decision": "reject",
+      "id": "REV-019",
       "mutation": "short_signature",
       "requirement": "The Ed25519 signature must decode to exactly 64 bytes.",
       "severity": "critical",
@@ -165,7 +174,7 @@
     {
       "category": "parsing",
       "expected_decision": "reject",
-      "id": "REV-019",
+      "id": "REV-020",
       "mutation": "malformed_compact_jws",
       "requirement": "The revocation object must contain exactly three compact JWS segments.",
       "severity": "high",
@@ -174,7 +183,7 @@
     {
       "category": "key-validation",
       "expected_decision": "reject",
-      "id": "REV-020",
+      "id": "REV-021",
       "mutation": "private_jwk_material",
       "requirement": "The supplied authority trust anchor must contain public key material only.",
       "severity": "critical",
@@ -183,7 +192,7 @@
     {
       "category": "claim-validation",
       "expected_decision": "reject",
-      "id": "REV-021",
+      "id": "REV-022",
       "mutation": "missing_jti",
       "requirement": "A revocation event must include a non-empty JTI.",
       "severity": "high",
@@ -192,7 +201,7 @@
     {
       "category": "claim-validation",
       "expected_decision": "reject",
-      "id": "REV-022",
+      "id": "REV-023",
       "mutation": "empty_jti",
       "requirement": "A revocation event must include a non-empty JTI.",
       "severity": "high",
@@ -201,7 +210,7 @@
     {
       "category": "claim-validation",
       "expected_decision": "reject",
-      "id": "REV-023",
+      "id": "REV-024",
       "mutation": "invalid_subject_digest",
       "requirement": "The subject digest must be sha256 followed by 64 lowercase hexadecimal characters.",
       "severity": "high",
@@ -210,7 +219,7 @@
     {
       "category": "claim-validation",
       "expected_decision": "reject",
-      "id": "REV-024",
+      "id": "REV-025",
       "mutation": "invalid_reason_code",
       "requirement": "The reason code must match the published lowercase identifier syntax.",
       "severity": "high",
@@ -219,7 +228,7 @@
     {
       "category": "claim-validation",
       "expected_decision": "reject",
-      "id": "REV-025",
+      "id": "REV-026",
       "mutation": "unsupported_subject_type",
       "requirement": "The subject type must be one of the supported revocable subject classes.",
       "severity": "high",
@@ -228,7 +237,7 @@
     {
       "category": "header-validation",
       "expected_decision": "reject",
-      "id": "REV-026",
+      "id": "REV-027",
       "mutation": "critical_header",
       "requirement": "Critical JWS header parameters are unsupported by this profile.",
       "severity": "high",
@@ -237,7 +246,7 @@
     {
       "category": "header-validation",
       "expected_decision": "reject",
-      "id": "REV-027",
+      "id": "REV-028",
       "mutation": "unencoded_payload",
       "requirement": "The JWS b64=false mode is unsupported.",
       "severity": "high",
@@ -246,7 +255,7 @@
     {
       "category": "parsing",
       "expected_decision": "reject",
-      "id": "REV-028",
+      "id": "REV-029",
       "mutation": "duplicate_header_member",
       "requirement": "Duplicate JSON member names must be rejected before claim evaluation.",
       "severity": "high",
@@ -255,7 +264,7 @@
     {
       "category": "parsing",
       "expected_decision": "reject",
-      "id": "REV-029",
+      "id": "REV-030",
       "mutation": "duplicate_payload_member",
       "requirement": "Duplicate JSON member names must be rejected before claim evaluation.",
       "severity": "high",
@@ -264,7 +273,7 @@
     {
       "category": "compatibility-control",
       "expected_decision": "accept",
-      "id": "REV-030",
+      "id": "REV-031",
       "mutation": "noncritical_header_extension",
       "requirement": "Unknown non-critical header extensions remain compatible with the current event verifier.",
       "severity": "medium",
@@ -273,7 +282,7 @@
     {
       "category": "compatibility-control",
       "expected_decision": "accept",
-      "id": "REV-031",
+      "id": "REV-032",
       "mutation": "unknown_payload_extension",
       "requirement": "Unknown signed payload members remain compatible with the current event verifier.",
       "severity": "medium",
@@ -282,14 +291,14 @@
     {
       "category": "encoding",
       "expected_decision": "reject",
-      "id": "REV-032",
+      "id": "REV-033",
       "mutation": "padded_base64url",
       "requirement": "Compact JWS segments must use unpadded canonical base64url encoding.",
       "severity": "high",
       "title": "Reject padded non-canonical base64url"
     }
   ],
-  "description": "Adversarial vectors for the ada-revocation/1 signed Ed25519 event, authority binding, tenant/subject/reason/time checks and strict compact JWS handling.",
+  "description": "Adversarial vectors for the ada-revocation/1 signed Ed25519 event, authority binding, tenant/subject/reason/time checks and strict compact JWS handling, including positive event lifetime ordering.",
   "protocol": "adae-conformance/revocation-event/1",
   "suite_id": "adae.revocation-event.v1",
   "version": "1.0.0"

@@ -13,7 +13,7 @@ The corpus uses ephemeral Ed25519 authority keys, synthetic tenant/subject ident
 - **Corpus:** `src/adae_conformance/revocation_event_v1.json`
 - **Builder:** `src/adae_conformance/revocation_event_v1.py`
 - **Reference adapter:** `ReferenceRevocationTarget` in `src/ada_ledger/conformance_reference.py`
-- **Corpus size:** 32 cases
+- **Corpus size:** 33 cases
 
 The profile includes a valid signed event, signature and authority-key failures, header algorithm/type/key-ID failures, issuer/audience/tenant/subject/reason/effective-time substitutions, expiry and clock-skew cases, malformed subject/reason/JTI, unsupported subject types, private JWK material, duplicate JSON names, non-canonical base64url, and compatibility controls for unknown non-critical header and signed payload extensions.
 
@@ -46,7 +46,7 @@ go test -run '^TestPublishedRevocationEventConformance$' -count=1 -v ./...
 go run ./cmd/adae-verify --profile revocation-event -input revocation-event-probe.json
 ```
 
-The 2026-12-02 local reference and Go runs each passed all 32 cases. The machine-readable event-profile manifest is copied verbatim to `interop/go/testdata/revocation_event_v1.json` for the Go test runner. The exact-source test, race, fuzz and CLI record is [`go-revocation-event-cascade-v1.json`](benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json).
+The 2026-12-02 local reference and Go runs each passed all 33 cases. The machine-readable event-profile manifest is copied verbatim to `interop/go/testdata/revocation_event_v1.json` for the Go test runner. The exact-source test, race, fuzz and CLI record is [`go-revocation-event-cascade-v1.json`](benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json).
 
 ## Cascade relationship and coverage limits
 
