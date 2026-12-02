@@ -365,6 +365,7 @@ class PostgresLedger:
         max_epoch_staleness_seconds: int = 5,
         execute_within_seconds: int = 300,
         now: datetime | None = None,
+        liability_statements: list[str] | tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """The single hardened acceptance path (see ``ada_ledger.request_path``).
 
@@ -412,10 +413,13 @@ class PostgresLedger:
                 else "a dependency of this request is revoked",
                 reason="revoked",
             )
+        liability = await self._verify_cross_org_liability(
+            verified, liability_statements, now=int((now or datetime.now(UTC)).timestamp()))
         return await self._accept_verified(AcceptanceRequest(
             tenant_id=tenant_id,
             consumer_id=consumer_id,
             chain=verified,
+            attachments={"liability": liability},
             action=action,
             verification=verification,
             nonce=nonce,
@@ -426,6 +430,87 @@ class PostgresLedger:
             max_epoch_staleness_seconds=max_epoch_staleness_seconds,
             execute_within_seconds=execute_within_seconds,
         ))
+
+    async def get_principal_organizations(self, *, tenant_id: str, principals: list[str]) -> dict[str, str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT principal_id,organization_id FROM public.ada_principal_policies
+                    WHERE tenant_id=%s::uuid AND principal_id=ANY(%s::text[])""",
+                (tenant_id, principals),
+            )
+            rows = await cursor.fetchall()
+        return {str(row[0]): str(row[1]) for row in rows}
+
+    async def resolve_organization_keys(self, *, tenant_id: str, organization_id: str) -> dict[str, dict[str, str]]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT key_id,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
+                    WHERE tenant_id=%s::uuid AND key_type='organization' AND subject=%s AND status='active'
+                      AND (valid_from IS NULL OR valid_from<=now()) AND (valid_until IS NULL OR valid_until>now())""",
+                (tenant_id, organization_id),
+            )
+            rows = await cursor.fetchall()
+        keys: dict[str, dict[str, str]] = {}
+        for key_id, public_jwk, stored in rows:
+            sanitized = {"kty": public_jwk.get("kty"), "crv": public_jwk.get("crv"), "kid": key_id, "x": public_jwk.get("x")}
+            if public_jwk.get("kid") != key_id or jwk_thumbprint(sanitized) != stored:
+                raise LedgerRejected("organization key record is inconsistent", reason="trust_anchor_invalid")
+            keys[key_id] = sanitized
+        return keys
+
+    async def get_registered_terms(self, *, tenant_id: str) -> dict[tuple[str, str], str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT terms_id,terms_version,terms_digest FROM public.ada_liability_terms
+                    WHERE tenant_id=%s::uuid AND status='active'""",
+                (tenant_id,),
+            )
+            rows = await cursor.fetchall()
+        return {(str(a), str(b)): str(c) for a, b, c in rows}
+
+    async def _verify_cross_org_liability(
+        self, chain: Any, statements: list[str] | tuple[str, ...], *, now: int
+    ) -> list[dict[str, Any]]:
+        """Require and verify a dual-signed liability statement for every cross-org hop."""
+        from .liability import LiabilityStatementError, verify_liability_statement
+
+        tenant_id = chain.tenant_id
+        payloads = [item["payload"] for item in chain.envelopes]
+        principals = sorted({p["issuer"] for p in payloads} | {p["delegatee"] for p in payloads})
+        orgs = await self.get_principal_organizations(tenant_id=tenant_id, principals=principals)
+        cross = [i for i, p in enumerate(payloads)
+                 if orgs.get(p["issuer"]) and orgs.get(p["delegatee"]) and orgs[p["issuer"]] != orgs[p["delegatee"]]]
+        if not cross:
+            return []
+        terms = await self.get_registered_terms(tenant_id=tenant_id)
+        verified: list[dict[str, Any]] = []
+        for hop in cross:
+            payload = payloads[hop]
+            issuer_org, delegatee_org = orgs[payload["issuer"]], orgs[payload["delegatee"]]
+            issuer_keys = await self.resolve_organization_keys(tenant_id=tenant_id, organization_id=issuer_org)
+            delegatee_keys = await self.resolve_organization_keys(tenant_id=tenant_id, organization_id=delegatee_org)
+            match = None
+            errors = []
+            for statement in statements:
+                try:
+                    match = verify_liability_statement(
+                        statement, tenant_id=tenant_id, hop_index=hop, hop_digest=chain.digests[hop],
+                        delegator_principal=payload["issuer"], delegatee_principal=payload["delegatee"],
+                        delegator_org=issuer_org, delegatee_org=delegatee_org,
+                        delegator_org_keys=issuer_keys, delegatee_org_keys=delegatee_keys,
+                        registered_terms=terms, currency=payload["currency"], now=now,
+                    )
+                    break
+                except LiabilityStatementError as exc:
+                    errors.append(str(exc))
+            if match is None:
+                reason = "liability_statement_invalid" if statements else "liability_statement_required"
+                raise RequestDenied(reason, f"cross-organization hop {hop}: " + "; ".join(errors[-3:]))
+            verified.append({
+                "hop_index": hop, "hop_digest": chain.digests[hop], "statement": statement,
+                "statement_digest": match.statement_digest, "payload_text": match.payload_text,
+            })
+        return verified
 
     async def _accept_verified(self, request: AcceptanceRequest) -> dict[str, Any]:
         """Private: commit one verified request through ``ada_accept_action_v4``."""
@@ -508,6 +593,7 @@ class PostgresLedger:
                         "request_profile": request.request_profile,
                         "max_epoch_staleness_seconds": request.max_epoch_staleness_seconds,
                         "execute_within_seconds": request.execute_within_seconds,
+                        "liability": list(request.attachments.get("liability", [])),
                         "receipt": {
                             "receipt_jws": receipt_jws,
                             "receipt_digest": receipt_digest(receipt_jws),
@@ -580,6 +666,7 @@ class PostgresLedger:
         epoch_claim: RevocationEpochClaim | None,
         extra_subjects: tuple[str, ...] | list[str] = (),
         now: datetime | None = None,
+        liability_statements: list[str] | tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Adapter for the MCP/enterprise backend; delegates to :meth:`accept_request`.
 
@@ -598,6 +685,7 @@ class PostgresLedger:
             epoch_claim=epoch_claim,
             extra_subjects=extra_subjects,
             now=now,
+            liability_statements=liability_statements,
         )
 
     async def claim_action_execution(
@@ -929,6 +1017,7 @@ class PostgresLedger:
             extra_subjects=tuple(transport.subject_digests()),
             request_profile="adae-http-bundle/2",
             now=current,
+            liability_statements=bundle["liability_statements"],
         )
 
     @staticmethod
@@ -948,7 +1037,7 @@ class PostgresLedger:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("signed HTTP body is not JSON") from exc
         expected = {"tenant_id", "action", "delegation_chain", "verification", "revocation_epoch"}
-        if not isinstance(document, dict) or set(document) != expected:
+        if not isinstance(document, dict) or not expected <= set(document) <= expected | {"liability_statements"}:
             raise ValueError("signed HTTP body must contain exactly " + ", ".join(sorted(expected)))
         if canonicalize_json_text(body) != canonicalize_json(document):
             raise ValueError("signed HTTP body is not strict JSON")
@@ -965,6 +1054,7 @@ class PostgresLedger:
             "delegation_chain": document["delegation_chain"],
             "verification": verification,
             "epoch_claim": RevocationEpochClaim(epoch=epoch["epoch"], observed_at=epoch["observed_at"]),
+            "liability_statements": tuple(document.get("liability_statements") or ()),
         }
 
     @staticmethod

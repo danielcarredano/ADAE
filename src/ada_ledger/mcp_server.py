@@ -120,6 +120,7 @@ class McpActionRequest:
     revocation_epoch: int | None = None
     revocation_epoch_observed_at: int | None = None
     delegatee_proof: str | None = None
+    liability_statements: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -421,6 +422,7 @@ def create_adae_mcp_server(
         revocation_epoch: int | None = None,
         revocation_epoch_observed_at: int | None = None,
         delegatee_proof: str | None = None,
+        liability_statements: list[str] | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state.
 
@@ -466,6 +468,7 @@ def create_adae_mcp_server(
                 revocation_epoch=revocation_epoch,
                 revocation_epoch_observed_at=revocation_epoch_observed_at,
                 delegatee_proof=delegatee_proof,
+                liability_statements=tuple(liability_statements or ()),
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):

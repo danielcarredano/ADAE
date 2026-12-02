@@ -442,6 +442,7 @@ class PostgresMcpAuthorizationBackend:
                 epoch_claim=epoch_claim,
                 extra_subjects=(principal_subject_digest(self.consumer_id),),
                 now=self.clock(),
+                liability_statements=tuple(request.liability_statements),
             )
             return self._decision(
                 request,

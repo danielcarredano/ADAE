@@ -20,7 +20,9 @@
 --     dependency set, accepted epoch) is persisted for the execution edge.
 --
 --   * the signed receipt is stored and its RFC 6962 leaf appended to the
---     tenant log in the same transaction (20261202000500).
+--     tenant log in the same transaction (20261202000500);
+--   * cross-organization hops carry a dual-signed liability statement bound
+--     to the hop digest and registered terms, logged once (20261202000600).
 --
 -- Everything runs under the tenant revocation lock shared with revocation
 -- append and execution claims. Requires migrations 20261202000200+.
@@ -58,6 +60,8 @@ DECLARE
   chain_head text; terminal jsonb;
   usage_row record;
   v_receipt jsonb; v_leaf jsonb; v_leaf_doc jsonb;
+  v_issuer_org text; v_delegatee_org text; v_item jsonb; v_stmt jsonb; v_stmt_bytes bytea;
+  v_cross_org integer := 0; hop integer;
 BEGIN
   IF pg_catalog.jsonb_typeof(p_request) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'adae:malformed_request request must be an object' USING ERRCODE='22023';
@@ -357,6 +361,73 @@ BEGIN
     head_epoch, v_consumer, v_profile, v_now
   );
 
+  -- Cross-organization hops require a dual-signed liability statement bound
+  -- to the exact hop digest and registered terms (20261202000600).
+  hop := 0;
+  FOR item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_chain) WITH ORDINALITY x(value, ord) ORDER BY ord
+  LOOP
+    payload := (item->>'envelope_canonical')::jsonb->'payload';
+    v_issuer_org := public.ada_principal_organization_v1(v_tenant, payload->>'issuer');
+    v_delegatee_org := public.ada_principal_organization_v1(v_tenant, payload->>'delegatee');
+    IF v_issuer_org IS NOT NULL AND v_delegatee_org IS NOT NULL AND v_issuer_org <> v_delegatee_org THEN
+      v_cross_org := v_cross_org + 1;
+      SELECT value INTO v_item FROM pg_catalog.jsonb_array_elements(coalesce(p_request->'liability','[]'::jsonb)) l(value)
+       WHERE value->>'hop_digest' = item->>'delegation_digest' LIMIT 1;
+      IF v_item IS NULL THEN
+        RAISE EXCEPTION 'adae:liability_statement_required cross-organization hop % has no dual-signed statement', hop
+          USING ERRCODE='P0001';
+      END IF;
+      BEGIN
+        v_stmt_bytes := pg_catalog.decode(
+          pg_catalog.translate(v_item->>'statement', '-_', '+/')
+          || pg_catalog.repeat('=', (4 - pg_catalog.length(v_item->>'statement') % 4) % 4), 'base64');
+        v_stmt := (v_item->>'payload_text')::jsonb;
+      EXCEPTION WHEN others THEN
+        RAISE EXCEPTION 'adae:liability_statement_invalid statement encoding' USING ERRCODE='22023';
+      END;
+      IF pg_catalog.encode(pg_catalog.sha256(v_stmt_bytes),'hex') IS DISTINCT FROM v_item->>'statement_digest'
+         OR position(pg_catalog.convert_to(v_item->>'payload_text','UTF8') IN v_stmt_bytes) = 0
+         OR v_stmt->>'profile' IS DISTINCT FROM 'adae-liability-statement/1'
+         OR v_stmt->>'tenant_id' IS DISTINCT FROM v_tenant::text
+         OR v_stmt->>'hop_digest' IS DISTINCT FROM item->>'delegation_digest'
+         OR (v_stmt->>'hop_index') IS DISTINCT FROM hop::text
+         OR v_stmt->'delegator'->>'principal' IS DISTINCT FROM payload->>'issuer'
+         OR v_stmt->'delegatee'->>'principal' IS DISTINCT FROM payload->>'delegatee'
+         OR v_stmt->'delegator'->>'organization_id' IS DISTINCT FROM v_issuer_org
+         OR v_stmt->'delegatee'->>'organization_id' IS DISTINCT FROM v_delegatee_org
+         OR v_stmt->>'currency' IS DISTINCT FROM payload->>'currency'
+         OR coalesce(v_stmt->>'effective_at','x') !~ '^[0-9]{1,12}$' OR coalesce(v_stmt->>'expires_at','x') !~ '^[0-9]{1,12}$'
+         OR (v_stmt->>'effective_at')::bigint > pg_catalog.floor(extract(epoch FROM v_now))::bigint
+         OR (v_stmt->>'expires_at')::bigint <= pg_catalog.floor(extract(epoch FROM v_now))::bigint
+         OR coalesce(v_stmt->>'liability_cap_minor','x') !~ '^(0|[1-9][0-9]{0,23})$'
+         OR NOT EXISTS (
+           SELECT 1 FROM public.ada_liability_terms t
+            WHERE t.tenant_id=v_tenant AND t.status='active'
+              AND t.terms_id=v_stmt->'terms'->>'id' AND t.terms_version=v_stmt->'terms'->>'version'
+              AND t.terms_digest=v_stmt->'terms'->>'digest') THEN
+        RAISE EXCEPTION 'adae:liability_statement_invalid statement is not bound to hop %, its parties, live terms and validity', hop
+          USING ERRCODE='P0001';
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.ada_liability_statements s
+                      WHERE s.tenant_id=v_tenant AND s.statement_digest=v_item->>'statement_digest') THEN
+        v_leaf := public.ada_append_log_leaf_v1(v_tenant, 'adae-liability-statement', v_item->>'statement_digest',
+          '{"hop_digest":' || pg_catalog.to_json(item->>'delegation_digest')::text
+          || ',"kind":"adae-liability-statement","statement_digest":' || pg_catalog.to_json(v_item->>'statement_digest')::text
+          || ',"tenant_id":' || pg_catalog.to_json(v_tenant::text)::text || '}');
+        INSERT INTO public.ada_liability_statements(
+          tenant_id,statement_digest,hop_digest,hop_index,delegator_org,delegatee_org,terms_id,terms_version,terms_digest,
+          liability_cap_minor,currency,jurisdiction,effective_at,expires_at,statement_cose,payload_text,leaf_index
+        ) VALUES (
+          v_tenant, v_item->>'statement_digest', item->>'delegation_digest', hop, v_issuer_org, v_delegatee_org,
+          v_stmt->'terms'->>'id', v_stmt->'terms'->>'version', v_stmt->'terms'->>'digest',
+          (v_stmt->>'liability_cap_minor')::numeric, v_stmt->>'currency', v_stmt->>'jurisdiction',
+          pg_catalog.to_timestamp((v_stmt->>'effective_at')::bigint), pg_catalog.to_timestamp((v_stmt->>'expires_at')::bigint),
+          v_item->>'statement', v_item->>'payload_text', (v_leaf->>'leaf_index')::bigint);
+      END IF;
+    END IF;
+    hop := hop + 1;
+  END LOOP;
+
   -- Independent provenance: the signed receipt and its log leaf commit in this
   -- transaction or not at all.
   v_receipt := p_request->'receipt';
@@ -390,6 +461,7 @@ BEGIN
     'tree_size', (v_leaf->>'tree_size')::bigint,
     'leaf_hash', v_leaf->>'leaf_hash',
     'receipt_digest', v_receipt->>'receipt_digest',
+    'cross_org_hops', v_cross_org,
     'accepted_actions', 1,
     'delegation_nodes_accounted', chain_len,
     'nonce_consumed', true,
