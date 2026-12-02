@@ -71,6 +71,32 @@ ADAE does not claim any IAL, AAL or FAL.
 
 WIMSE working-group documents are Internet-Drafts and can change. ADAE treats them as possible adapter targets, not finalized dependencies or claims of conformance.
 
+### 4.1 WIMSE and agent-workload standards snapshot (2026-12-02)
+
+The IETF WIMSE Working Group has active Internet-Drafts covering agent identity management, workload identity architecture and identifiers, mutual TLS, workload credentials, and workload proof tokens. These are evolving Working Group drafts, not final RFCs. The exact versions visible in the Datatracker on 2026-12-02 were:
+
+| Document | Datatracker version/date | ADAE relationship |
+|---|---|---|
+| [WIMSE Agent Identity Management Strategy (AIMS)](https://datatracker.ietf.org/doc/draft-ietf-wimse-aims/) | `-01`, 2026-11-02; WG document, Informational intent | Treat as the agent-identity and governance requirements context. ADAE should consume WIMSE/OAuth identity mechanisms rather than define a competing agent identifier. |
+| [WIMSE Architecture](https://datatracker.ietf.org/doc/draft-ietf-wimse-arch/) | `-09`, 2026-11-16; WG document | Map ADAE's network/application split to the workload architecture and its trust boundaries. |
+| [WIMSE Identifiers](https://datatracker.ietf.org/doc/draft-ietf-wimse-identifier/) | `-04`, 2026-10-23; WG document | Keep workload identity and delegation authority distinct. SPIFFE IDs remain one supported source of workload identity, not a substitute for the application delegation chain. |
+| [WIMSE Mutual TLS](https://datatracker.ietf.org/doc/draft-ietf-wimse-mutual-tls/) | `-03`, 2026-10-24; WG document | Interoperability target for authenticated workload transport. ADAE's Go verifier does not yet implement the WIMSE mTLS profile. |
+| [WIMSE Workload Credentials](https://datatracker.ietf.org/doc/draft-ietf-wimse-workload-creds/) | `-03`, 2026-10-30; WG document | Adapter target for credential acquisition and lifecycle. ADAE should bind credentials to delegation evidence at the relying-party boundary. |
+| [WIMSE Workload Proof Tokens (WPT)](https://datatracker.ietf.org/doc/draft-ietf-wimse-wpt/) | `-02`, 2026-08-27; WG document | Future proof-of-possession interoperability target; no WPT conformance claim is made by this candidate. |
+
+Two adjacent individual submissions are especially relevant to ADAE's multi-hop and evidence model, but they are **not WIMSE Working Group-adopted documents** and must not be described as IETF-endorsed standards:
+
+| Individual Internet-Draft | Datatracker version/date | Comparison point |
+|---|---|---|
+| [Agent Delegation Chain in WIMSE](https://datatracker.ietf.org/doc/draft-asor-wimse-agent-delegation-chain/) | `-03`, 2026-10-27; individual submission | Defines a related approach to parent-bound, multi-hop attenuation, depth/expiry bounds and offline verification. ADAE should map semantics and vectors against it before asserting interoperability or claiming novelty. |
+| [Authenticated Provenance for WIMSE Delegation Chains](https://datatracker.ietf.org/doc/draft-reddy-wimse-aggregate-signatures/) | `-01`, 2026-09-28; individual submission | Explores per-hop message digests and aggregate signatures for detecting omitted/modified hops. ADAE's receipts and provenance commitments are adjacent but are not automatically wire-compatible. |
+
+**Positioning rule:** ADAE should be an implementation, enforcement and assurance layer that complements WIMSE, SPIFFE/SPIRE and OAuth. It should reuse standard identity, credential, proof-of-possession and signing mechanisms where suitable; publish explicit mappings and test adapters; and avoid inventing a parallel identity namespace or proprietary cryptography. A draft's presence in Datatracker is evidence of ongoing work, not evidence of consensus, adoption or endorsement.
+
+### 4.2 ADAE 0.23 independent implementation boundary
+
+The experimental Go verifier in [`interop/go`](../interop/go/README.md) independently implements only the ADAE `adae-delegation/1` signed-chain profile. It checks the shared delegation and attenuation vectors using a separate language/runtime and Ed25519 implementation. It is **not** a WIMSE implementation and does not yet provide independent verification of network identity binding, Workload Proof Tokens, cascading-revocation state, atomic replay/budget enforcement, receipts, transparency witness quorum, or organizational responsibility statements. Those remain 0.23 follow-on work and must not be inferred from the Go vector results.
+
 ## 5. Federal and regulated deployment expectations
 
 ADAE can provide cryptographic delegation evidence, tenant-aware authorization and audit controls that may contribute to a customer's security architecture. It does not itself establish FedRAMP authorization, FedStart eligibility, FIPS validation, a NIST control implementation, CJIS compliance, or any other agency or sector certification. Such determinations require the full deployed system, approved cryptographic modules, customer controls, evidence, independent assessment and the relevant authorization authority.

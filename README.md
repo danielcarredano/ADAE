@@ -27,6 +27,19 @@ To let an independent engineer reproduce the database-backed tests and adversari
 
 The optional dashboard remains a visual local simulation with an in-memory fixture ledger and synthetic workload identity; it is not the production host or proof of live SPIFFE authentication.
 
+### Independent Go verifier (0.23 interoperability work)
+
+The repository now includes an experimental, separately implemented Go verifier for the `adae-delegation/1` signed-chain profile. It uses Go Ed25519 and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. Run it independently:
+
+```bash
+cd interop/go
+go test -count=1 ./...
+go vet ./...
+go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
+```
+
+The Go suite checks all 16 published delegation and 9 attenuation vectors, along with parser, signature, canonicalization and tamper regressions. This is deliberately a first cross-implementation slice: it does not yet independently implement transport identity binding, live cascading revocation, atomic replay/budget state, receipts, transparency witnesses or responsibility statements. See [the Go verifier guide](interop/go/README.md) and [the 0.23 interoperability record](docs/independent-implementation-go-v1.md).
+
 ## Open protocol, specification and governance
 
 ADAE is released under the [Apache License 2.0](LICENSE), with project notices in [NOTICE](NOTICE). The complete 0.21 composition is documented in the [ADAE 0.21 dual-layer attestation and cascading-revocation profile](docs/protocol-profile-adae-021-v1.md). The application delegation envelope remains separately specified as [`adae-delegation/1`](docs/protocol-profile-adae-delegation-v1.md).

@@ -93,6 +93,19 @@ scripts/run_live_spire_independent_workloads.sh
 
 That test validates distinct client/server workload identities and mTLS against a disposable local SPIRE server/agent. It does not exercise a customer CA rollover or SPIRE-published CRL; those remain separate gates.
 
+## Independent implementation cross-check (Go)
+
+The one-command Docker/PostgreSQL evaluator remains the Python/database assurance path. The separate Go implementation is intentionally exercised as a second executable, not imported into that Python runtime. On a host with Go 1.25 or later, run:
+
+```bash
+cd interop/go
+go test -count=1 ./...
+go vet ./...
+go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
+```
+
+The test suite compares the independent verifier against all 25 published delegation and attenuation probes. It also has fuzz targets for the duplicate-member parser and request decoder; a reviewer can run short local campaigns with `go test -run='^$' -fuzz=FuzzJSONDuplicateDetector -fuzztime=10s` and `go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=10s`. Go validation is separate from `scripts/evaluate_security_engineers.sh` and must be recorded separately in review evidence.
+
 ## What a passing run establishes
 
 A passing run establishes that this checkout's reference tests, published vectors, PostgreSQL migration-backed integration tests, and scripted adversarial cases matched their current assertions in the disposable environment. A passing adapter profile establishes only that the adapter matched that specific published corpus and target metadata.
