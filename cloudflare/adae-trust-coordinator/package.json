@@ -10,5 +10,9 @@
     "@cloudflare/vitest-plugin": "1.10.2",
     "vitest": "4.1.12",
     "wrangler": "4.170.0"
-  }
+  },
+  "overrides": {
+    "ws": "^8.23.0"
+  },
+  "version": "0.1.0"
 }

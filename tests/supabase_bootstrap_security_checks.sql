@@ -5,6 +5,33 @@ DECLARE
   policy_count integer;
   function_count integer;
 BEGIN
+  IF NOT has_schema_privilege('anon', 'public', 'USAGE')
+    OR NOT has_schema_privilege('authenticated', 'public', 'USAGE') THEN
+    RAISE EXCEPTION 'anon/authenticated require USAGE on public for explicitly granted API objects';
+  END IF;
+
+  IF has_schema_privilege('anon', 'public', 'CREATE')
+    OR has_schema_privilege('authenticated', 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'anon/authenticated must not have CREATE on schema public';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname LIKE 'ada_%'
+      AND c.relkind IN ('r','p','S')
+      AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname='postgres')
+  ) THEN
+    RAISE EXCEPTION 'ADAE tables/sequences must remain owned by postgres so reviewed default privileges apply';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname LIKE 'ada_%'
+      AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname='postgres')
+  ) THEN
+    RAISE EXCEPTION 'ADAE functions must remain owned by postgres so reviewed default privileges apply';
+  END IF;
+
   SELECT count(*) INTO table_count
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'ada_%';
@@ -133,6 +160,34 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'trust-anchor challenges must retain their explicit client-deny policy';
   END IF;
+
+  -- Probe effective ACLs on newly-created objects. pg_default_acl alone does
+  -- not prove PostgreSQL's implicit PUBLIC function EXECUTE default is revoked.
+  EXECUTE 'CREATE TABLE public.adae_default_acl_probe_table (id bigint)';
+  EXECUTE 'CREATE SEQUENCE public.adae_default_acl_probe_sequence';
+  EXECUTE 'CREATE FUNCTION public.adae_default_acl_probe_function() RETURNS integer LANGUAGE sql AS ''SELECT 1''';
+
+  IF has_table_privilege('anon', 'public.adae_default_acl_probe_table', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_table_privilege('authenticated', 'public.adae_default_acl_probe_table', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_table_privilege('service_role', 'public.adae_default_acl_probe_table', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+    RAISE EXCEPTION 'future public tables must not be auto-granted to API/runtime roles';
+  END IF;
+
+  IF has_sequence_privilege('anon', 'public.adae_default_acl_probe_sequence', 'USAGE,SELECT,UPDATE')
+    OR has_sequence_privilege('authenticated', 'public.adae_default_acl_probe_sequence', 'USAGE,SELECT,UPDATE')
+    OR has_sequence_privilege('service_role', 'public.adae_default_acl_probe_sequence', 'USAGE,SELECT,UPDATE') THEN
+    RAISE EXCEPTION 'future public sequences must not be auto-granted to API/runtime roles';
+  END IF;
+
+  IF has_function_privilege('anon', 'public.adae_default_acl_probe_function()', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.adae_default_acl_probe_function()', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.adae_default_acl_probe_function()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'future public functions must not be auto-executable by PUBLIC/API/runtime roles';
+  END IF;
+
+  EXECUTE 'DROP FUNCTION public.adae_default_acl_probe_function()';
+  EXECUTE 'DROP SEQUENCE public.adae_default_acl_probe_sequence';
+  EXECUTE 'DROP TABLE public.adae_default_acl_probe_table';
 
   RAISE NOTICE 'ADAE bootstrap security checks passed: % tables, % RLS policies, % functions',
     table_count, policy_count, function_count;

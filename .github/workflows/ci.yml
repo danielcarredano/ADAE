@@ -47,14 +47,39 @@ jobs:
 
       - name: Install package and test tools
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip==26.3 setuptools==84.2.1
           python -m pip install -e ".[test,host,spire]" ruff
+
+      - name: Install pinned Python dependency auditor
+        run: |
+          mkdir -p build/security
+          python -m pip install pip-audit==2.10.1
+
+      - name: Audit all installed Python dependencies and generate CycloneDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Lint
         run: ruff check src tests
 
       - name: Compile
         run: python -m compileall -q src tests
+
+      - name: Require PostgreSQL 17 test database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ADA_TEST_DATABASE_URL:-}" || { echo "ADA_TEST_DATABASE_URL is required in CI" >&2; exit 1; }
+          server_version_num="$(psql "$ADA_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')"
+          case "$server_version_num" in
+            17*) ;;
+            *) echo "ADA_TEST_DATABASE_URL must be PostgreSQL 17 (found server_version_num=$server_version_num)" >&2; exit 1 ;;
+          esac
+          echo "PostgreSQL 17 integration database verified."
 
       - name: Parser/verifier property fuzzing and live TLS rotation stress
         run: pytest -q -rs --hypothesis-show-statistics tests/test_parser_verifier_fuzz.py tests/test_x509_tls_rotation.py
@@ -87,11 +112,20 @@ jobs:
       - name: Set up Node.js for official MCP conformance
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: ".node-version"
+
+      - name: Pin npm resolver for reproducible Worker lockfile installs
+        run: npm install --global npm@11.6.4
 
       - name: Install Cloudflare Durable Object test dependencies
         working-directory: cloudflare/adae-trust-coordinator
-        run: npm install --no-package-lock --no-audit --no-fund
+        run: npm ci --no-fund
+
+      - name: Audit Worker dependencies and generate CycloneDX SBOM
+        working-directory: cloudflare/adae-trust-coordinator
+        run: |
+          npm audit --audit-level=high --json > ../../build/security/npm-audit.json
+          npm sbom --sbom-format cyclonedx > ../../build/security/worker-sbom.cdx.json
 
       - name: Run Cloudflare Durable Object conformance tests
         working-directory: cloudflare/adae-trust-coordinator
@@ -131,3 +165,12 @@ jobs:
 
           npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario server-initialize --verbose
           npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario tools-list --verbose
+
+      - name: Upload dependency audit and SBOM evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-security-evidence-${{ github.sha }}
+          path: build/security/
+          retention-days: 14
+          if-no-files-found: error
