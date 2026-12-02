@@ -1,0 +1,28 @@
+name: Feature or specification request
+description: Propose a feature, a protocol/schema change, or a standards-alignment improvement.
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the change. For wire-format changes, say whether it needs a new version identifier (for example adae-delegation/2).
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security considerations
+      description: How could this be misused? Which threats in docs/threat-model.md does it affect?
+  - type: textarea
+    id: standards
+    attributes:
+      label: Related standards or prior art
+      description: RFCs, Internet-Drafts, NIST publications, other implementations.

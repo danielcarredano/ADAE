@@ -1,0 +1,22 @@
+name: Security issue (redirect - do not use for details)
+description: Security vulnerabilities must be reported privately. This form only points you there.
+labels: ["security-redirect"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Please do not report security vulnerabilities in public issues.
+
+        Use a **private GitHub Security Advisory** instead:
+        **https://github.com/shshhsdans-alt/New-project-/security/advisories/new**
+
+        See [SECURITY.md](https://github.com/shshhsdans-alt/New-project-/blob/main/SECURITY.md) for scope, the 90-day disclosure timeline and safe harbor.
+
+        If you cannot use GitHub Security Advisories, submit this form with **only** the sentence below and a maintainer will contact you to arrange a private channel. Do not include any details of the issue.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Request a private contact
+      options:
+        - label: I need a private security contact. I have not included any vulnerability details here.
+          required: true
