@@ -21,6 +21,12 @@ adae-redteam --bootstrap --report redteam-report.json
 
 The 0.20 and 0.21 commands are intentionally separate so the new protocol vectors do not silently replace the existing distributed-runtime conformance profiles.
 
+### Self-hosted security-engineer evaluation
+
+To let an independent engineer reproduce the database-backed tests and adversarial checks on their own machine, run `scripts/evaluate_security_engineers.sh`. It starts a private, disposable PostgreSQL 17.12 container, runs the full Python/PostgreSQL and conformance verification, the migrated-schema integration suite and the red-team harness, writes a hashed machine-readable report under `build/security-engineer-eval/`, and removes the database/container on exit. It requires Docker Compose but no cloud accounts or production credentials. See [the security-engineer evaluation guide](docs/security-engineer-evaluation.md).
+
+The optional dashboard remains a visual local simulation with an in-memory fixture ledger and synthetic workload identity; it is not the production host or proof of live SPIFFE authentication.
+
 ## Open protocol, specification and governance
 
 ADAE is released under the [Apache License 2.0](LICENSE), with project notices in [NOTICE](NOTICE). The complete 0.21 composition is documented in the [ADAE 0.21 dual-layer attestation and cascading-revocation profile](docs/protocol-profile-adae-021-v1.md). The application delegation envelope remains separately specified as [`adae-delegation/1`](docs/protocol-profile-adae-delegation-v1.md).

@@ -228,6 +228,21 @@ jobs:
           PATH="$venv/bin:$PATH" sh ietf/render.sh
           npx --yes @ietf-tools/idnits@3.1.0 --mode submission --output json ietf/draft-adae-agent-delegation-attestation-00.txt
 
+      - name: Validate self-hosted security-engineer evaluator
+        shell: bash
+        env:
+          ADAE_EVAL_POSTGRES_PASSWORD: compose-config-validation-only
+          ADAE_EVAL_UID: "10001"
+          ADAE_EVAL_GID: "10001"
+        run: |
+          set -euo pipefail
+          bash -n scripts/evaluate_security_engineers.sh
+          docker compose -f compose.security-eval.yml --profile evaluate config --quiet
+          docker compose -f compose.security-eval.yml --profile demo config --quiet
+          python -m compileall -q tools/security_engineer_eval.py
+          ruff check tools/security_engineer_eval.py tests/test_security_engineer_eval.py
+          pytest -q tests/test_security_engineer_eval.py
+
       - name: Pin npm resolver for reproducible Worker lockfile installs
         run: npm install --global npm@11.6.4
 

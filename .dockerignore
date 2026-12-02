@@ -1,6 +1,12 @@
 .git
 .github
+!.github/
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/ci.yml
 .pytest_cache
+.hypothesis
 .ruff_cache
 .mypy_cache
 .tox
