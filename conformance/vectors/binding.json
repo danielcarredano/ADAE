@@ -1,0 +1,211 @@
+[
+  {
+    "description": "proof by the terminal delegatee key",
+    "expect": {
+      "valid": true
+    },
+    "id": "binding/valid/delegatee-pop",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2MifSwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiYWU2YTc0YjE1YjZhMDk5MGUxMTNjYmRjNzE2Nzk1Mzk2MWY0MWVkZWUwMGRmYjAzOGY5OWIxZTI5YWVlYjBmZCIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCJ9.U2wq0wWfh4One0_75mdtyAHvGUkdZ6-D3k4POC9dytO_mxDoRyIUehWArDgtHBhJOAhMnnBGuknHfq9BcXtXBw",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  },
+  {
+    "description": "proof signed by agent:b (kid swapped)",
+    "expect": {
+      "reason_class": "pop",
+      "valid": false
+    },
+    "id": "binding/invalid/intermediate-key",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2MifSwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiYWU2YTc0YjE1YjZhMDk5MGUxMTNjYmRjNzE2Nzk1Mzk2MWY0MWVkZWUwMGRmYjAzOGY5OWIxZTI5YWVlYjBmZCIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCJ9.qIjQH-ZMCr8ydEdvgKtXiM9PtObN0rlGzAiPYLVR0OXAER2VpTyx-NRgQTW9piKyMpssJUg_x7Z4V138uzNMAA",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  },
+  {
+    "description": "proof for a different action",
+    "expect": {
+      "reason_class": "pop",
+      "valid": false
+    },
+    "id": "binding/invalid/other-action",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2MifSwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiYTViZGVjZjUxZDY2ZDliMzhlZDc5OWY2ZTllZDFmNzUxYzdjZTJkNjY5N2MxOWQ3NGU4NjcyMTM1OTczODdlZiIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCJ9.--OV4heDXf77a2FQOHn8mBsUqp3j0NTAd8YjMN0T8EzzusTfAUunOwvhprWZdbwbTNXFfwDIdEPPPF7XUHO8Cw",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  },
+  {
+    "description": "proof older than 60 s",
+    "expect": {
+      "reason_class": "freshness",
+      "valid": false
+    },
+    "id": "binding/invalid/expired",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2MifSwiZXhwIjoxNzY4NDY0MDYwLCJpYXQiOjE3Njg0NjQwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiYWU2YTc0YjE1YjZhMDk5MGUxMTNjYmRjNzE2Nzk1Mzk2MWY0MWVkZWUwMGRmYjAzOGY5OWIxZTI5YWVlYjBmZCIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCJ9.lwRUWWDPbWDSP3hgNOtPUp4ijlRHxJ0JURpDQyFs0CFoVmTSpyO44kfge-MGtpXiPABh6FwQaHcCKXF1p4uCAw",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  },
+  {
+    "description": "proof bound to another certificate",
+    "expect": {
+      "reason_class": "cnf",
+      "valid": false
+    },
+    "id": "binding/invalid/certificate-mismatch",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWcifSwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiYWU2YTc0YjE1YjZhMDk5MGUxMTNjYmRjNzE2Nzk1Mzk2MWY0MWVkZWUwMGRmYjAzOGY5OWIxZTI5YWVlYjBmZCIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCJ9.TKansNyxoSA7N2MQIbJQloqObuXCrycc0p4CgexiBUIfyL_hPfqWsQ3miaFKdYtGdYsptn7jPE4PEnWnFVnJBg",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  },
+  {
+    "description": "proof for another tenant",
+    "expect": {
+      "reason_class": "tenant",
+      "valid": false
+    },
+    "id": "binding/invalid/cross-tenant",
+    "input": {
+      "action": {
+        "action": "payment:create",
+        "amount_minor": 0,
+        "audience": "payments-api",
+        "currency": null,
+        "parameters": {},
+        "resource": "account:123"
+      },
+      "audience": "adae-mcp",
+      "chain_digests": [
+        "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+        "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+        "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0"
+      ],
+      "cnf_x5t_s256": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "delegatee_key": {
+        "crv": "Ed25519",
+        "kid": "agent:c-key",
+        "kty": "OKP",
+        "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50OmMta2V5IiwidHlwIjoiYWRhZS1kZWxlZ2F0ZWUtcG9wK2p3cyJ9.eyJhdWQiOiJhZGFlLW1jcCIsImNuZiI6eyJ4NXQjUzI1NiI6IkJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2MifSwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6ImNvbmZvcm1hbmNlLW5vbmNlLTAwMDAwMDAwMDAwMSIsInByb2ZpbGUiOiJhZGFlLWRlbGVnYXRlZS1wb3AvMSIsInJlcXVlc3RfZGlnZXN0IjoiNmQwOGI2NzI1N2Y5Yzc4ZmU1OGQ1ZTc4OTVmMzA0ZDczZDgyZmY4ZDU0NTM0MDBmZjBiNDA0OWM3ZWM1NTk1ZiIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDBmZiJ9.EJvSa-n-moI6ZXqY9-PW68YEowkLNovmj_sGSmJXy3BPfI50qO1fwzNfkcLLh91Z37N5_jFsAbEAl7cIx1_KCQ",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "binding"
+  }
+]

@@ -1,18 +1,41 @@
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
 
-This repository contains the Agent Delegation Attestation Engine (ADAE): a delegated-authority verification service, PostgreSQL-backed revocation and acceptance ledger, MCP authorization gateway, tool-execution enforcement boundary, reference simulators, and an independently verifiable evidence workflow. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
+> **ADAE 0.21.0 integration candidate — 2 December 2026.** This branch integrates the distributed 0.20 runtime with a single server-validated v4 action-acceptance path, scoped cascading revocation, dual-layer identity proof, signed receipts, tamper-evident provenance, and cross-organization liability. It is an engineering candidate, not a security certification or a customer production release. See [the 0.21 verification record](docs/verification-record-2026-12-02-adae-021-integration-hardening.md) for tested scope and remaining external gates.
+
+This repository contains the Agent Delegation Attestation Engine (ADAE): an open, dual-layer (network + application) multi-hop delegation attestation and cascading-revocation layer with independently verifiable provenance and liability binding. It combines a PostgreSQL-backed acceptance/revocation ledger, MCP authorization gateway, Cloudflare trust coordinator, customer-host runtime, SPIRE JWT/X.509 identity integrations, receipt/transparency evidence, and reference simulators. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
+
+## Local validation entrypoints
+
+```bash
+# Existing 0.20 distributed-runtime conformance profiles
+adae-conformance --profile spiffe-jwt-svid
+adae-conformance --profile delegation-chain
+adae-conformance --profile cross-layer-binding
+adae-conformance --profile revocation-freshness
+
+# 0.21 protocol-vector and red-team suites
+adae-conformance-021 check-vectors
+adae-conformance-021 run --target local --report conformance-report.json
+adae-redteam --bootstrap --report redteam-report.json
+```
+
+The 0.20 and 0.21 commands are intentionally separate so the new protocol vectors do not silently replace the existing distributed-runtime conformance profiles.
 
 ## Transaction model
 
-`PostgresLedger.consume_bundle()` performs one call to `public.ada_consume_action_bundle_v3` and requires the authenticated workload `consumer_id`. The PostgreSQL function is the atomic commit boundary. It shares a tenant-scoped advisory lock with revocation writes, requires exact acknowledgements for every current revocation epoch, rechecks the SVID and signed nonce expiry under that lock, consumes the tenant-scoped one-time nonce, locks action-chain heads in deterministic order, persists signed call/spend ceilings on first use, enforces cumulative ceilings across verifier instances, appends action receipts, and stores evidence and verification records. The existing audit trigger appends the audit event.
+ADAE 0.21 uses one server-validated action-acceptance path: `PostgresLedger.accept_request()` calls `public.ada_accept_action_v4(jsonb)`. The caller supplies signed delegation envelopes, a one-time proof identifier, and the last revocation epoch it observed; it does **not** supply trusted digest/ceiling records or a list of “already checked” revoked digests. PostgreSQL and the verifier derive the hop digests, root-key bindings, attenuation limits, action scope, tenant, and time bounds from the signed chain and registered policy.
 
-Any error rolls back all writes made by that function invocation. The database, not process-local Python state, arbitrates concurrent workers.
+The v4 SQL function is the atomic commit boundary. It shares the tenant lock with revocation updates, checks the observed/current revocation epoch and required executor acknowledgements, checks scoped revocation subjects, consumes the tenant-scoped one-time nonce, enforces replay protection, writes the accepted action and immutable receipt/evidence/liability associations, and persists the signed receipt/transparency references. The database, not process-local Python state, arbitrates concurrent requests. Any error rolls back that acceptance transaction. The legacy v3 acceptance RPC remains present for upgrade-history compatibility, but its `service_role` EXECUTE privilege is revoked; the runtime readiness gate fails if the v4 grant is missing or v3 is still executable.
+
+At execution time, the existing 0.20 execution-claim RPC rechecks receipt context, principal, executor, delegation revocation, and exact acknowledgement of current revocation history before the customer tool adapter can proceed. Acceptance and execution are separate authorization boundaries: a previously accepted action is not an unconditional right to execute after revocation.
 
 ## Security boundary
 
-The calling verifier must complete signature verification, issuer/trust-anchor validation, principal authorization, capability attenuation, SVID signature/tenant/audience validation, and revocation JWS verification before calling the ledger. A five-second database freshness preflight rejects stale consumers early; the v3 SQL function then rechecks every exact event acknowledgement under the same tenant lock as revocation append, so the final action/revocation ordering is enforced by PostgreSQL. The service-role database credential is backend-only and must never be shipped to a client. The SQL function is `SECURITY INVOKER`, and execution is granted only to `service_role`.
+The 0.20 network identity layer remains intact: configured OIDC issuer/audience verification, SPIFFE JWT-SVID verification, trusted TLS peer X.509-SVID verification, and the existing cross-layer host/relay policy checks continue to run. In 0.21 the application request adds a terminal-delegatee proof-of-possession bound to the exact tenant, action, resource, audience, and signed delegation-chain digests. When the access token carries `cnf.x5t#S256`, that thumbprint must match the verified transport certificate; the certificate identity is taken only from trusted server TLS state, never from caller-supplied identity headers. The MCP request also carries the caller-observed revocation epoch; missing, malformed, stale, or future claims fail closed.
 
-The nonce is a tenant-scoped, one-time replay/idempotency token with a maximum ten-minute lifetime. Generate it with a cryptographically secure random source and bind it to the signed request context. Expired nonce rows require a controlled retention/partitioning policy; do not grant clients DELETE access to the append-only ledger.
+The production host requires an injected durable Ed25519 receipt signer with a stable key ID. It does not generate an ephemeral production receipt key. The `aws-kms` extra supplies `KmsEd25519Signer`; a customer-managed signing service can provide the same interface. The optional connection-level revocation guard is disabled by default to preserve existing 0.20 host deployments; enabling it requires mTLS and a registered SPIFFE trust-domain-to-tenant mapping, then checks revocation on every HTTP request and closes a connection when the target ASGI server exposes the `adae.close_connection` extension. Server-specific in-flight HTTP/2 stream termination must be validated against the actual deployment.
+
+The service-role database credential is backend-only and must never be shipped to a client. API roles receive no direct write access to tenant ledgers, receipt, witness, or liability tables. New SECURITY DEFINER functions pin `search_path` to `pg_catalog, pg_temp` and are granted only to intended runtime roles. The 0.21 SQL schema was checked on PostgreSQL 17 with the Supabase `extensions` layout; no production database was modified during this milestone.
 
 ## HTTP request signatures (RFC 9421)
 
@@ -33,9 +56,11 @@ verified_svid = verify_jwt_svid(
     audience="adae-action-api",
 )
 await ledger.verify_and_consume_http_bundle(
-    message=prepared_request, body=body, verified_svid=verified_svid,
-    tenant_id=tenant_id, actions=actions, delegations=delegations,
-    evidence=evidence, verification=verification,
+    message=prepared_request,
+    body=body,
+    transport=verified_transport_identity,
+    verified_svid=verified_svid,
+    access_token_claims=verified_access_token_claims,
 )
 ~~~
 

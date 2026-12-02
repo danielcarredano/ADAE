@@ -21,6 +21,14 @@ HOSTED_MIGRATION_MIRROR = {
     "20261201225948_adae_temporary_pitr_archive_drill_20261201.sql": "migrations/20261201225948_adae_temporary_pitr_archive_drill_20261201.sql",
     "20261201225959_adae_remove_temporary_pitr_archive_drill_20261201.sql": "migrations/20261201225959_adae_remove_temporary_pitr_archive_drill_20261201.sql",
     "20261201233434_adae_tus_upload_checkpoints_v1.sql": "migrations/20261201233434_adae_tus_upload_checkpoints_v1.sql",
+    "20261202000100_h1_qualify_digest_pin_search_paths.sql": "migrations/20261202000100_h1_qualify_digest_pin_search_paths.sql",
+    "20261202000950_revoke_legacy_v3_acceptance.sql": "migrations/20261202000950_revoke_legacy_v3_acceptance.sql",
+    "20261202000900_accept_action_v4.sql": "migrations/20261202000900_accept_action_v4.sql",
+    "20261202000600_cross_org_liability.sql": "migrations/20261202000600_cross_org_liability.sql",
+    "20261202000500_signed_receipts_transparency.sql": "migrations/20261202000500_signed_receipts_transparency.sql",
+    "20261202000400_dual_layer_binding.sql": "migrations/20261202000400_dual_layer_binding.sql",
+    "20261202000300_scoped_identity_revocation.sql": "migrations/20261202000300_scoped_identity_revocation.sql",
+    "20261202000200_single_request_path_bindings.sql": "migrations/20261202000200_single_request_path_bindings.sql",
 }
 
 

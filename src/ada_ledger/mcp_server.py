@@ -107,6 +107,7 @@ class McpPrincipal:
     subject: str
     client_id: str
     scopes: frozenset[str]
+    cnf_x5t_s256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +126,10 @@ class McpActionRequest:
     parameters: Mapping[str, Any] | None = None
     cross_layer_identity: VerifiedTransportIdentityBinding | None = None
     cross_layer_binding: VerifiedCrossLayerBinding | None = None
+    revocation_epoch: int | None = None
+    revocation_epoch_observed_at: int | None = None
+    delegatee_proof: str | None = None
+    liability_statements: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,11 +314,19 @@ def _principal_from_token(token: AccessToken | None, *, resource_server_url: str
     claim_subject = claims.get("sub")
     if claim_subject is not None and claim_subject != subject:
         return None
+    cnf = claims.get("cnf")
+    thumbprint = cnf.get("x5t#S256") if isinstance(cnf, Mapping) else None
+    if thumbprint is not None and (
+        not isinstance(thumbprint, str) or len(thumbprint) != 43
+        or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for ch in thumbprint)
+    ):
+        return None
     return McpPrincipal(
         tenant_id=tenant_id,
         subject=subject,
         client_id=token.client_id,
         scopes=frozenset(token.scopes),
+        cnf_x5t_s256=thumbprint,
     )
 
 
@@ -482,6 +495,10 @@ def create_adae_mcp_server(
         amount_minor: int = 0,
         currency: str | None = None,
         parameters: dict[str, Any] | None = None,
+        revocation_epoch: int | None = None,
+        revocation_epoch_observed_at: int | None = None,
+        delegatee_proof: str | None = None,
+        liability_statements: list[str] | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state."""
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
@@ -501,6 +518,26 @@ def create_adae_mcp_server(
             return {"decision": "denied", "allowed": False, "reason": "invalid_amount_or_currency", "fail_closed": True}
         try:
             safe_parameters = _validated_action_parameters(parameters or {})
+            for field_name, value in (
+                ("revocation_epoch", revocation_epoch),
+                ("revocation_epoch_observed_at", revocation_epoch_observed_at),
+            ):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+                    raise ValueError(f"{field_name} must be a non-negative integer")
+            if delegatee_proof is not None and (
+                not isinstance(delegatee_proof, str) or not delegatee_proof or len(delegatee_proof) > 8192
+            ):
+                raise ValueError("delegatee_proof must be a bounded compact JWS")
+            if liability_statements is None:
+                safe_liability_statements: tuple[str, ...] = ()
+            elif (
+                not isinstance(liability_statements, list)
+                or len(liability_statements) > 16
+                or any(not isinstance(item, str) or not item or len(item) > 65_536 for item in liability_statements)
+            ):
+                raise ValueError("liability_statements must be at most 16 bounded signed COSE strings")
+            else:
+                safe_liability_statements = tuple(liability_statements)
             chain, chain_digest = _validated_chain(delegation_chain)
             identity_binding = None
             delegation_binding = None
@@ -521,6 +558,10 @@ def create_adae_mcp_server(
                 parameters=safe_parameters,
                 cross_layer_identity=identity_binding,
                 cross_layer_binding=delegation_binding,
+                revocation_epoch=revocation_epoch,
+                revocation_epoch_observed_at=revocation_epoch_observed_at,
+                delegatee_proof=delegatee_proof,
+                liability_statements=safe_liability_statements,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):

@@ -1,0 +1,221 @@
+[
+  {
+    "description": "both organizations sign the hop statement",
+    "expect": {
+      "valid": true
+    },
+    "id": "liability/valid/dual-signed",
+    "input": {
+      "currency": "USD",
+      "delegatee_org": "globex",
+      "delegatee_org_keys": {
+        "globex-org-key": {
+          "crv": "Ed25519",
+          "kid": "globex-org-key",
+          "kty": "OKP",
+          "x": "xRXJH8Xuk-YX2ACyCYaJ07QAlcDz_txIk0gfDWlItP0"
+        }
+      },
+      "delegatee_principal": "agent:b",
+      "delegator_org": "acme",
+      "delegator_org_keys": {
+        "acme-org-key": {
+          "crv": "Ed25519",
+          "kid": "acme-org-key",
+          "kty": "OKP",
+          "x": "IR3g9k_tNjYdY8fDUmJ8f5aGAZ0Uyd8CkrvB91tR8ls"
+        }
+      },
+      "delegator_principal": "agent:a",
+      "hop_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+      "hop_index": 1,
+      "registered_terms": [
+        [
+          "adae-interorg",
+          "1.0",
+          "5555555555555555555555555555555555555555555555555555555555555555"
+        ]
+      ],
+      "statement": "2GKEWHyiA3gtYXBwbGljYXRpb24vdm5kLmFkYWUubGlhYmlsaXR5LXN0YXRlbWVudCtqc29uD6IBZGFjbWUCeEBjNDAxNjk1OGMzOTliZTEyMzdlNTMwZjVkYzIxNDRjOWNmYjJlM2FhNGZiYTdiZjJlOTIzYWIzYjYwNzVhMzMxoFkCpXsiY3VycmVuY3kiOiJVU0QiLCJkZWxlZ2F0ZWUiOnsia2V5X3RodW1icHJpbnQiOiJIeDF1UHQ2SVZ5NlEzdXJNZDNPaVA2OEZTT01kOUlkNEFvRGxHWGdRUkhjIiwib3JnYW5pemF0aW9uX2lkIjoiZ2xvYmV4IiwicHJpbmNpcGFsIjoiYWdlbnQ6YiJ9LCJkZWxlZ2F0b3IiOnsia2V5X3RodW1icHJpbnQiOiIwWlN6Q0pZaFFjVE50bWRrTS12dUtPX0NEVklJdkE2VlJ0a3JwYzZrMFRBIiwib3JnYW5pemF0aW9uX2lkIjoiYWNtZSIsInByaW5jaXBhbCI6ImFnZW50OmEifSwiZWZmZWN0aXZlX2F0IjoxNzk5OTk5OTQwLCJleHBpcmVzX2F0IjoxODAwMDAzNjAwLCJob3BfZGlnZXN0IjoiYzQwMTY5NThjMzk5YmUxMjM3ZTUzMGY1ZGMyMTQ0YzljZmIyZTNhYTRmYmE3YmYyZTkyM2FiM2I2MDc1YTMzMSIsImhvcF9pbmRleCI6MSwianVyaXNkaWN0aW9uIjoiVVMtREUiLCJsaWFiaWxpdHlfY2FwX21pbm9yIjoxMDAwMDAsInByb2ZpbGUiOiJhZGFlLWxpYWJpbGl0eS1zdGF0ZW1lbnQvMSIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCIsInRlcm1zIjp7ImRpZ2VzdCI6IjU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTUiLCJpZCI6ImFkYWUtaW50ZXJvcmciLCJ2ZXJzaW9uIjoiMS4wIn19goNRogEnBExhY21lLW9yZy1rZXmgWEDo3kmR93NLNFkuYGf8cGygaIRpfklrvOuX1dBmrcSbQSA5NiBvbN07iCQvMEqYvrF3fGF87dCfPacnz7bjsk0Eg1OiAScETmdsb2JleC1vcmcta2V5oFhATDbRxrKfMdPQMUvSk6qLyIlJFzEwGP-LjEplKhxdm_sZ4IkoeECUapk1OTCCWkB5k5qdIebpg_lFggnPwis3Cw",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "liability"
+  },
+  {
+    "description": "only the delegator signed",
+    "expect": {
+      "reason_class": "signatures",
+      "valid": false
+    },
+    "id": "liability/invalid/missing-one-signature",
+    "input": {
+      "currency": "USD",
+      "delegatee_org": "globex",
+      "delegatee_org_keys": {
+        "globex-org-key": {
+          "crv": "Ed25519",
+          "kid": "globex-org-key",
+          "kty": "OKP",
+          "x": "xRXJH8Xuk-YX2ACyCYaJ07QAlcDz_txIk0gfDWlItP0"
+        }
+      },
+      "delegatee_principal": "agent:b",
+      "delegator_org": "acme",
+      "delegator_org_keys": {
+        "acme-org-key": {
+          "crv": "Ed25519",
+          "kid": "acme-org-key",
+          "kty": "OKP",
+          "x": "IR3g9k_tNjYdY8fDUmJ8f5aGAZ0Uyd8CkrvB91tR8ls"
+        }
+      },
+      "delegator_principal": "agent:a",
+      "hop_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+      "hop_index": 1,
+      "registered_terms": [
+        [
+          "adae-interorg",
+          "1.0",
+          "5555555555555555555555555555555555555555555555555555555555555555"
+        ]
+      ],
+      "statement": "2GKEWHyiA3gtYXBwbGljYXRpb24vdm5kLmFkYWUubGlhYmlsaXR5LXN0YXRlbWVudCtqc29uD6IBZGFjbWUCeEBjNDAxNjk1OGMzOTliZTEyMzdlNTMwZjVkYzIxNDRjOWNmYjJlM2FhNGZiYTdiZjJlOTIzYWIzYjYwNzVhMzMxoFkCpXsiY3VycmVuY3kiOiJVU0QiLCJkZWxlZ2F0ZWUiOnsia2V5X3RodW1icHJpbnQiOiJIeDF1UHQ2SVZ5NlEzdXJNZDNPaVA2OEZTT01kOUlkNEFvRGxHWGdRUkhjIiwib3JnYW5pemF0aW9uX2lkIjoiZ2xvYmV4IiwicHJpbmNpcGFsIjoiYWdlbnQ6YiJ9LCJkZWxlZ2F0b3IiOnsia2V5X3RodW1icHJpbnQiOiIwWlN6Q0pZaFFjVE50bWRrTS12dUtPX0NEVklJdkE2VlJ0a3JwYzZrMFRBIiwib3JnYW5pemF0aW9uX2lkIjoiYWNtZSIsInByaW5jaXBhbCI6ImFnZW50OmEifSwiZWZmZWN0aXZlX2F0IjoxNzk5OTk5OTQwLCJleHBpcmVzX2F0IjoxODAwMDAzNjAwLCJob3BfZGlnZXN0IjoiYzQwMTY5NThjMzk5YmUxMjM3ZTUzMGY1ZGMyMTQ0YzljZmIyZTNhYTRmYmE3YmYyZTkyM2FiM2I2MDc1YTMzMSIsImhvcF9pbmRleCI6MSwianVyaXNkaWN0aW9uIjoiVVMtREUiLCJsaWFiaWxpdHlfY2FwX21pbm9yIjoxMDAwMDAsInByb2ZpbGUiOiJhZGFlLWxpYWJpbGl0eS1zdGF0ZW1lbnQvMSIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCIsInRlcm1zIjp7ImRpZ2VzdCI6IjU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTUiLCJpZCI6ImFkYWUtaW50ZXJvcmciLCJ2ZXJzaW9uIjoiMS4wIn19gYNRogEnBExhY21lLW9yZy1rZXmgWEDo3kmR93NLNFkuYGf8cGygaIRpfklrvOuX1dBmrcSbQSA5NiBvbN07iCQvMEqYvrF3fGF87dCfPacnz7bjsk0E",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "liability"
+  },
+  {
+    "description": "delegator key used for both signatures",
+    "expect": {
+      "reason_class": "signatures",
+      "valid": false
+    },
+    "id": "liability/invalid/same-organization-twice",
+    "input": {
+      "currency": "USD",
+      "delegatee_org": "globex",
+      "delegatee_org_keys": {
+        "globex-org-key": {
+          "crv": "Ed25519",
+          "kid": "globex-org-key",
+          "kty": "OKP",
+          "x": "xRXJH8Xuk-YX2ACyCYaJ07QAlcDz_txIk0gfDWlItP0"
+        }
+      },
+      "delegatee_principal": "agent:b",
+      "delegator_org": "acme",
+      "delegator_org_keys": {
+        "acme-org-key": {
+          "crv": "Ed25519",
+          "kid": "acme-org-key",
+          "kty": "OKP",
+          "x": "IR3g9k_tNjYdY8fDUmJ8f5aGAZ0Uyd8CkrvB91tR8ls"
+        }
+      },
+      "delegator_principal": "agent:a",
+      "hop_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+      "hop_index": 1,
+      "registered_terms": [
+        [
+          "adae-interorg",
+          "1.0",
+          "5555555555555555555555555555555555555555555555555555555555555555"
+        ]
+      ],
+      "statement": "2GKEWHyiA3gtYXBwbGljYXRpb24vdm5kLmFkYWUubGlhYmlsaXR5LXN0YXRlbWVudCtqc29uD6IBZGFjbWUCeEBjNDAxNjk1OGMzOTliZTEyMzdlNTMwZjVkYzIxNDRjOWNmYjJlM2FhNGZiYTdiZjJlOTIzYWIzYjYwNzVhMzMxoFkCpXsiY3VycmVuY3kiOiJVU0QiLCJkZWxlZ2F0ZWUiOnsia2V5X3RodW1icHJpbnQiOiJIeDF1UHQ2SVZ5NlEzdXJNZDNPaVA2OEZTT01kOUlkNEFvRGxHWGdRUkhjIiwib3JnYW5pemF0aW9uX2lkIjoiZ2xvYmV4IiwicHJpbmNpcGFsIjoiYWdlbnQ6YiJ9LCJkZWxlZ2F0b3IiOnsia2V5X3RodW1icHJpbnQiOiIwWlN6Q0pZaFFjVE50bWRrTS12dUtPX0NEVklJdkE2VlJ0a3JwYzZrMFRBIiwib3JnYW5pemF0aW9uX2lkIjoiYWNtZSIsInByaW5jaXBhbCI6ImFnZW50OmEifSwiZWZmZWN0aXZlX2F0IjoxNzk5OTk5OTQwLCJleHBpcmVzX2F0IjoxODAwMDAzNjAwLCJob3BfZGlnZXN0IjoiYzQwMTY5NThjMzk5YmUxMjM3ZTUzMGY1ZGMyMTQ0YzljZmIyZTNhYTRmYmE3YmYyZTkyM2FiM2I2MDc1YTMzMSIsImhvcF9pbmRleCI6MSwianVyaXNkaWN0aW9uIjoiVVMtREUiLCJsaWFiaWxpdHlfY2FwX21pbm9yIjoxMDAwMDAsInByb2ZpbGUiOiJhZGFlLWxpYWJpbGl0eS1zdGF0ZW1lbnQvMSIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCIsInRlcm1zIjp7ImRpZ2VzdCI6IjU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTUiLCJpZCI6ImFkYWUtaW50ZXJvcmciLCJ2ZXJzaW9uIjoiMS4wIn19goNRogEnBExhY21lLW9yZy1rZXmgWEDo3kmR93NLNFkuYGf8cGygaIRpfklrvOuX1dBmrcSbQSA5NiBvbN07iCQvMEqYvrF3fGF87dCfPacnz7bjsk0Eg1GiAScETGFjbWUtb3JnLWtleaBYQOjeSZH3c0s0WS5gZ_xwbKBohGl-SWu865fV0GatxJtBIDk2IG9s3TuIJC8wSpi-sXd8YXzt0J89pyfPtuOyTQQ",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "liability"
+  },
+  {
+    "description": "statement for hop 2 presented for hop 1",
+    "expect": {
+      "reason_class": "binding",
+      "valid": false
+    },
+    "id": "liability/invalid/other-hop",
+    "input": {
+      "currency": "USD",
+      "delegatee_org": "globex",
+      "delegatee_org_keys": {
+        "globex-org-key": {
+          "crv": "Ed25519",
+          "kid": "globex-org-key",
+          "kty": "OKP",
+          "x": "xRXJH8Xuk-YX2ACyCYaJ07QAlcDz_txIk0gfDWlItP0"
+        }
+      },
+      "delegatee_principal": "agent:b",
+      "delegator_org": "acme",
+      "delegator_org_keys": {
+        "acme-org-key": {
+          "crv": "Ed25519",
+          "kid": "acme-org-key",
+          "kty": "OKP",
+          "x": "IR3g9k_tNjYdY8fDUmJ8f5aGAZ0Uyd8CkrvB91tR8ls"
+        }
+      },
+      "delegator_principal": "agent:a",
+      "hop_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+      "hop_index": 1,
+      "registered_terms": [
+        [
+          "adae-interorg",
+          "1.0",
+          "5555555555555555555555555555555555555555555555555555555555555555"
+        ]
+      ],
+      "statement": "2GKEWHyiA3gtYXBwbGljYXRpb24vdm5kLmFkYWUubGlhYmlsaXR5LXN0YXRlbWVudCtqc29uD6IBZGFjbWUCeEA1NzNhODY3Y2Q5NjQxYWIxZjk2NzY0Y2FkMzAzNjZlZDRiZGQyNGRiZDNiZjA2ZjE2NTg4ZTM3NjAwNTdmZmUwoFkCpXsiY3VycmVuY3kiOiJVU0QiLCJkZWxlZ2F0ZWUiOnsia2V5X3RodW1icHJpbnQiOiJIeDF1UHQ2SVZ5NlEzdXJNZDNPaVA2OEZTT01kOUlkNEFvRGxHWGdRUkhjIiwib3JnYW5pemF0aW9uX2lkIjoiZ2xvYmV4IiwicHJpbmNpcGFsIjoiYWdlbnQ6YiJ9LCJkZWxlZ2F0b3IiOnsia2V5X3RodW1icHJpbnQiOiIwWlN6Q0pZaFFjVE50bWRrTS12dUtPX0NEVklJdkE2VlJ0a3JwYzZrMFRBIiwib3JnYW5pemF0aW9uX2lkIjoiYWNtZSIsInByaW5jaXBhbCI6ImFnZW50OmEifSwiZWZmZWN0aXZlX2F0IjoxNzk5OTk5OTQwLCJleHBpcmVzX2F0IjoxODAwMDAzNjAwLCJob3BfZGlnZXN0IjoiNTczYTg2N2NkOTY0MWFiMWY5Njc2NGNhZDMwMzY2ZWQ0YmRkMjRkYmQzYmYwNmYxNjU4OGUzNzYwMDU3ZmZlMCIsImhvcF9pbmRleCI6MiwianVyaXNkaWN0aW9uIjoiVVMtREUiLCJsaWFiaWxpdHlfY2FwX21pbm9yIjoxMDAwMDAsInByb2ZpbGUiOiJhZGFlLWxpYWJpbGl0eS1zdGF0ZW1lbnQvMSIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCIsInRlcm1zIjp7ImRpZ2VzdCI6IjU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTUiLCJpZCI6ImFkYWUtaW50ZXJvcmciLCJ2ZXJzaW9uIjoiMS4wIn19goNRogEnBExhY21lLW9yZy1rZXmgWEB6LxP2zlJIDg2eZ19SPbeGNuHKUD2Xhk9NETup2fO8xL1REgbSmTcXvY0HX-mRUUG9sjMcKrbUbhs2i7CFimsCg1OiAScETmdsb2JleC1vcmcta2V5oFhABirdfFIevBSdPukfItaj-kGAH0jdRBtKrd7NIV6qTi-fb7lUlhj5Cy4eA7tKxlB_wv7nLOq7bSxHOEJ9fbVJDw",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "liability"
+  },
+  {
+    "description": "terms digest not registered",
+    "expect": {
+      "reason_class": "terms",
+      "valid": false
+    },
+    "id": "liability/invalid/unregistered-terms",
+    "input": {
+      "currency": "USD",
+      "delegatee_org": "globex",
+      "delegatee_org_keys": {
+        "globex-org-key": {
+          "crv": "Ed25519",
+          "kid": "globex-org-key",
+          "kty": "OKP",
+          "x": "xRXJH8Xuk-YX2ACyCYaJ07QAlcDz_txIk0gfDWlItP0"
+        }
+      },
+      "delegatee_principal": "agent:b",
+      "delegator_org": "acme",
+      "delegator_org_keys": {
+        "acme-org-key": {
+          "crv": "Ed25519",
+          "kid": "acme-org-key",
+          "kty": "OKP",
+          "x": "IR3g9k_tNjYdY8fDUmJ8f5aGAZ0Uyd8CkrvB91tR8ls"
+        }
+      },
+      "delegator_principal": "agent:a",
+      "hop_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+      "hop_index": 1,
+      "registered_terms": [
+        [
+          "adae-interorg",
+          "1.0",
+          "5555555555555555555555555555555555555555555555555555555555555555"
+        ]
+      ],
+      "statement": "2GKEWHyiA3gtYXBwbGljYXRpb24vdm5kLmFkYWUubGlhYmlsaXR5LXN0YXRlbWVudCtqc29uD6IBZGFjbWUCeEBjNDAxNjk1OGMzOTliZTEyMzdlNTMwZjVkYzIxNDRjOWNmYjJlM2FhNGZiYTdiZjJlOTIzYWIzYjYwNzVhMzMxoFkCpXsiY3VycmVuY3kiOiJVU0QiLCJkZWxlZ2F0ZWUiOnsia2V5X3RodW1icHJpbnQiOiJIeDF1UHQ2SVZ5NlEzdXJNZDNPaVA2OEZTT01kOUlkNEFvRGxHWGdRUkhjIiwib3JnYW5pemF0aW9uX2lkIjoiZ2xvYmV4IiwicHJpbmNpcGFsIjoiYWdlbnQ6YiJ9LCJkZWxlZ2F0b3IiOnsia2V5X3RodW1icHJpbnQiOiIwWlN6Q0pZaFFjVE50bWRrTS12dUtPX0NEVklJdkE2VlJ0a3JwYzZrMFRBIiwib3JnYW5pemF0aW9uX2lkIjoiYWNtZSIsInByaW5jaXBhbCI6ImFnZW50OmEifSwiZWZmZWN0aXZlX2F0IjoxNzk5OTk5OTQwLCJleHBpcmVzX2F0IjoxODAwMDAzNjAwLCJob3BfZGlnZXN0IjoiYzQwMTY5NThjMzk5YmUxMjM3ZTUzMGY1ZGMyMTQ0YzljZmIyZTNhYTRmYmE3YmYyZTkyM2FiM2I2MDc1YTMzMSIsImhvcF9pbmRleCI6MSwianVyaXNkaWN0aW9uIjoiVVMtREUiLCJsaWFiaWxpdHlfY2FwX21pbm9yIjoxMDAwMDAsInByb2ZpbGUiOiJhZGFlLWxpYWJpbGl0eS1zdGF0ZW1lbnQvMSIsInRlbmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwYzBmMCIsInRlcm1zIjp7ImRpZ2VzdCI6IjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYiLCJpZCI6ImFkYWUtaW50ZXJvcmciLCJ2ZXJzaW9uIjoiMS4wIn19goNRogEnBExhY21lLW9yZy1rZXmgWEAs-kQIL7SGEu9WdG1p5imWbFxs0DssEI1a94wYdUcU6u41_KbTjsUQV18vF0eeXmQfj_gAerkQbLRcy8suCXkEg1OiAScETmdsb2JleC1vcmcta2V5oFhAAEW-cd5mresG_MF_rQOuMifJ8GoQwus8mVesxpxXRGSbHlcwSNomsTExRNIhePF9F0Yj2_3ffQBEsdTvap55Dg",
+      "tenant_id": "00000000-0000-4000-8000-00000000c0f0"
+    },
+    "now": 1800000000,
+    "suite": "liability"
+  }
+]

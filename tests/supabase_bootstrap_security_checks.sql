@@ -35,8 +35,8 @@ BEGIN
   SELECT count(*) INTO table_count
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'ada_%';
-  IF table_count <> 33 THEN
-    RAISE EXCEPTION 'ADAE bootstrap expected 33 public tables, found %', table_count;
+  IF table_count <> 42 THEN
+    RAISE EXCEPTION 'ADAE 0.21 bootstrap expected 42 public tables, found %', table_count;
   END IF;
 
   SELECT count(*) INTO rls_count

@@ -558,3 +558,46 @@ async def test_authorize_rejects_secret_bearing_parameters_before_backend(monkey
     assert result["decision"] == "indeterminate"
     assert result["fail_closed"] is True
     assert backend.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_authorize_forwards_bounded_liability_statements_to_backend(monkeypatch):
+    backend = FakeBackend()
+    statements = ["cose-sign1:" + "A" * 128, "cose-sign1:" + "B" * 128]
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        access_token(),
+        "adae_authorize_action",
+        {
+            "action": "payment:read",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "liability_statements": statements,
+        },
+    )
+    assert result["decision"] == "allowed"
+    assert backend.action_request is not None
+    assert backend.action_request.liability_statements == tuple(statements)
+
+
+@pytest.mark.asyncio
+async def test_authorize_rejects_unbounded_liability_statement_list_before_backend(monkeypatch):
+    backend = FakeBackend()
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        access_token(),
+        "adae_authorize_action",
+        {
+            "action": "payment:read",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "liability_statements": ["x" * 128] * 17,
+        },
+    )
+    assert result["decision"] == "indeterminate"
+    assert result["allowed"] is False
+    assert backend.calls == 0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import inspect
 import logging
@@ -14,6 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from .canonical_json import sha256_json
+from .connection_guard import (
+    LedgerRevocationOracle,
+    RevocationConnectionGuard,
+    TransportIdentity,
+)
 from .host_runtime import ProductionHostRuntime
 from .interop import parse_spiffe_id
 from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
@@ -199,6 +205,8 @@ class ManagedRuntimeASGI:
         x509_trust_domain: str | None = None,
         x509_allowed_peer_spiffe_ids: tuple[str, ...] = (),
         x509_require_crl: bool = False,
+        require_connection_revocation_guard: bool = False,
+        require_revocation_epoch_header: bool = False,
     ) -> None:
         if not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -215,6 +223,15 @@ class ManagedRuntimeASGI:
         self._x509_trust_domain = x509_trust_domain
         self._x509_allowed_peer_spiffe_ids = tuple(x509_allowed_peer_spiffe_ids)
         self._x509_require_crl = x509_require_crl
+        if not isinstance(require_connection_revocation_guard, bool) or not isinstance(require_revocation_epoch_header, bool):
+            raise TypeError("connection revocation guard settings must be booleans")
+        if require_revocation_epoch_header and not require_connection_revocation_guard:
+            raise ValueError("revocation epoch header enforcement requires the connection revocation guard")
+        if require_connection_revocation_guard and self._transport_peer_verifier is None and self._x509_server_spiffe_id is None:
+            raise ValueError("connection revocation guard requires verified mTLS transport identity")
+        self._require_connection_revocation_guard = require_connection_revocation_guard
+        self._require_revocation_epoch_header = require_revocation_epoch_header
+        self._connection_guard: RevocationConnectionGuard | None = None
         if self._x509_server_spiffe_id is not None:
             if not self._x509_server_name:
                 raise ValueError("SPIRE TLS rotation requires an exact server DNS name")
@@ -225,6 +242,47 @@ class ManagedRuntimeASGI:
                 raise ValueError("X.509 rotation requires an explicit client SPIFFE allowlist")
         self._tls_rotation: ReloadableSpiffeTlsContext | None = None
         self._runtime: ProductionHostRuntime | Any | None = None
+
+    async def on_revocation(self, subject_digests: Any) -> list[str]:
+        """Invalidate live HTTP connections bound to newly revoked subjects.
+
+        The revocation worker/stream consumer owned by the deployment should call
+        this after committing a verified revocation event. Future requests are
+        also checked synchronously by the guard, even if no close hook exists.
+        """
+        if self._connection_guard is None:
+            return []
+        return await self._connection_guard.on_revocation(subject_digests)
+
+    @staticmethod
+    def _connection_identity_resolver(runtime: Any):
+        async def resolve(scope: dict[str, Any]) -> TransportIdentity | None:
+            state = scope.get("state")
+            if not isinstance(state, dict):
+                return None
+            peer = state.get("adae_verified_transport_peer")
+            connection_id = state.get("adae_transport_connection_id")
+            if peer is None or not isinstance(connection_id, str) or not connection_id:
+                return None
+            spiffe_id = getattr(peer, "spiffe_id", None)
+            fingerprint = getattr(peer, "sha256_fingerprint", None)
+            if spiffe_id is None or not isinstance(fingerprint, str):
+                return None
+            raw_fingerprint = bytes.fromhex(fingerprint)
+            cert_thumbprint = base64.urlsafe_b64encode(raw_fingerprint).rstrip(b"=").decode("ascii")
+            trust_domain = getattr(spiffe_id, "trust_domain", None)
+            value = getattr(spiffe_id, "value", None)
+            if not isinstance(trust_domain, str) or not isinstance(value, str):
+                return None
+            tenant_id = await runtime.ledger.resolve_tenant_for_trust_domain(trust_domain=trust_domain)
+            return TransportIdentity(
+                connection_id=connection_id,
+                spiffe_id=value,
+                cert_thumbprint=cert_thumbprint,
+                tenant_id=tenant_id,
+            )
+
+        return resolve
 
     def create_tls_router_context(self, config: Any) -> ssl.SSLContext:
         rotation = self._tls_rotation
@@ -298,7 +356,14 @@ class ManagedRuntimeASGI:
             if runtime is None:
                 await self._respond(send, 503, b"service unavailable")
                 return
-            await runtime.app(scope, receive, send)
+            if self._require_connection_revocation_guard:
+                guard = self._connection_guard
+                if guard is None:
+                    await self._respond(send, 503, b"revocation guard unavailable")
+                    return
+                await guard(scope, receive, send)
+            else:
+                await runtime.app(scope, receive, send)
             return
         raise RuntimeError(f"unsupported ASGI scope type: {scope_type!r}")
 
@@ -356,6 +421,22 @@ class ManagedRuntimeASGI:
                         relay_peers = set(getattr(cross_layer, "relay_policy", {}))
                         if not relay_peers or not relay_peers.issubset(self._transport_peer_verifier.allowed_spiffe_ids):
                             raise HostStartupError("mTLS certificate allowlist does not cover the configured relay policy peers")
+                    if self._require_connection_revocation_guard:
+                        required_ledger_methods = (
+                            "get_effective_revoked_subjects",
+                            "get_revocation_epoch",
+                            "resolve_tenant_for_trust_domain",
+                        )
+                        if any(not callable(getattr(runtime_ledger, method, None)) for method in required_ledger_methods):
+                            raise HostStartupError("runtime ledger lacks the v4 per-connection revocation contract")
+                        self._connection_guard = RevocationConnectionGuard(
+                            runtime.app,
+                            oracle=LedgerRevocationOracle(runtime_ledger),
+                            identity_resolver=self._connection_identity_resolver(runtime),
+                            require_identity=True,
+                            require_epoch_header=self._require_revocation_epoch_header,
+                            require_certificate_bound_token=True,
+                        )
                     child_receive = asyncio.Queue()
                     child_send = asyncio.Queue()
                     child_task = asyncio.create_task(runtime.app(scope, child_receive.get, child_send.put))
@@ -375,6 +456,7 @@ class ManagedRuntimeASGI:
                         return
                 except Exception as exc:  # noqa: BLE001 - any host dependency failure must fail startup closed
                     self._runtime = None
+                    self._connection_guard = None
                     if self._tls_rotation is not None:
                         try:
                             await self._tls_rotation.close()
@@ -410,6 +492,7 @@ class ManagedRuntimeASGI:
                         "message": f"ADAE host shutdown failed ({type(exc).__name__})",
                     }
                 self._runtime = None
+                self._connection_guard = None
                 await send(response)
                 return
             else:
@@ -437,6 +520,18 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
         raise HostStartupError("ADAE_REQUIRE_CROSS_LAYER_BINDING must be true or false")
     if cross_layer_required in {"true", "1", "yes"} and mtls is None:
         raise HostStartupError("cross-layer identity enforcement requires ADAE_REQUIRE_MTLS=true")
+    connection_guard_value = os.environ.get("ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD", "false").lower()
+    if connection_guard_value not in {"true", "false", "1", "0", "yes", "no"}:
+        raise HostStartupError("ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD must be true or false")
+    connection_guard_enabled = connection_guard_value in {"true", "1", "yes"}
+    if connection_guard_enabled and mtls is None:
+        raise HostStartupError("connection revocation guard requires ADAE_REQUIRE_MTLS=true")
+    epoch_header_value = os.environ.get("ADAE_REQUIRE_REVOCATION_EPOCH_HEADER", "false").lower()
+    if epoch_header_value not in {"true", "false", "1", "0", "yes", "no"}:
+        raise HostStartupError("ADAE_REQUIRE_REVOCATION_EPOCH_HEADER must be true or false")
+    epoch_header_required = epoch_header_value in {"true", "1", "yes"}
+    if epoch_header_required and not connection_guard_enabled:
+        raise HostStartupError("revocation epoch header enforcement requires ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD=true")
     return ManagedRuntimeASGI(
         load_runtime_factory(specification),
         edge_secret=edge_secret if edge_auth_required == "true" else None,
@@ -447,6 +542,8 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
         x509_trust_domain=(mtls.trust_domain if mtls and mtls.rotation_enabled else None),
         x509_allowed_peer_spiffe_ids=(mtls.allowed_peer_spiffe_ids if mtls and mtls.rotation_enabled else ()),
         x509_require_crl=(mtls.require_crl if mtls and mtls.rotation_enabled else False),
+        require_connection_revocation_guard=connection_guard_enabled,
+        require_revocation_epoch_header=epoch_header_required,
     )
 
 

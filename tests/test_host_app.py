@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,16 +13,30 @@ from ada_ledger.host import (
     create_host_app_from_env,
     load_runtime_factory,
 )
+from ada_ledger.interop import parse_spiffe_id
+from ada_ledger.revocation_subjects import principal_subject_digest
 
 
 class FakeLedger:
     def __init__(self, ready: bool = True):
         self.ready = ready
         self.checks = 0
+        self.revoked_subjects: set[str] = set()
 
     async def health_check(self):
         self.checks += 1
         return self.ready
+
+    async def resolve_tenant_for_trust_domain(self, *, trust_domain):
+        assert trust_domain == "example.org"
+        return "00000000-0000-0000-0000-000000000123"
+
+    async def get_effective_revoked_subjects(self, *, tenant_id, subject_digests):
+        assert tenant_id == "00000000-0000-0000-0000-000000000123"
+        return self.revoked_subjects.intersection(subject_digests)
+
+    async def get_revocation_epoch(self, *, tenant_id):
+        return SimpleNamespace(epoch=1)
 
 
 class FakeRuntime:
@@ -45,7 +62,7 @@ class FakeRuntime:
         self.closed = True
 
 
-async def request(app, path: str, method: str = "GET", headers=None):
+async def request(app, path: str, method: str = "GET", headers=None, extensions=None):
     sent = []
 
     async def receive():
@@ -64,6 +81,7 @@ async def request(app, path: str, method: str = "GET", headers=None):
         "raw_path": path.encode(),
         "query_string": b"",
         "headers": headers or [],
+        "extensions": extensions or {},
         "server": ("test", 443),
         "client": ("127.0.0.1", 1234),
     }, receive, send)
@@ -283,4 +301,115 @@ def test_host_factory_requires_server_dns_name_for_spiffe_rotation(monkeypatch):
     monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
     monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
     with pytest.raises(HostStartupError, match="ADAE_MTLS_SERVER_NAME"):
+        create_host_app_from_env()
+
+
+class FakeVerifiedPeer:
+    spiffe_id = parse_spiffe_id("spiffe://example.org/ns/production/sa/client")
+    sha256_fingerprint = "ab" * 32
+
+
+class FakeTransportPeerVerifier:
+    trust_domain = "example.org"
+    allowed_spiffe_ids = frozenset({FakeVerifiedPeer.spiffe_id.value})
+
+    def verify_asgi_tls_scope(self, _scope):
+        return FakeVerifiedPeer()
+
+
+def certificate_bound_authorization_header() -> tuple[bytes, bytes]:
+    thumbprint = base64.urlsafe_b64encode(bytes.fromhex(FakeVerifiedPeer.sha256_fingerprint)).rstrip(b"=").decode()
+    claims = {"sub": "client", "cnf": {"x5t#S256": thumbprint}, "tenant_id": "00000000-0000-0000-0000-000000000123"}
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).rstrip(b"=").decode()
+    return b"authorization", f"Bearer e30.{payload}.AA".encode()
+
+
+@pytest.mark.asyncio
+async def test_opt_in_connection_guard_checks_verified_x509_peer_and_rejects_revoked_connection():
+    runtime = FakeRuntime()
+    app = ManagedRuntimeASGI(
+        lambda: runtime,
+        transport_peer_verifier=FakeTransportPeerVerifier(),
+        require_connection_revocation_guard=True,
+    )
+    incoming = asyncio.Queue()
+    outgoing = asyncio.Queue()
+
+    async def receive():
+        return await incoming.get()
+
+    async def send(message):
+        await outgoing.put(message)
+
+    serving = asyncio.create_task(app({"type": "lifespan"}, receive, send))
+    await incoming.put({"type": "lifespan.startup"})
+    assert (await outgoing.get())["type"] == "lifespan.startup.complete"
+
+    headers = [certificate_bound_authorization_header()]
+    first = await request(app, "/mcp", method="POST", headers=headers)
+    assert first[0]["status"] == 200
+    assert app._connection_guard is not None
+    assert app._connection_guard.checks == 1
+
+    revoked_subject = principal_subject_digest(FakeVerifiedPeer.spiffe_id.value)
+    closed: list[bool] = []
+    # The close callback is registered on the next request for this same socket.
+    second = await request(
+        app,
+        "/mcp",
+        method="POST",
+        headers=headers,
+        extensions={"adae.close_connection": lambda: closed.append(True)},
+    )
+    assert second[0]["status"] == 200
+    assert await app.on_revocation([revoked_subject])
+    assert closed == [True]
+
+    later = await request(app, "/mcp", method="POST", headers=headers)
+    assert later[0]["status"] == 403
+    assert b"connection_revoked" in later[1]["body"]
+
+    await incoming.put({"type": "lifespan.shutdown"})
+    assert (await outgoing.get())["type"] == "lifespan.shutdown.complete"
+    await serving
+
+
+@pytest.mark.asyncio
+async def test_opt_in_connection_guard_fails_closed_when_database_reports_revoked_peer():
+    runtime = FakeRuntime()
+    revoked_subject = principal_subject_digest(FakeVerifiedPeer.spiffe_id.value)
+    runtime.ledger.revoked_subjects.add(revoked_subject)
+    app = ManagedRuntimeASGI(
+        lambda: runtime,
+        transport_peer_verifier=FakeTransportPeerVerifier(),
+        require_connection_revocation_guard=True,
+    )
+    incoming = asyncio.Queue()
+    outgoing = asyncio.Queue()
+
+    async def receive():
+        return await incoming.get()
+
+    async def send(message):
+        await outgoing.put(message)
+
+    serving = asyncio.create_task(app({"type": "lifespan"}, receive, send))
+    await incoming.put({"type": "lifespan.startup"})
+    assert (await outgoing.get())["type"] == "lifespan.startup.complete"
+    denied = await request(app, "/mcp", method="POST", headers=[certificate_bound_authorization_header()])
+    assert denied[0]["status"] == 403
+    assert b"connection_revoked" in denied[1]["body"]
+    assert runtime.ledger.checks == 0  # health checks are unrelated to the revocation lookup
+    assert app._connection_guard.checks == 1
+    await incoming.put({"type": "lifespan.shutdown"})
+    assert (await outgoing.get())["type"] == "lifespan.shutdown.complete"
+    await serving
+
+
+def test_host_factory_requires_mtls_for_connection_revocation_guard(monkeypatch):
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD", "true")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "false")
+    with pytest.raises(HostStartupError, match="requires ADAE_REQUIRE_MTLS=true"):
         create_host_app_from_env()

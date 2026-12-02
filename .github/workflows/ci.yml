@@ -4,7 +4,9 @@ on:
   # Run on every target branch: milestone PRs are intentionally stacked and
   # must receive the same required validation as PRs targeting main.
   push:
+    branches: [main, milestone/audit-hardening-v1, milestone/0.21-integration-hardening-v1]
   pull_request:
+    branches: [main, milestone/audit-hardening-v1]
 
 permissions:
   contents: read
@@ -37,10 +39,12 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256
 
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
@@ -50,10 +54,10 @@ jobs:
           python -m pip install --upgrade pip==26.3 setuptools==84.2.1
           python -m pip install -e ".[test,host,spire]" ruff
 
-      - name: Install pinned Python dependency auditor
+      - name: Install pinned Python dependency auditor and build tools
         run: |
-          mkdir -p build/security
-          python -m pip install pip-audit==2.10.1
+          mkdir -p build/security build/recovery build/conformance build/dist
+          python -m pip install pip-audit==2.10.1 build
 
       - name: Audit all installed Python dependencies and generate CycloneDX SBOM
         shell: bash
@@ -64,10 +68,10 @@ jobs:
           pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Lint
-        run: ruff check src tests
+        run: ruff check src tests conformance
 
       - name: Compile
-        run: python -m compileall -q src tests
+        run: python -m compileall -q src tests conformance
 
       - name: Require PostgreSQL 17 test database
         shell: bash
@@ -86,6 +90,39 @@ jobs:
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
+
+      - name: Create a fresh 0.21 Supabase-layout integration database
+        id: schema-db
+        env:
+          ADA_TEST_BASE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          schema_dsn="$(PYTHONPATH=tests python - <<'PY'
+          import os
+          from supabase_layout import create_layout_database
+          print(create_layout_database(os.environ["ADA_TEST_BASE_DATABASE_URL"], prefix="adae_021_ci"))
+          PY
+          )"
+          echo "ADA_TEST_INTEGRATION_DATABASE_URL=$schema_dsn" >> "$GITHUB_ENV"
+          echo "Fresh 0.21 Supabase-layout database created."
+
+      - name: Run 0.21 H1-H6, v4, dual-layer binding, RLS/ACL and evidence tests
+        env:
+          ADA_TEST_BASE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          export ADA_TEST_SCHEMA_DSN="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          pytest -q -rs \
+            tests/test_h1_supabase_layout.py \
+            tests/test_supabase_migration_mirror.py \
+            tests/test_request_path_postgres.py \
+            tests/test_binding_postgres.py \
+            tests/test_integrated_schema_security.py \
+            tests/test_revocation_authority.py \
+            tests/test_connection_guard.py \
+            tests/test_liability.py \
+            tests/test_provenance.py \
+            tests/test_verify_evidence_cli.py \
+            tests/test_conformance.py
 
       - name: Verify encrypted PostgreSQL PITR with disposable containers
         run: python scripts/run_postgres_pitr_drill.py --json-out build/recovery/postgres-pitr-drill.json
@@ -108,6 +145,58 @@ jobs:
 
       - name: Run open revocation freshness conformance suite
         run: adae-conformance --profile revocation-freshness --verbose --json-out build/adae-revocation-conformance.json --junit-out build/adae-revocation-conformance.xml
+
+      - name: Verify ADAE 0.21 protocol vector fingerprints
+        run: adae-conformance-021 check-vectors
+
+      - name: Run ADAE 0.21 protocol conformance suite
+        run: adae-conformance-021 run --target local --report build/conformance/adae-021-conformance-report.json
+
+      - name: Run ADAE 0.21 database-backed red-team suite
+        env:
+          ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: adae-redteam --bootstrap --report build/conformance/adae-021-redteam-report.json
+
+      - name: Build 0.21 wheel and source distribution
+        run: python -m build --wheel --sdist --outdir build/dist
+
+      - name: Verify packaged migrations, schemas, CLIs and both conformance suites
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("build/dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+              required = (
+                  "ada_ledger/py.typed",
+                  "ada_ledger/sql/database/baselines/adae_public_schema_snapshot.sql",
+                  "ada_ledger/sql/migrations/20261202000100_h1_qualify_digest_pin_search_paths.sql",
+                  "ada_ledger/sql/migrations/20261202000900_accept_action_v4.sql",
+                  "conformance/runner.py",
+                  "conformance/redteam/harness.py",
+                  "conformance/redteam/supabase_platform_stub.sql",
+                  "conformance/vectors/revocation.json",
+                  "conformance/vectors/liability.json",
+                  "adae_conformance/runner.py",
+              )
+              missing = [path for path in required if path not in names]
+              if missing:
+                  raise SystemExit(f"wheel missing release files: {missing}")
+              migration_count = sum(path.startswith("ada_ledger/sql/migrations/") and path.endswith(".sql") for path in names)
+              if migration_count != 21:
+                  raise SystemExit(f"expected 21 migrations in wheel, found {migration_count}")
+              metadata_path = next(path for path in names if path.endswith(".dist-info/METADATA"))
+              metadata = archive.read(metadata_path).decode()
+              if "Version: 0.21.0" not in metadata:
+                  raise SystemExit("wheel metadata version is not 0.21.0")
+              entry_path = next(path for path in names if path.endswith(".dist-info/entry_points.txt"))
+              entries = archive.read(entry_path).decode()
+              for script in ("adae-conformance =", "adae-conformance-021 =", "adae-redteam =", "adae-verify =", "adae-witness ="):
+                  if script not in entries:
+                      raise SystemExit(f"wheel missing console entrypoint: {script}")
+          print(f"Verified {wheel.name}, 21 migrations, both conformance suites, 0.21 metadata and all required entrypoints.")
+          PY
 
       - name: Set up Node.js for official MCP conformance
         uses: actions/setup-node@v4
@@ -171,6 +260,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: adae-security-evidence-${{ github.sha }}
-          path: build/security/
+          path: |
+            build/security/
+            build/recovery/
+            build/conformance/
+            build/adae-*-conformance.json
+            build/adae-*-conformance.xml
+            build/dist/
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn

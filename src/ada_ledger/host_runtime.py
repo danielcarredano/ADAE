@@ -383,6 +383,7 @@ async def create_production_runtime(
     workload_api_client: SpiffeWorkloadApiClient | None = None,
     x509_workload_api_client: SpiffeX509WorkloadApiClient | None = None,
     database_password_provider: Any | None = None,
+    receipt_signer: Any | None = None,
     ledger_factory: Any = PostgresLedger,
     replay_guard: Any | None = None,
 ) -> ProductionHostRuntime:
@@ -393,6 +394,26 @@ async def create_production_runtime(
     and the SPIFFE material source must be supplied by the deployment host.
     """
     config.validate()
+    if receipt_signer is None:
+        raise HostIntegrationError("a durable Ed25519 receipt signer must be injected by the deployment host")
+    if (
+        getattr(receipt_signer, "algorithm", None) != "EdDSA"
+        or not callable(getattr(receipt_signer, "sign", None))
+        or not callable(getattr(receipt_signer, "verify", None))
+        or not callable(getattr(receipt_signer, "public_jwk", None))
+        or not isinstance(getattr(receipt_signer, "kid", None), str)
+        or not receipt_signer.kid
+    ):
+        raise HostIntegrationError("receipt signer must expose EdDSA, a stable kid, sign, verify, and public_jwk")
+    public_jwk = receipt_signer.public_jwk()
+    if (
+        not isinstance(public_jwk, Mapping)
+        or public_jwk.get("kty") != "OKP"
+        or public_jwk.get("crv") != "Ed25519"
+        or public_jwk.get("kid") != receipt_signer.kid
+        or not isinstance(public_jwk.get("x"), str)
+    ):
+        raise HostIntegrationError("receipt signer public key must be a matching Ed25519 OKP JWK")
     if not adapters:
         raise HostIntegrationError("at least one customer-approved execution adapter is required")
     if any(isinstance(item, (PaymentReferenceExecutor, CloudOperationReferenceExecutor)) for item in adapters):
@@ -411,6 +432,7 @@ async def create_production_runtime(
         min_size=config.db_pool_min,
         max_size=config.db_pool_max,
         password_provider=database_password_provider,
+        receipt_signer=receipt_signer,
     )
     opened = False
     try:

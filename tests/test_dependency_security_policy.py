@@ -14,10 +14,10 @@ def _cryptography_requirement() -> Requirement:
     return matches[0]
 
 
-def test_cryptography_manifest_excludes_versions_below_50_0_2() -> None:
+def test_cryptography_manifest_rejects_versions_below_51_0_0() -> None:
     requirement = _cryptography_requirement()
-    assert Version('50.0.2') in requirement.specifier
-    for rejected in ('46.0.7', '49.0.0', '51.0.0'):
+    assert Version('51.0.0') in requirement.specifier
+    for rejected in ('46.0.7', '49.0.0', '50.0.2'):
         assert Version(rejected) not in requirement.specifier
 
 

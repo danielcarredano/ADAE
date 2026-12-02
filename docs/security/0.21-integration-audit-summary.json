@@ -1,0 +1,127 @@
+{
+  "schema_version": "1.0",
+  "product": "ADAE",
+  "release_candidate": "0.21.0",
+  "verification_date": "2026-12-02",
+  "status": "integration_candidate_locally_verified_hosted_ci_and_external_review_pending",
+  "base_branch": "milestone/audit-hardening-v1",
+  "base_commit": "f38100a4c3795e3ab2afab35e7a78a125669720f20e71f96440bae71dfebe794",
+  "implementation_branch": "milestone/0.21-integration-hardening-v1",
+  "architecture_preserved": [
+    "Cloudflare Durable Object trust coordinator",
+    "PostgreSQL revocation outbox and consumer acknowledgements",
+    "OIDC and SPIFFE JWT-SVID verification",
+    "SPIRE X.509-SVID mTLS verification and SNI rotation",
+    "existing 0.20 cross-layer host/relay verifier",
+    "AWS RDS IAM database password provider",
+    "Supabase storage and recovery tooling"
+  ],
+  "database": {
+    "postgresql_major": 17,
+    "adae_tables": 42,
+    "tables_with_rls": 42,
+    "policies": 41,
+    "new_021_tables": 9,
+    "new_tables_have_tenant_membership_read_policies": true,
+    "new_tables_direct_write_grants_to_anon_authenticated_service_role": false,
+    "object_owner": "postgres",
+    "v4_accept_rpc_service_role_execute": true,
+    "legacy_v3_accept_rpc_service_role_execute": false,
+    "new_security_definer_search_path": "pg_catalog, pg_temp",
+    "production_database_touched": false
+  },
+  "tests": {
+    "general_blank_postgresql_17_suite": {"passed": 488, "skipped": 13, "failed": 0},
+    "fully_migrated_021_supabase_layout_suite": {"passed": 97, "skipped": 0, "failed": 0},
+    "legacy_020_postgresql_concurrency_suite": {"passed": 25, "failed": 0},
+    "host_application_suite": {"passed": 17},
+    "host_runtime_suite": {"passed": 16},
+    "enterprise_authorization_suite": {"passed": 22},
+    "mcp_integration_suite": {"passed": 23},
+    "postgres_runtime_readiness_suite": {"passed": 9},
+    "ruff": "passed",
+    "compileall": "passed",
+    "git_diff_check": "passed"
+  },
+  "conformance": {
+    "existing_020_profiles": {"passed": 103, "total": 103},
+    "new_021_vectors": {"fingerprints_reproduced": 58, "passed": 58, "total": 58}
+  },
+  "red_team": {
+    "attacks_blocked": 16,
+    "attacks_total": 16,
+    "legitimate_control_passed": true,
+    "report_sha256": "7392839aaa7ad8e04f927cf41f3fbb9a700e659ba0ae7febf3066594e1a6e848"
+  },
+  "dependencies": {
+    "development_test_audit_environment": {"third_party_packages": 89, "vulnerable_packages": 0, "advisories": 0, "pip_audit_sha256": "a38e0755a0ee040783883f88408cdde60393f0038afe8d9e4980caea55a0eb4f", "cyclonedx_sha256": "32c8353437c35d6b61cdb6a3db9d1aee2f58d326425b4e265452658a896cafef"},
+    "clean_installed_wheel_environment": {"third_party_packages": 59, "vulnerable_packages": 0, "advisories": 0},
+    "cryptography": "51.0.0",
+    "pip": "26.3",
+    "setuptools": "84.2.1"
+  },
+  "worker": {
+    "node": "22.23.5",
+    "npm": "11.6.4",
+    "wrangler": "4.170.0",
+    "tests_passed": 15,
+    "npm_audit_dependencies": 205,
+    "npm_vulnerabilities": 0,
+    "cyclonedx_components": 130,
+    "npm_audit_sha256": "bf047e2724861851efdb03987c8197caa031542e4c698b68f36f5b7f4d128f7e",
+    "cyclonedx_sha256": "002f2bc34bd0011ecd6724b580ee9cb1da853bf3da423159cd0c558297b5b77e",
+    "wrangler_dry_run": "passed",
+    "production_deploy": false
+  },
+  "packaging": {
+    "version": "0.21.0",
+    "wheel": "agent_delegation_attestation_ledger-0.21.0-py3-none-any.whl",
+    "wheel_sha256": "86808d5322475bba01355bbe6de1072532a06063f310234bc0826b2bd596a5c6",
+    "sdist": "agent_delegation_attestation_ledger-0.21.0.tar.gz",
+    "sdist_sha256": "a106f05d533057375bd17dd7f6904a5dc0c456f55ad85c68a8ebd493aa1a1f9d",
+    "root_sql_migrations": 21,
+    "includes_py_typed": true,
+    "includes_both_conformance_packages": true,
+    "clean_wheel_install_and_cli_validation": "passed"
+  },
+  "recovery": {
+    "pitr_restore_drill": "passed_on_disposable_postgresql_17_12",
+    "encrypted_artifacts": 4,
+    "encrypted_artifact_bytes": 54404186,
+    "restore_seconds_lab_only": 1.2851,
+    "intentional_gap_seconds": 2.0282,
+    "expected_pre_target_events_restored": 2,
+    "post_target_event_excluded": true,
+    "report_sha256": "ccf01b20edc9de2c7af75a5088ae4859d6346a87d3ca910dbd862ec3dae0dae1,
+    "production_sla": false
+  },
+  "static_security": {
+    "bandit_python_loc": 16195,
+    "bandit_high_severity": 0,
+    "bandit_medium_severity": 1,
+    "bandit_medium_finding": "B104 possible binding to all interfaces at src/ada_ledger/host.py; documented container default with edge auth enabled by default",
+    "high_confidence_secret_scan_files": 254,
+    "high_confidence_secret_candidates": 0,
+    "semgrep_scan": "not run; scan operations unavailable on connected account plan"
+  },
+  "open_external_gates": [
+    "hosted GitHub Actions verification on the pushed 0.21 branch",
+    "independent cryptographic and protocol design review",
+    "independent penetration test and tenant-isolation assessment",
+    "two or more separately operated production witnesses with independent key custody",
+    "customer-owned durable receipt-signing KMS key and rotation ceremony",
+    "live customer SPIRE/X.509/CRL integration and failover exercise",
+    "target-ASGI-server in-flight HTTP/2 stream cancellation validation",
+    "production-scale performance and revocation-propagation SLOs",
+    "independent multi-region backup and restore exercise"
+  ],
+  "change_boundary": {
+    "production_database_writes": false,
+    "production_deployments": false,
+    "production_secrets_changed": false,
+    "customer_traffic_changed": false,
+    "branch_merged": false,
+    "licensing_changed": false,
+    "security_certification_claimed": false
+  }
+}

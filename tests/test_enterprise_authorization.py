@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from ada_ledger.binding import (
     VerifiedCrossLayerBinding,
     VerifiedTransportIdentityBinding,
+    create_delegatee_proof,
 )
 from ada_ledger.canonical_json import sha256_json
 from ada_ledger.delegation import delegation_digest, sign_delegation
@@ -21,8 +22,10 @@ from ada_ledger.mcp_server import (
     McpPrincipal,
     McpRevocationRequest,
 )
-from ada_ledger.postgres import LedgerRejected
+from ada_ledger.postgres import LedgerRejected, ReplayDetected
+from ada_ledger.request_path import RevocationEpochClaim
 from ada_ledger.revocation_delivery import RevocationFreshnessStatus
+from ada_ledger.signing import LocalEd25519Signer
 
 TENANT = "00000000-0000-0000-0000-000000000123"
 NOW = datetime.now(UTC)
@@ -39,8 +42,12 @@ def jwk(key: Ed25519PrivateKey, kid: str) -> dict[str, str]:
     }
 
 
+_DELEGATEE_SIGNERS: dict[str, LocalEd25519Signer] = {}
+
+
 def make_chain(*, terminal_subject: str = "agent:c"):
     root_key, a_key, b_key, c_key = (Ed25519PrivateKey.generate() for _ in range(4))
+    _DELEGATEE_SIGNERS["c-key"] = LocalEd25519Signer("c-key", private_key=c_key)
     root = sign_delegation(
         {
             "version": "adae-delegation/1",
@@ -142,6 +149,7 @@ class FakeLedger:
         self.integrity = True
         self.consume_error: Exception | None = None
         self.consume_calls: list[dict] = []
+        self.used_nonces: set[str] = set()
         self.consumer_keys = {"consumer-ack-key": {"kid": "consumer-ack-key"}}
         self.root_lookups: list[tuple[str, str]] = []
         self.policy_lookups: list[tuple[str, str]] = []
@@ -182,11 +190,23 @@ class FakeLedger:
         self.revocation_lookups.append((tenant_id, list(delegation_digests)))
         return self.revoked.intersection(delegation_digests)
 
+    async def get_effective_revoked_subjects(self, *, tenant_id, subject_digests):
+        self.revocation_lookups.append((tenant_id, list(subject_digests)))
+        return self.revoked.intersection(subject_digests)
+
+    async def get_revocation_epoch(self, *, tenant_id):
+        assert tenant_id == TENANT
+        return RevocationEpochClaim(epoch=self.current_epoch, observed_at=int(NOW.timestamp()))
+
     async def consume_authorized_action(self, **kwargs):
         if self.consume_error:
             raise self.consume_error
+        if kwargs["nonce"] in self.used_nonces:
+            raise ReplayDetected("nonce or proof jti already consumed")
+        self.used_nonces.add(kwargs["nonce"])
         self.consume_calls.append(kwargs)
         action_record = dict(kwargs["action"])
+        action_record.setdefault("jti", "test-action-jti")
         action_record["previous_action_digest"] = None
         return {
             "accepted_actions": 1,
@@ -208,13 +228,34 @@ def make_backend(ledger: FakeLedger, *, policy_version="test-policy-v1"):
     )
 
 
-def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None):
+def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None,
+                   proof_override=None, epoch=2, observed_at=None, cnf=None):
+    effective_currency = currency
+    action_claim = {
+        "action": action,
+        "resource": "account:123",
+        "audience": "payments-api",
+        "amount_minor": amount_minor,
+        "currency": effective_currency,
+        "parameters": {},
+    }
+    digests = [delegation_digest(envelope) for envelope in chain]
+    proof = proof_override if proof_override is not None else create_delegatee_proof(
+        signer=_DELEGATEE_SIGNERS[chain[-1]["payload"]["delegatee_signing_key"]["kid"]],
+        audience="adae-mcp",
+        tenant_id=TENANT,
+        action=action_claim,
+        chain_digests=digests,
+        cnf_x5t_s256=cnf,
+        now=NOW,
+    )
     return McpActionRequest(
         principal=McpPrincipal(
             tenant_id=TENANT,
             subject=subject,
             client_id="agent-runtime",
             scopes=frozenset({"adae:connect", "adae:authorize"}),
+            cnf_x5t_s256=cnf,
         ),
         action=action,
         resource="account:123",
@@ -224,6 +265,9 @@ def action_request(chain, *, subject="agent:c", action="payment:read", amount_mi
         request_id="request-123",
         amount_minor=amount_minor,
         currency=currency,
+        revocation_epoch=epoch,
+        revocation_epoch_observed_at=int((observed_at or NOW).timestamp()) if observed_at is not None or epoch is not None else None,
+        delegatee_proof=proof,
     )
 
 
@@ -248,11 +292,13 @@ async def test_authorization_verifies_chain_policy_and_atomically_consumes_actio
     committed = ledger.consume_calls[0]
     assert committed["tenant_id"] == TENANT
     assert committed["consumer_id"] == EXECUTOR_ID
-    assert committed["action"]["agent_id"] == "agent:c"
+    assert committed["action"]["principal_subject"] == "agent:c"
     assert committed["action"]["amount_minor"] == 125
     assert committed["action"]["currency"] == "USD"
-    assert committed["revoked_digests"] == [delegation_digest(item) for item in chain]
-    assert [item["max_calls"] for item in committed["delegations"]] == [10, 8, 5]
+    assert committed["delegation_chain"] == list(chain)
+    assert committed["epoch_claim"].epoch == 2
+    assert committed["epoch_claim"].observed_at == int(NOW.timestamp())
+    assert "delegations" not in committed and "revoked_digests" not in committed
     assert committed["verification"]["spiffe_identity"]["spiffe_id"] == EXECUTOR_ID
     assert committed["verification"]["trust_policy_version"] == "test-policy-v1"
     assert committed["verification"]["result_digest"] == sha256_json(
@@ -636,4 +682,62 @@ async def test_authorization_backend_rejects_cross_layer_binding_for_a_different
     ))
     assert decision.allowed is False
     assert decision.reason == "cross_layer_identity_binding_mismatch"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_reused_delegatee_proof_jti_returns_stable_replay_denial():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = make_backend(ledger)
+    request = action_request(chain)
+
+    first = await backend.authorize_action(request)
+    second = await backend.authorize_action(request)
+
+    assert first.allowed is True
+    assert second.allowed is False
+    assert second.reason == "replay_detected"
+    assert len(ledger.consume_calls) == 1
+    assert ledger.consume_calls[0]["nonce"].startswith("pop:")
+
+
+@pytest.mark.asyncio
+async def test_missing_delegatee_proof_is_denied_before_ledger_acceptance():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = make_backend(ledger)
+
+    decision = await backend.authorize_action(action_request(chain, proof_override=""))
+
+    assert decision.allowed is False
+    assert decision.reason == "delegatee_proof_required"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_missing_client_revocation_epoch_is_denied_before_ledger_acceptance():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = make_backend(ledger)
+
+    decision = await backend.authorize_action(action_request(chain, epoch=None))
+
+    assert decision.allowed is False
+    assert decision.reason == "revocation_epoch_required"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_delegatee_proof_is_bound_to_oauth_certificate_confirmation():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    backend = make_backend(ledger)
+    request = action_request(chain, cnf="A" * 43)
+    request = replace(request, principal=replace(request.principal, cnf_x5t_s256="B" * 43))
+
+    decision = await backend.authorize_action(request)
+
+    assert decision.allowed is False
+    assert decision.reason == "delegatee_proof_invalid"
     assert ledger.consume_calls == []

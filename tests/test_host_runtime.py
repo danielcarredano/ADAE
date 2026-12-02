@@ -23,10 +23,15 @@ from ada_ledger.interop import (
     VerifiedSpiffeJwtSvid,
     parse_spiffe_id,
 )
+from ada_ledger.signing import LocalEd25519Signer
 
 TRUST_DOMAIN = "example.org"
 SPIFFE_ID = "spiffe://example.org/ns/production/sa/adae-gateway"
 AUDIENCE = "adae://execution-gateway"
+
+
+def make_test_receipt_signer():
+    return LocalEd25519Signer.generate("test-host-receipt-key")
 
 
 def b64url(raw: bytes) -> str:
@@ -213,6 +218,23 @@ class FakeVerifier:
 
 
 @pytest.mark.asyncio
+async def test_runtime_fails_closed_when_receipt_signer_is_missing():
+    ledger_instances = []
+
+    class TrackingLedger(FakeLedger):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            ledger_instances.append(self)
+
+    with pytest.raises(HostIntegrationError, match="durable Ed25519 receipt signer"):
+        await create_production_runtime(
+            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        )
+    assert ledger_instances == []
+
+
+@pytest.mark.asyncio
 async def test_runtime_composes_host_and_closes_ledger_after_success():
     async def database_password_provider():
         return "short-lived-database-token"
@@ -220,7 +242,7 @@ async def test_runtime_composes_host_and_closes_ledger_after_success():
     runtime = await create_production_runtime(
         config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
         token_verifier=FakeVerifier(), database_password_provider=database_password_provider,
-        ledger_factory=FakeLedger,
+        receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     assert runtime.schema_report["postgres_version_num"] == 170000
     assert runtime.ledger.init_kwargs["password_provider"] is database_password_provider
@@ -244,7 +266,7 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
     with pytest.raises(HostIntegrationError, match="reference simulators"):
         await create_production_runtime(
             config=local_config(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
-            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+            token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=TrackingLedger,
         )
     assert not ledger_instances
 
@@ -255,7 +277,7 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
     with pytest.raises(RuntimeError, match="identity source unavailable"):
         await create_production_runtime(
             config=local_config(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
-            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+            token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=TrackingLedger,
         )
     assert ledger_instances[0].closed
 
@@ -293,7 +315,7 @@ def test_host_config_rejects_supabase_transaction_pooler():
 async def test_managed_host_forwards_real_mcp_lifespan_and_closes_database_pool():
     runtime = await create_production_runtime(
         config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
-        token_verifier=FakeVerifier(), ledger_factory=FakeLedger,
+        token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     app = ManagedRuntimeASGI(lambda: runtime)
     incoming = asyncio.Queue()
@@ -420,7 +442,7 @@ async def test_production_runtime_owns_and_closes_optional_x509_workload_client(
         token_verifier=FakeVerifier(),
         workload_api_client=FakeJwtWorkloadClient(),
         x509_workload_api_client=x509_client,
-        ledger_factory=FakeLedger,
+        receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     assert x509_client.started is True
     assert x509_client.bundle_domains == [TRUST_DOMAIN]

@@ -3,9 +3,16 @@
 from .aws_kms import KmsEd25519Signer, KmsKeyConfigurationError
 from .aws_rds import RdsIamConfigurationError, RdsIamDatabasePasswordProvider
 from .binding import (
+    DELEGATEE_PROOF_PROFILE,
+    DELEGATEE_PROOF_TYP,
     CrossLayerBindingError,
     VerifiedCrossLayerBinding,
+    VerifiedRequestBinding,
+    create_delegatee_proof,
+    request_digest,
     verify_cross_layer_binding,
+    verify_delegatee_proof,
+    verify_request_binding,
 )
 from .canonical_json import (
     CanonicalizationError,
@@ -24,6 +31,7 @@ from .cloudflare_trust import (
     VerifiedCoordinatorStatus,
     VerifiedReplayClaim,
 )
+from .connection_guard import RevocationConnectionGuard
 from .delegation import (
     DelegationChainError,
     delegation_digest,
@@ -58,8 +66,15 @@ from .interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
+from .liability import (
+    LiabilityStatementError,
+    VerifiedLiabilityStatement,
+    sign_liability_statement,
+    verify_liability_statement,
+)
 from .oidc import OidcJwksTokenVerifier, OidcTokenVerificationError
 from .postgres import LedgerConflict, LedgerRejected, PostgresLedger, ReplayDetected
+from .provenance_verify import ProvenanceVerificationError, verify_provenance_evidence
 from .provider_interop import (
     INTEROP_SCENARIOS,
     AembitAdapter,
@@ -76,11 +91,19 @@ from .provider_interop import (
     run_scenario_corpus,
     scenario_matrix_as_dict,
 )
+from .receipts import ReceiptError, sign_jws, verify_receipt
+from .request_path import AcceptanceRequest, RequestDenied, RevocationEpochClaim
 from .responsibility import (
     ResponsibilityBindingError,
     VerifiedResponsibilityRecord,
     sign_responsibility_record,
     verify_responsibility_record,
+)
+from .revocation_authority import (
+    RevocationScopeError,
+    VerifiedRevocationRequest,
+    create_revocation_request,
+    verify_revocation_request,
 )
 from .revocation_delivery import (
     ConsumerDeliveryResult,
@@ -103,6 +126,16 @@ from .revocation_graph import (
     RevocationImpact,
     compute_revocation_cascade,
 )
+from .revocation_subjects import (
+    SUBJECT_DELEGATION,
+    SUBJECT_KEY,
+    SUBJECT_PRINCIPAL,
+    RevocationSubject,
+    chain_revocation_subjects,
+    principal_subject_digest,
+    unique_digests,
+)
+from .signing import Ed25519Signer, LocalEd25519Signer
 from .spiffe_x509_outbound import (
     SpiffeX509OutboundClient,
     SpiffeX509OutboundError,
@@ -110,6 +143,7 @@ from .spiffe_x509_outbound import (
     SpiffeX509OutboundSnapshot,
 )
 from .supabase import SupabaseConfigurationError, SupabasePostgresConfig
+from .tlog import TlogError, VerifiedCheckpoint, verify_checkpoint
 from .transparency import (
     TransparencyError,
     VerifiedWitnessCheckpoint,
@@ -138,6 +172,7 @@ from .trust import (
     verify_ed25519_proof,
     verify_revocation_jws,
 )
+from .witness import HttpWitnessClient, Witness
 from .x509_crl import PemFileX509CrlProvider, X509CrlFileError
 from .x509_svid import (
     SpiffeX509SvidError,
@@ -149,8 +184,14 @@ __all__ = [
     "ADAE_HTTP_COVERED_COMPONENTS",
     "ADAE_HTTP_SIGNATURE_LABEL",
     "ADAE_HTTP_SIGNATURE_TAG",
+    "DELEGATEE_PROOF_PROFILE",
+    "DELEGATEE_PROOF_TYP",
     "INTEROP_SCENARIOS",
+    "SUBJECT_DELEGATION",
+    "SUBJECT_KEY",
+    "SUBJECT_PRINCIPAL",
     "AWSBedrockAgentCoreAdapter",
+    "AcceptanceRequest",
     "AembitAdapter",
     "CanonicalizationError",
     "CloudOperationReferenceExecutor",
@@ -162,6 +203,7 @@ __all__ = [
     "ConsumerDeliveryResult",
     "CrossLayerBindingError",
     "DelegationChainError",
+    "Ed25519Signer",
     "EvidenceVerificationError",
     "ExecutionDenied",
     "ExecutionGateway",
@@ -169,11 +211,14 @@ __all__ = [
     "GoogleCloudAdapter",
     "HttpSignatureError",
     "HttpSignatureResult",
+    "HttpWitnessClient",
     "InteropCredentialError",
     "KmsEd25519Signer",
     "KmsKeyConfigurationError",
     "LedgerConflict",
     "LedgerRejected",
+    "LiabilityStatementError",
+    "LocalEd25519Signer",
     "MicrosoftEntraAdapter",
     "OAuth8693Actor",
     "OAuth8693Context",
@@ -182,6 +227,7 @@ __all__ = [
     "PaymentReferenceExecutor",
     "PemFileX509CrlProvider",
     "PostgresLedger",
+    "ProvenanceVerificationError",
     "ProviderAdapter",
     "ProviderHttpRequest",
     "ProviderInteropError",
@@ -189,17 +235,23 @@ __all__ = [
     "ProviderScenarioPlan",
     "RdsIamConfigurationError",
     "RdsIamDatabasePasswordProvider",
+    "ReceiptError",
     "ReplayDetected",
+    "RequestDenied",
     "ResponsibilityBindingError",
+    "RevocationConnectionGuard",
     "RevocationDeliveryClaim",
     "RevocationDeliveryError",
     "RevocationDeliveryHealth",
+    "RevocationEpochClaim",
     "RevocationEvent",
     "RevocationFreshnessError",
     "RevocationFreshnessStatus",
     "RevocationGraphError",
     "RevocationImpact",
     "RevocationPropagationWorker",
+    "RevocationScopeError",
+    "RevocationSubject",
     "RevocationWorkerService",
     "RevocationWorkerTenantResult",
     "ScenarioDecision",
@@ -213,20 +265,26 @@ __all__ = [
     "SupabaseAccessTokenVerifier",
     "SupabaseConfigurationError",
     "SupabasePostgresConfig",
+    "TlogError",
     "TransparencyError",
     "TrustAnchorError",
     "TrustAnchorJwsError",
     "TrustAnchorLifecycle",
     "TrustAnchorProofError",
+    "VerifiedCheckpoint",
     "VerifiedCoordinatorStatus",
     "VerifiedCrossLayerBinding",
+    "VerifiedLiabilityStatement",
     "VerifiedReplayClaim",
+    "VerifiedRequestBinding",
     "VerifiedResponsibilityRecord",
     "VerifiedRevocationAck",
+    "VerifiedRevocationRequest",
     "VerifiedSpiffeJwtSvid",
     "VerifiedSpiffeJwtSvidProvider",
     "VerifiedSpiffeX509Svid",
     "VerifiedWitnessCheckpoint",
+    "Witness",
     "X509CrlFileError",
     "approval_digest",
     "assert_revocation_event_claims",
@@ -234,11 +292,14 @@ __all__ = [
     "build_inclusion_proof",
     "canonicalize_json",
     "canonicalize_json_text",
+    "chain_revocation_subjects",
     "checkpoint_digest",
     "compile_scenario_matrix",
     "compute_revocation_cascade",
+    "create_delegatee_proof",
     "create_revocation_ack_jws",
     "create_revocation_jws",
+    "create_revocation_request",
     "create_witness_checkpoint",
     "delegation_digest",
     "ed25519_public_key_from_jwk",
@@ -248,26 +309,38 @@ __all__ = [
     "merkle_root",
     "parse_json_strict",
     "parse_spiffe_id",
+    "principal_subject_digest",
+    "request_digest",
     "run_scenario_corpus",
     "scenario_matrix_as_dict",
     "sha256_json",
     "sha256_json_text",
     "sign_delegation",
     "sign_http_message",
+    "sign_jws",
+    "sign_liability_statement",
     "sign_responsibility_record",
     "trust_anchor_subject_digest",
+    "unique_digests",
+    "verify_checkpoint",
     "verify_checkpoint_transition",
     "verify_consistency_proof",
     "verify_cross_layer_binding",
+    "verify_delegatee_proof",
     "verify_delegation_chain",
     "verify_ed25519_proof",
     "verify_execution_evidence_bundle",
     "verify_http_message",
     "verify_inclusion_proof",
     "verify_jwt_svid",
+    "verify_liability_statement",
+    "verify_provenance_evidence",
+    "verify_receipt",
+    "verify_request_binding",
     "verify_responsibility_record",
     "verify_revocation_ack_jws",
     "verify_revocation_jws",
+    "verify_revocation_request",
     "verify_witness_checkpoint",
 ]
 

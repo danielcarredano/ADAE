@@ -173,11 +173,13 @@ rds_password_provider = RdsIamDatabasePasswordProvider.from_database_url(
     config.database_url,
     region="us-west-2",
 )
+receipt_signer = KmsEd25519Signer(os.environ["ADAE_RECEIPT_SIGNING_KMS_KEY_ID"])
 runtime = await create_production_runtime(
     config=config,
     svid_provider=svid_provider,
     adapters=customer_adapters,
     database_password_provider=rds_password_provider,
+    receipt_signer=receipt_signer,
 )
 ```
 
@@ -188,6 +190,9 @@ This provider only mints connection tokens. The host still configures IAM permis
 The host supplies a projected SVID source and real customer adapters. The example below illustrates composition; it is not an instruction to use a production payment adapter without its own controls.
 
 ```python
+import os
+
+from ada_ledger.aws_kms import KmsEd25519Signer
 from ada_ledger.host_runtime import (
     FileSpiffeJwtSvidSource,
     ProductionHostConfig,
@@ -211,10 +216,14 @@ svid_provider = RefreshingSpiffeJwtSvidProvider(
 # be passed through to the downstream service and persisted by that service.
 customer_adapters = [customer_payment_adapter, customer_cloud_adapter]
 
+# Receipt signatures are long-lived customer evidence. Inject a stable
+# Ed25519 signer backed by KMS or an equivalent managed signing service.
+receipt_signer = KmsEd25519Signer(os.environ["ADAE_RECEIPT_SIGNING_KMS_KEY_ID"])
 runtime = await create_production_runtime(
     config=config,
     svid_provider=svid_provider,
     adapters=customer_adapters,
+    receipt_signer=receipt_signer,
 )
 
 # Keep the runtime alive for the entire serving lifetime.
@@ -259,3 +268,21 @@ The local reference executors remain test fixtures. This runtime rejects them by
 ## Current boundary
 
 The repository now provides the OIDC verifier, refreshable SPIFFE provider contract, file projection source, SPIFFE Workload API gRPC client, TLS peer verification, cross-layer MCP enforcement, startup schema/TLS checks, host composition function, reference adapters, and tests using local fixture identities/ledgers. No running customer SPIRE agent, customer IdP, RDS instance, payment provider or cloud API is connected by this code change. A successful local test or hosted CI run is not a production deployment or security certification.
+
+
+## Durable receipt signing and connection-level revocation (ADAE 0.21)
+
+ADAE 0.21 requires the deployment host to inject a durable Ed25519 receipt signer into `create_production_runtime`. The runtime does not generate an ephemeral key. The signer must expose `algorithm="EdDSA"`, a stable `kid`, `sign`, `verify`, and `public_jwk`; the public JWK must identify the same `kid` and use `OKP` / `Ed25519`. The optional `aws-kms` extra supplies `KmsEd25519Signer`; it validates an enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` key and keeps the private key in AWS KMS. Other customer-managed signing services can implement the same interface.
+
+The serving host can additionally enable connection-level revocation enforcement:
+
+```text
+ADAE_REQUIRE_MTLS=true
+ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD=true
+# Optional: require a current `adae-revocation-epoch` header on each HTTP request.
+ADAE_REQUIRE_REVOCATION_EPOCH_HEADER=false
+```
+
+This mode requires an active tenant mapping for the verified SPIFFE trust domain in `ada_tenant_trust_domains`. The guard obtains peer identity only from the host's cryptographically verified TLS state; it never trusts identity headers. Each HTTP request (including subsequent requests on HTTP/1.1 keep-alive or HTTP/2 connections) queries durable revocation state and requires a certificate-bound bearer token (`cnf.x5t#S256`) matching the verified peer certificate. A revoked identity is denied and the connection is marked dead. When the ASGI server provides the `adae.close_connection` extension, the guard invokes it; the revocation event consumer can also call `ManagedRuntimeASGI.on_revocation(subject_digests)` to close registered connections without waiting for another request. ASGI servers that do not expose a close hook can only be guaranteed to deny subsequent requests; in-flight stream termination requires a server-specific adapter and must be tested in the target deployment.
+
+The connection guard is opt-in to preserve existing 0.20 customer-host behavior. The database acceptance and execution RPCs always re-check the delegation and revocation epoch independently; enabling this host middleware does not replace those controls.

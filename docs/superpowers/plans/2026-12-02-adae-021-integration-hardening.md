@@ -37,6 +37,7 @@
 **Files:**
 - Create: src/ada_ledger/request_path.py
 - Create: src/ada_ledger/revocation_authority.py
+- Create: src/ada_ledger/revocation_subjects.py
 - Create: src/ada_ledger/connection_guard.py
 - Create: src/ada_ledger/signing.py
 - Create: src/ada_ledger/receipts.py
@@ -48,11 +49,9 @@
 - Test: tests/test_request_path.py
 - Test: tests/test_revocation_authority.py
 - Test: tests/test_connection_guard.py
-- Test: tests/test_receipts.py
-- Test: tests/test_tlog.py
-- Test: tests/test_witness.py
 - Test: tests/test_liability.py
-- Test: tests/test_provenance.py
+- Test: tests/test_provenance.py (signed receipts, transparency log, witness quorum/state and evidence tamper cases)
+- Test: tests/test_verify_evidence_cli.py
 
 **Interfaces:**
 - Consumes: existing 0.20 delegation, canonical JSON, signer, X.509 SVID, transparency, and revocation interfaces.
@@ -64,7 +63,7 @@
 - [ ] Step 4: Merge package exports and add compatibility tests asserting all prior 0.20 names still import.
 - [ ] Step 5: Run targeted pure-Python tests, ruff, and compileall.
 
-Run: pytest -q tests/test_request_path.py tests/test_revocation_authority.py tests/test_connection_guard.py tests/test_receipts.py tests/test_tlog.py tests/test_witness.py tests/test_liability.py tests/test_provenance.py
+Run: pytest -q tests/test_request_path.py tests/test_revocation_authority.py tests/test_connection_guard.py tests/test_liability.py tests/test_provenance.py tests/test_verify_evidence_cli.py
 Expected: all targeted tests pass; no existing 0.20 export removed.
 
 ### Task 2: Additive PostgreSQL migrations and sole v4 acceptance path
