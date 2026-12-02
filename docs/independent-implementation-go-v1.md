@@ -1,6 +1,6 @@
 # Independent Go interoperability verifier — milestone 0.23
 
-**Status:** experimental reference implementation. **Profiles:** `adae-delegation/1`, `adae-cross-layer-binding/1`, `adae-revocation-request/1`, `ada-revocation/1`, and `adae-revocation-ack/1`. **Target language:** Go 1.25; SPIFFE SDK `github.com/spiffe/go-spiffe/v2` v2.9.0. **Evidence date:** 2026-12-02.
+**Status:** experimental reference implementation. **Profiles:** `adae-delegation/1`, `adae-cross-layer-binding/1`, `adae-revocation-request/1`, `adae.revocation-epoch-chain.v1`, `ada-revocation/1`, and `adae-revocation-ack/1`. **Target language:** Go 1.25; SPIFFE SDK `github.com/spiffe/go-spiffe/v2` v2.9.0. **Evidence date:** 2026-12-02.
 
 ## Purpose
 

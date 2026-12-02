@@ -325,6 +325,7 @@ async def run_conformance_suite(
         "adae.revocation-freshness.v1": "revocation_freshness_v1.json",
         "adae.revocation-event.v1": "revocation_event_v1.json",
         "adae.revocation-request.v1": "revocation_request_v1.json",
+        "adae.revocation-epoch-chain.v1": "revocation_epoch_chain_v1.json",
     }
     manifest_name = manifest_names.get(selected[0].suite_id)
     corpus_sha256 = (
@@ -416,6 +417,10 @@ async def _run_cli(args: argparse.Namespace) -> int:
         from .revocation_request_v1 import build_revocation_request_probes
 
         probes = build_revocation_request_probes()
+    elif args.profile == "revocation-epoch-chain":
+        from .revocation_epoch_chain_v1 import build_revocation_epoch_chain_probes
+
+        probes = build_revocation_epoch_chain_probes()
     else:
         from .revocation_event_v1 import build_revocation_event_probes
 
@@ -464,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding", "revocation-freshness", "revocation-event", "revocation-request"),
+        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding", "revocation-freshness", "revocation-event", "revocation-request", "revocation-epoch-chain"),
         default="spiffe-jwt-svid",
         help="select the versioned conformance profile",
     )

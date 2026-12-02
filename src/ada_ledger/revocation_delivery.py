@@ -7,7 +7,7 @@ import inspect
 import re
 import secrets
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -188,6 +188,111 @@ class RevocationFreshnessStatus:
             raise RevocationFreshnessError(
                 f"revocation status cache age {int(age)}s exceeds {max_cache_age_seconds}s"
             )
+
+
+@dataclass(frozen=True)
+class VerifiedRevocationEpochChain:
+    """Verified contiguous epoch/event snapshot for one tenant."""
+
+    tenant_id: str
+    current_epoch: int
+    head_digest: str | None
+    chain_digest: str
+    event_count: int
+
+
+@dataclass(frozen=True)
+class RevocationEpochChainSnapshot:
+    """One-statement PostgreSQL snapshot suitable for independent verification."""
+
+    tenant_id: str
+    epochs: tuple[Mapping[str, Any], ...]
+    events: tuple[Mapping[str, Any], ...]
+    checked_at: datetime
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "tenant_id": self.tenant_id,
+            "epochs": [dict(item) for item in self.epochs],
+            "events": [dict(item) for item in self.events],
+        }
+
+
+def verify_revocation_epoch_chain(
+    *, tenant_id: str, epochs: Sequence[Mapping[str, Any]], events: Sequence[Mapping[str, Any]],
+    max_records: int = 1_000_000,
+) -> VerifiedRevocationEpochChain:
+    """Verify contiguous tenant epochs, previous-event links and event-row parity.
+
+    Inputs must be ordered ascending by epoch and originate from one consistent
+    trusted ledger snapshot. This verifies the exported rows; it does not prove
+    that the source database itself was honest or that a consumer applied them.
+    """
+    if not isinstance(tenant_id, str) or not tenant_id:
+        raise RevocationFreshnessError("epoch-chain tenant ID is required")
+    if not isinstance(max_records, int) or isinstance(max_records, bool) or max_records < 0:
+        raise ValueError("max_records must be a non-negative integer")
+    if not isinstance(epochs, Sequence) or isinstance(epochs, (str, bytes)):
+        raise RevocationFreshnessError("epoch rows must be an ordered sequence")
+    if not isinstance(events, Sequence) or isinstance(events, (str, bytes)):
+        raise RevocationFreshnessError("event rows must be an ordered sequence")
+    if len(epochs) > max_records or len(events) > max_records:
+        raise RevocationFreshnessError("epoch-chain snapshot exceeds the configured record limit")
+    if len(epochs) != len(events):
+        raise RevocationFreshnessError("epoch and event row counts differ")
+
+    projection: list[dict[str, Any]] = []
+    seen_digests: set[str] = set()
+    previous_digest: str | None = None
+    for index, (epoch_row, event_row) in enumerate(zip(epochs, events, strict=True), start=1):
+        if not isinstance(epoch_row, Mapping) or set(epoch_row) != {
+            "tenant_id", "epoch", "event_digest", "previous_epoch_digest"
+        }:
+            raise RevocationFreshnessError("epoch row has an invalid field set")
+        if not isinstance(event_row, Mapping) or set(event_row) != {"tenant_id", "epoch", "event_digest"}:
+            raise RevocationFreshnessError("event row has an invalid field set")
+        if epoch_row["tenant_id"] != tenant_id or event_row["tenant_id"] != tenant_id:
+            raise RevocationFreshnessError("epoch-chain snapshot contains a cross-tenant row")
+        epoch = epoch_row["epoch"]
+        event_epoch = event_row["epoch"]
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch != index:
+            raise RevocationFreshnessError("epoch history is not contiguous from epoch one")
+        if isinstance(event_epoch, bool) or not isinstance(event_epoch, int) or event_epoch != epoch:
+            raise RevocationFreshnessError("event row does not match its epoch row")
+        digest = epoch_row["event_digest"]
+        event_digest = event_row["event_digest"]
+        try:
+            _require_digest(digest, "event_digest")
+        except ValueError as exc:
+            raise RevocationFreshnessError("epoch event digest is invalid") from exc
+        if event_digest != digest:
+            raise RevocationFreshnessError("event table digest does not match epoch table digest")
+        if digest in seen_digests:
+            raise RevocationFreshnessError("duplicate event digest appears in epoch history")
+        seen_digests.add(digest)
+        previous = epoch_row["previous_epoch_digest"]
+        if index == 1:
+            if previous is not None:
+                raise RevocationFreshnessError("first epoch must not have a previous digest")
+        elif previous != previous_digest:
+            raise RevocationFreshnessError("epoch previous digest does not match the prior event")
+        if previous is not None:
+            try:
+                _require_digest(previous, "previous_epoch_digest")
+            except ValueError as exc:
+                raise RevocationFreshnessError("previous epoch digest is invalid") from exc
+        projection.append({"epoch": epoch, "event_digest": digest, "previous_epoch_digest": previous})
+        previous_digest = digest
+
+    canonical = canonicalize_json(projection)
+    chain_digest = hashlib.sha256(canonical).hexdigest()
+    return VerifiedRevocationEpochChain(
+        tenant_id=tenant_id,
+        current_epoch=len(epochs),
+        head_digest=previous_digest,
+        chain_digest=chain_digest,
+        event_count=len(events),
+    )
 
 
 class RevocationAckSigner(Protocol):

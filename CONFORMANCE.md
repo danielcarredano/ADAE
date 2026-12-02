@@ -111,3 +111,7 @@ The separate [competitive benchmark and red-team plan](docs/competitive-benchmar
 ## Scoped revocation request profile
 
 Run `adae-conformance --profile revocation-request` for the 22-case tenant/delegation revoker authorization suite. The same signed inputs are tested by the independent Go verifier in `interop/go/testdata/revocation_request_v1.json`. See [`docs/revocation-request-conformance-v1.md`](docs/revocation-request-conformance-v1.md).
+
+## Durable revocation epoch-chain profile
+
+Run `adae-conformance --profile revocation-epoch-chain` for the 16-case epoch/event history suite. The independent Go verifier consumes the same one-snapshot row inputs in `interop/go/testdata/revocation_epoch_chain_v1.json`. See [`docs/revocation-epoch-chain-conformance-v1.md`](docs/revocation-epoch-chain-conformance-v1.md).

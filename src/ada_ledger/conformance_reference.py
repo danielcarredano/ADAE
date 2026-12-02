@@ -22,6 +22,7 @@ from ada_ledger.revocation_delivery import (
     RevocationDeliveryError,
     RevocationFreshnessStatus,
     verify_revocation_ack_jws,
+    verify_revocation_epoch_chain,
 )
 from ada_ledger.trust import (
     TrustAnchorJwsError,
@@ -154,6 +155,14 @@ class ReferenceRevocationTarget:
         if not isinstance(values, Mapping):
             return {"decision": "error", "reason_code": "invalid_probe"}
         try:
+            if operation == "verify_revocation_epoch_chain":
+                verified_chain = verify_revocation_epoch_chain(
+                    tenant_id=values["tenant_id"], epochs=values["epochs"], events=values["events"]
+                )
+                return {
+                    "decision": "accept", "current_epoch": verified_chain.current_epoch,
+                    "head_digest": verified_chain.head_digest, "chain_digest": verified_chain.chain_digest,
+                }
             now_value = values["now"]
             if not isinstance(now_value, str):
                 raise TypeError("now must be an ISO-8601 timestamp")
@@ -257,7 +266,7 @@ class ReferenceConformanceTarget:
             return self._delegation.evaluate(request)
         if operation == "verify_cross_layer_binding":
             return self._cross_layer.evaluate(request)
-        if operation in {"verify_revocation_request", "verify_revocation_event", "verify_revocation_ack", "assert_revocation_freshness"}:
+        if operation in {"verify_revocation_request", "verify_revocation_epoch_chain", "verify_revocation_event", "verify_revocation_ack", "assert_revocation_freshness"}:
             return self._revocation.evaluate(request)
         return {"decision": "error", "reason_code": "unsupported_operation"}
 

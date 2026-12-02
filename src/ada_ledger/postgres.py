@@ -37,6 +37,7 @@ from .request_path import (
 from .revocation_delivery import (
     RevocationDeliveryClaim,
     RevocationDeliveryHealth,
+    RevocationEpochChainSnapshot,
     RevocationEvent,
     RevocationFreshnessStatus,
 )
@@ -1153,6 +1154,47 @@ class PostgresLedger:
             )
             rows = await cursor.fetchall()
         return [RevocationEvent(*row) for row in rows]
+
+    async def get_revocation_epoch_chain(
+        self, *, tenant_id: str
+    ) -> RevocationEpochChainSnapshot:
+        """Export epoch and event rows from one consistent PostgreSQL snapshot.
+
+        The result can be passed to the independent Go epoch-chain verifier.
+        A full history snapshot is intentionally separate from the small
+        freshness watermark query used on the protected-action hot path.
+        """
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT clock_timestamp(),
+                          coalesce((
+                            SELECT jsonb_agg(jsonb_build_object(
+                              'tenant_id',tenant_id::text,'epoch',epoch,
+                              'event_digest',event_digest,
+                              'previous_epoch_digest',previous_epoch_digest
+                            ) ORDER BY epoch)
+                            FROM public.ada_revocation_epochs WHERE tenant_id=%s::uuid
+                          ), '[]'::jsonb) AS epochs,
+                          coalesce((
+                            SELECT jsonb_agg(jsonb_build_object(
+                              'tenant_id',tenant_id::text,'epoch',epoch,
+                              'event_digest',event_digest
+                            ) ORDER BY epoch)
+                            FROM public.ada_revocation_events WHERE tenant_id=%s::uuid
+                          ), '[]'::jsonb) AS events""",
+                (tenant_id, tenant_id),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise RuntimeError("PostgreSQL returned no revocation epoch-chain snapshot")
+        return RevocationEpochChainSnapshot(
+            tenant_id=tenant_id,
+            epochs=tuple(row[1]),
+            events=tuple(row[2]),
+            checked_at=row[0],
+        )
 
     async def get_revocation_freshness(
         self, *, tenant_id: str, consumer_id: str

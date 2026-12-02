@@ -172,8 +172,18 @@ wait_for_workload_credential 2202 x509 adae-outbound-client
 wait_for_workload_credential 2202 jwt adae-outbound-client
 
 mkdir -p "$lab_dir/results"
-ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$repo_root/scripts/check_live_spire_outbound.py" \
-  --socket "$agent_socket" --server-name localhost --timeout 35 --worker-timeout 25 \
+# GitHub-hosted runners keep /home/runner private from the unprivileged
+# workload UIDs. Stage only the worker's import tree and shared vector into
+# the already-traversable disposable lab directory; never chmod the checkout.
+worker_root="$lab_dir/worker"
+mkdir -p "$worker_root/scripts" "$worker_root/src" "$worker_root/conformance/vectors"
+cp "$repo_root/scripts/check_live_spire_outbound.py" "$worker_root/scripts/check_live_spire_outbound.py"
+cp -a "$repo_root/src/." "$worker_root/src/"
+cp "$repo_root/conformance/vectors/delegation.json" "$worker_root/conformance/vectors/delegation.json"
+chmod -R a+rX "$worker_root"
+chmod 0755 "$worker_root"
+ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$worker_root/scripts/check_live_spire_outbound.py" \
+  --project-root "$worker_root" --socket "$agent_socket" --server-name localhost --timeout 35 --worker-timeout 25 \
   --result-dir "$lab_dir/results" --report-file "$lab_dir/raw-report.json"
 
 # Exercise the independent Go verifier through the real SPIRE Workload API.
@@ -196,7 +206,7 @@ go_server_report="$lab_dir/results/go-server-report.json"
 go_client_report="$lab_dir/results/go-client-report.json"
 setpriv --reuid 2201 --regid 2201 --clear-groups \
   "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
-  --repo-root "$repo_root" --port "$go_port" --ready-file "$go_ready" \
+  --repo-root "$worker_root" --port "$go_port" --ready-file "$go_ready" \
   --report-file "$go_server_report" > "$lab_dir/logs/go-server.log" 2>&1 &
 go_server_pid=$!
 for _ in $(seq 1 160); do
@@ -207,7 +217,7 @@ done
 if [[ ! -s "$go_ready" ]]; then cat "$lab_dir/logs/go-server.log" >&2; echo "Go SPIRE cross-layer server did not become ready." >&2; exit 1; fi
 setpriv --reuid 2202 --regid 2202 --clear-groups \
   "$lab_dir/adae-spire-cross-layer" --mode client --socket "$agent_socket" \
-  --repo-root "$repo_root" --port "$go_port" --report-file "$go_client_report"
+  --repo-root "$worker_root" --port "$go_port" --report-file "$go_client_report"
 kill "$go_server_pid" 2>/dev/null || true
 wait "$go_server_pid" 2>/dev/null || true
 go_server_pid=""

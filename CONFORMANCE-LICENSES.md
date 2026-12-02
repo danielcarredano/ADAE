@@ -17,11 +17,18 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/revocation_event_v1.py`
 - `src/adae_conformance/revocation_event_v1.json`
 - `src/adae_conformance/revocation_request_v1.py`
+- `src/adae_conformance/revocation_epoch_chain_v1.py`
+- `src/adae_conformance/revocation_epoch_chain_v1.json`
+- `interop/go/testdata/revocation_epoch_chain_v1.json` (shared epoch/event snapshot inputs and expected decisions for the independent Go implementation)
+- `tests/test_revocation_epoch_chain.py`
+- `tests/test_revocation_epoch_chain_conformance.py`
+- `interop/go/revocation_epoch_chain_conformance_test.go`
 - `src/adae_conformance/revocation_request_v1.json`
 - `interop/go/testdata/revocation_request_v1.json` (shared signed request inputs and expected decisions for the independent Go implementation)
 - `interop/go/testdata/revocation_event_v1.json` (verbatim copy of the published signed revocation-event corpus)
 - `docs/revocation-event-conformance-v1.md`
 - `docs/revocation-request-conformance-v1.md`
+- `docs/revocation-epoch-chain-conformance-v1.md`
 - `tests/test_revocation_request_conformance.py`
 - `tests/test_revocation_event_conformance.py`
 - `interop/go/testdata/revocation_freshness_v1.json` (verbatim copy of the published revocation freshness corpus)

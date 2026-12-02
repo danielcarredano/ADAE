@@ -11,16 +11,17 @@ import (
 )
 
 type response struct {
-	Valid             *bool                               `json:"valid,omitempty"`
-	VerifiedIDs       []string                            `json:"verified_delegation_ids,omitempty"`
-	Reason            string                              `json:"reason,omitempty"`
-	Decision          string                              `json:"decision,omitempty"`
-	RevocationRequest *verifier.VerifiedRevocationRequest `json:"revocation_request,omitempty"`
+	Valid             *bool                                  `json:"valid,omitempty"`
+	VerifiedIDs       []string                               `json:"verified_delegation_ids,omitempty"`
+	Reason            string                                 `json:"reason,omitempty"`
+	Decision          string                                 `json:"decision,omitempty"`
+	RevocationRequest *verifier.VerifiedRevocationRequest    `json:"revocation_request,omitempty"`
+	EpochChain        *verifier.VerifiedRevocationEpochChain `json:"epoch_chain,omitempty"`
 }
 
 func main() {
 	inputPath := flag.String("input", "-", "request JSON file, or - for stdin")
-	profile := flag.String("profile", "delegation", "verification profile: delegation, revocation-freshness, revocation-event or revocation-request")
+	profile := flag.String("profile", "delegation", "verification profile: delegation, revocation-freshness, revocation-event, revocation-request or revocation-epoch-chain")
 	flag.Parse()
 	var input io.Reader = os.Stdin
 	if *inputPath != "-" {
@@ -90,8 +91,19 @@ func main() {
 		if err := encoder.Encode(response{Decision: "accept", RevocationRequest: &result}); err != nil {
 			fatal(err)
 		}
+	case "revocation-epoch-chain":
+		result, verifyErr := verifier.VerifyRevocationEpochChainJSON(raw)
+		if verifyErr != nil {
+			if err := encoder.Encode(response{Decision: "reject", Reason: verifyErr.Error()}); err != nil {
+				fatal(err)
+			}
+			os.Exit(2)
+		}
+		if err := encoder.Encode(response{Decision: "accept", EpochChain: &result}); err != nil {
+			fatal(err)
+		}
 	default:
-		fatal(fmt.Errorf("unsupported profile %q (use delegation, revocation-freshness, revocation-event or revocation-request)", *profile))
+		fatal(fmt.Errorf("unsupported profile %q (use delegation, revocation-freshness, revocation-event, revocation-request or revocation-epoch-chain)", *profile))
 	}
 }
 

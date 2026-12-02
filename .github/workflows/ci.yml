@@ -152,6 +152,9 @@ jobs:
       - name: Run open scoped revocation-request conformance suite
         run: adae-conformance --profile revocation-request --verbose --json-out build/adae-revocation-request-conformance.json --junit-out build/adae-revocation-request-conformance.xml
 
+      - name: Run open durable revocation epoch-chain conformance suite
+        run: adae-conformance --profile revocation-epoch-chain --verbose --json-out build/adae-revocation-epoch-chain-conformance.json --junit-out build/adae-revocation-epoch-chain-conformance.xml
+
       - name: Set up Go for the independent delegation verifier
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -188,6 +191,14 @@ jobs:
       - name: Fuzz the independent Go scoped revocation-request parser
         working-directory: interop/go
         run: go test -run='^$' -fuzz=FuzzRevocationRequestJSONNeverPanics -fuzztime=2s -parallel=2
+
+      - name: Verify all 16 independent Go revocation epoch-chain probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationEpochChainConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go revocation epoch-chain parser
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationEpochChainJSONNeverPanics -fuzztime=2s -parallel=2
 
       - name: Run live SPIRE Workload API, CA rollover and Go cross-layer verification
         shell: bash

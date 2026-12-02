@@ -1,6 +1,6 @@
 # Independent Go verifier (experimental 0.23 interoperability target)
 
-This is a separate Go implementation of ADAE's `adae-delegation/1` signed-chain, `adae-cross-layer-binding/1` identity-binding, `ada-revocation/1` signed-event verification/local cascade evaluation, `adae-revocation-ack/1` acknowledgement/freshness verification, and `adae-revocation-request/1` scoped revoker authorization profiles. It does not call or wrap the Python reference verifier. It uses Go's standard Ed25519 implementation, the pinned Go JCS implementation from `github.com/cyberphone/json-canonicalization` for RFC 8785 serialization, and the official `github.com/spiffe/go-spiffe/v2` SDK for X.509-SVID and JWT-SVID validation. The SPIFFE SDK is pinned to v2.9.0 to retain the repository's Go 1.25 toolchain compatibility.
+This is a separate Go implementation of ADAE's `adae-delegation/1` signed-chain, `adae-cross-layer-binding/1` identity-binding, `ada-revocation/1` signed-event verification/local cascade evaluation, `adae-revocation-ack/1` acknowledgement/freshness verification, `adae-revocation-request/1` scoped revoker authorization, and `adae.revocation-epoch-chain.v1` durable epoch/event chain verification profiles. It does not call or wrap the Python reference verifier. It uses Go's standard Ed25519 implementation, the pinned Go JCS implementation from `github.com/cyberphone/json-canonicalization` for RFC 8785 serialization, and the official `github.com/spiffe/go-spiffe/v2` SDK for X.509-SVID and JWT-SVID validation. The SPIFFE SDK is pinned to v2.9.0 to retain the repository's Go 1.25 toolchain compatibility.
 
 ## Run
 
@@ -13,13 +13,25 @@ go run ./cmd/adae-verify -input request.json
 cat revocation-probe.json | go run ./cmd/adae-verify --profile revocation-freshness
 cat revocation-event-probe.json | go run ./cmd/adae-verify --profile revocation-event
 cat revocation-request-probe.json | go run ./cmd/adae-verify --profile revocation-request
+cat epoch-chain-snapshot.json | go run ./cmd/adae-verify --profile revocation-epoch-chain
 # or
 cat request.json | go run ./cmd/adae-verify
 ```
 
-The CLI enforces an 8 MiB request limit and the parser limits JSON nesting to 64 levels. With the default `delegation` profile, the request JSON contains `chain`, `expected_root_issuer`, `audience`, `action`, `resource`, `trusted_root_keys`, and a deterministic `now` Unix timestamp. With `--profile revocation-freshness`, it accepts one expectation-free probe using protocol `adae-conformance/revocation-freshness/1`; with `--profile revocation-event`, it accepts one signed-event probe using `adae-conformance/revocation-event/1`; with `--profile revocation-request`, it accepts one scoped authorization request with a tenant authority subject map and complete scope-chain context. It emits a JSON result and exits 0 for accept, 2 for reject, or 1 for malformed/unsupported input or I/O.
+The CLI enforces an 8 MiB request limit and the parser limits JSON nesting to 64 levels. With the default `delegation` profile, the request JSON contains `chain`, `expected_root_issuer`, `audience`, `action`, `resource`, `trusted_root_keys`, and a deterministic `now` Unix timestamp. With `--profile revocation-freshness`, it accepts one expectation-free probe using protocol `adae-conformance/revocation-freshness/1`; with `--profile revocation-event`, it accepts one signed-event probe using `adae-conformance/revocation-event/1`; with `--profile revocation-request`, it accepts one scoped authorization request with a tenant authority subject map and complete scope-chain context; with `--profile revocation-epoch-chain`, it verifies an ordered one-snapshot export of the tenant epoch and event rows. It emits a JSON result and exits 0 for accept, 2 for reject, or 1 for malformed/unsupported input or I/O.
 
 The test suite runs the Go verifier against all 16 published delegation vectors and all 9 attenuation vectors, all **35 published revocation-freshness probes** (22 Ed25519 acknowledgement JWS and 13 database-derived watermark cases), and all **33 signed revocation-event probes** and all **22 shared scoped revocation-request probes**, plus parser, JCS, encoding and tamper regressions. Separate graph tests cover cascade depth, root/child delegation and key-dependency branch behavior, graph cycles and malformed references, tenant separation, duplicate JTI and post-verification event mutation. The live cross-layer tests create an ephemeral CA and SPIFFE X.509-SVID, perform an actual local mutual-TLS handshake, validate an RS256 JWT-SVID through the SPIFFE SDK, verify the three-hop delegation chain, and compare the resulting evidence digest with the shared Python/Go vector at `interop/vectors/cross-layer-binding-v1.json`. Negative tests exercise peer/SVID mismatch, bad SVID audience/signature/expiry, untrusted X.509 authority, invalid relay policy, terminal principal mismatch, action/resource escalation and missing TLS verification evidence.
+
+## Durable revocation epoch-chain verifier
+
+The Go implementation verifies the durable `ada_revocation_epochs` and `ada_revocation_events` snapshot: contiguous epochs from one, null genesis link, previous-event digest equality, unique lowercase SHA-256 event digests, exact event-row parity, ordered rows and tenant isolation. It emits the current epoch, head digest, event count and a JCS-derived chain digest. The shared 16-case corpus is `testdata/revocation_epoch_chain_v1.json`; accepted cases compare the complete Go result with the Python reference chain digest.
+
+```bash
+go test -run '^TestPublishedRevocationEpochChainConformance$' -count=1 -v ./...
+go run ./cmd/adae-verify --profile revocation-epoch-chain -input epoch-chain-snapshot.json
+```
+
+The strict input is `{tenant_id, epochs, events}`. Use `PostgresLedger.get_revocation_epoch_chain()` to obtain a one-statement MVCC snapshot; `snapshot.as_json()` is the exact CLI input. This verifies the supplied snapshot's internal consistency, not the honesty of its database source, consumer application, or linearizability with a concurrent side effect.
 
 ## Scoped revocation-request verifier
 

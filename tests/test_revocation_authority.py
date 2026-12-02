@@ -128,6 +128,7 @@ def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree
 
     from ada_ledger.postgres import LedgerRejected, PostgresLedger, ReplayDetected
     from ada_ledger.revocation_authority import RevocationScopeError as ScopeError
+    from ada_ledger.revocation_delivery import verify_revocation_epoch_chain
 
     async def run():
         ledger = PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=3)
@@ -189,6 +190,13 @@ def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree
                           chain=chain, tenant=tenant)
             event = await ledger.append_scoped_revocation(tenant_id=tenant, scope_chain=chain, signed_request=jws)
             assert event["epoch"] == 1
+            snapshot = await ledger.get_revocation_epoch_chain(tenant_id=tenant)
+            assert set(snapshot.as_json()) == {"tenant_id", "epochs", "events"}
+            verified_history = verify_revocation_epoch_chain(
+                tenant_id=tenant, epochs=snapshot.epochs, events=snapshot.events
+            )
+            assert verified_history.current_epoch == 1
+            assert verified_history.head_digest == event["event_digest"]
             with pytest.raises(ReplayDetected):
                 await ledger.append_scoped_revocation(tenant_id=tenant, scope_chain=chain, signed_request=jws)
             with psycopg.connect(DSN) as conn:
@@ -203,6 +211,13 @@ def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree
                 tenant_id=tenant,
                 signed_request=request(admin, "tenant:admin", "executor", principal_subject_digest(consumer),
                                        authority="tenant", tenant=tenant))
+            snapshot = await ledger.get_revocation_epoch_chain(tenant_id=tenant)
+            assert set(snapshot.as_json()) == {"tenant_id", "epochs", "events"}
+            verified_history = verify_revocation_epoch_chain(
+                tenant_id=tenant, epochs=snapshot.epochs, events=snapshot.events
+            )
+            assert verified_history.current_epoch == 2
+            assert verified_history.event_count == 2
         finally:
             await ledger.close()
 
