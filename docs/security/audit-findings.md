@@ -3,7 +3,7 @@
 **Repository:** `shshhsdans-alt/New-project-`
 **Audit branch:** `milestone/audit-hardening-v1`
 **Base:** PR #9 head `5c007e8d6b53845b40b2bfc8e7ba807484f4fa1cc39ad7ce082d2a0a819c5e0e`
-**Verified source commit:** `4ca7dd4`
+**Verified source commit:** `5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758`
 **Date:** 2026-12-02
 **Mode:** source review, read-only live Supabase catalog inspection, and isolated local tests. No production DDL, deployment, merge, or data write was performed.
 
