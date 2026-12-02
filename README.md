@@ -1,56 +1,93 @@
-# Agent Delegation Attestation Engine — Ledger and Trust Adapters
+# ADAE — Agent Delegation Attestation Engine
 
-This repository contains the Agent Delegation Attestation Engine (ADAE): a delegated-authority verification service, PostgreSQL-backed revocation and acceptance ledger, MCP authorization gateway, tool-execution enforcement boundary, reference simulators, and an independently verifiable evidence workflow. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
+[![CI](https://github.com/shshhsdans-alt/New-project-/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shshhsdans-alt/New-project-/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/shshhsdans-alt/New-project-/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/shshhsdans-alt/New-project-/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/shshhsdans-alt/New-project-/badge)](https://scorecard.dev/viewer/?uri=github.com/shshhsdans-alt/New-project-)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## Transaction model
+> **Status: alpha (0.x).** APIs, SQL and wire formats may change before 1.0. ADAE has **not** had an independent security audit. Known gaps are listed honestly in the [threat model](docs/threat-model.md#7-residual-risks). Do not use it as the only control in front of money, production infrastructure or regulated data.
 
-`PostgresLedger.consume_bundle()` performs one call to `public.ada_consume_action_bundle_v3` and requires the authenticated workload `consumer_id`. The PostgreSQL function is the atomic commit boundary. It shares a tenant-scoped advisory lock with revocation writes, requires exact acknowledgements for every current revocation epoch, rechecks the SVID and signed nonce expiry under that lock, consumes the tenant-scoped one-time nonce, locks action-chain heads in deterministic order, persists signed call/spend ceilings on first use, enforces cumulative ceilings across verifier instances, appends action receipts, and stores evidence and verification records. The existing audit trigger appends the audit event.
+## What it is
 
-Any error rolls back all writes made by that function invocation. The database, not process-local Python state, arbitrates concurrent workers.
+ADAE decides, at the moment an AI agent tries to act, whether that exact request is backed by unbroken, unrevoked and sufficiently narrow authority from a principal you trust, and records evidence that a third party can check later. It verifies Ed25519-signed multi-hop delegation chains (`adae-delegation/1`) in which every hop can only narrow scope and budgets, binds the caller's workload identity (SPIFFE / mTLS, OAuth, RFC 9421 HTTP signatures) to the delegated principal, enforces revocation and budgets atomically per request in PostgreSQL, gates tool execution with one-time receipts, and exports evidence for offline verification. It ships as a Python library (`ada_ledger`), a PostgreSQL schema, an MCP (Model Context Protocol) authorization gateway, and normative specifications with JSON Schemas.
 
-## Security boundary
+## Design goals and honest status
 
-The calling verifier must complete signature verification, issuer/trust-anchor validation, principal authorization, capability attenuation, SVID signature/tenant/audience validation, and revocation JWS verification before calling the ledger. A five-second database freshness preflight rejects stale consumers early; the v3 SQL function then rechecks every exact event acknowledgement under the same tenant lock as revocation append, so the final action/revocation ordering is enforced by PostgreSQL. The service-role database credential is backend-only and must never be shipped to a client. The SQL function is `SECURITY INVOKER`, and execution is granted only to `service_role`.
+| # | Goal | Status on `main` |
+|---|---|---|
+| G1 | **Dual-layer binding**: bind the network identity (mTLS peer / SPIFFE ID) and the application identity (delegated principal) of every request | **Partial.** Implemented and tested as a library (`verify_cross_layer_binding`); not yet enforced on the MCP request path, and access tokens are not yet sender-constrained. Wiring is in progress. |
+| G2 | **Multi-hop scope attenuation**: each hop can only narrow audience, actions, resources, validity, depth, calls and spend | **Implemented** in `delegation.py` and enforced on the enterprise MCP path, with budgets counted atomically against every ancestor. Closing the low-level HTTP-bundle path gap is in progress. |
+| G3 | **Per-request, fail-closed revocation**, including on keep-alive / streaming connections | **Partial.** Delegation revocation is checked per request under the same database lock as acceptance, independent of connection lifetime, and fails closed when a consumer is stale. Key and identity revocation at acceptance/execution is in progress. |
+| G4 | **Independent (non-self-attested) provenance** | **Not yet.** Correct RFC 9162 Merkle proofs and checkpoint code exist, but evidence is unsigned, the log is not written on acceptance, and there are no external witnesses. |
+| G5 | **Cross-organisation liability binding** | **Partial.** Dual-signature responsibility records (delegator statement + delegatee acceptance) are implemented and tested as a library; not yet required at acceptance; not a legal instrument. |
 
-The nonce is a tenant-scoped, one-time replay/idempotency token with a maximum ten-minute lifetime. Generate it with a cryptographically secure random source and bind it to the signed request context. Expired nonce rows require a controlled retention/partitioning policy; do not grant clients DELETE access to the append-only ledger.
+The detailed reasoning, residual risks and planned fixes are in [`docs/threat-model.md`](docs/threat-model.md). The standards mapping is in [`docs/standards-alignment.md`](docs/standards-alignment.md) (alignment, not certification).
 
-## HTTP request signatures (RFC 9421)
+## Quickstart
 
-The HTTP evidence adapter uses the RFC 9421 implementation pinned at http-message-signatures 3.0.0. It signs the request method, authority, target URI, Content-Type, and Content-Digest. The body digest is generated and verified against the exact encoded body bytes. Signing can be delegated to the existing Ed25519 KMS provider using the library's prepare/apply interface, so the private key stays in KMS.
+Requirements: Docker with Compose v2.
 
-Each signature carries a short-lived created/expires window, application tag, immutable key ID, and per-request nonce. The verifier returns the verified nonce but does not mark it consumed. The preferred PostgresLedger entrypoint verifies the workload's JWT-SVID against a tenant-authenticated SPIFFE bundle, resolves active executor signing keys whose trust-anchor subject equals that SPIFFE ID and key type is executor, verifies the HTTP signature, compares the JCS body to the exact action/delegation bundle, and passes the HTTP nonce into the transactional action-ledger acceptance function. This binds the signing key to the workload identity and makes signature replay and action acceptance one database transaction. TLS is still required; signatures provide integrity/authenticity, not confidentiality.
+```bash
+git clone https://github.com/shshhsdans-alt/New-project-.git adae && cd adae
+make quickstart
+```
 
-~~~python
-from ada_ledger import sign_http_message, verify_jwt_svid
+This starts PostgreSQL 17 with `pgcrypto` in the `extensions` schema (the production Supabase layout), applies the baseline schema and every migration exactly once, and runs the demo at <http://127.0.0.1:8765>. Without `make`:
 
-# Agent side: sign the exact bytes that will be transmitted.
-sign_http_message(prepared_request, body=body, signer=executor_kms_signer,
-                  nonce=one_time_nonce, created=created_at, expires=expires_at)
+```bash
+docker compose up -d --wait db      # PostgreSQL 17 on 127.0.0.1:55432
+docker compose run --rm migrate     # baseline + migrations, idempotent
+docker compose up demo              # http://127.0.0.1:8765
+```
 
-# API side: verify the SVID with the tenant's authenticated SPIFFE bundle.
-verified_svid = verify_jwt_svid(
-    svid_token, trust_domain=trust_domain, bundle=trusted_bundle,
-    audience="adae-action-api",
-)
-await ledger.verify_and_consume_http_bundle(
-    message=prepared_request, body=body, verified_svid=verified_svid,
-    tenant_id=tenant_id, actions=actions, delegations=delegations,
-    evidence=evidence, verification=verification,
-)
-~~~
+Then, from a Python 3.11+ virtual environment:
 
-## Delegator-bound multi-hop delegation
+```bash
+make install       # pip install -e ".[test]" plus ruff and jsonschema
+make test-pg       # full suite (223 tests) against the quickstart database
+make schema-check  # delegation JSON Schema vs. the reference verifier
+make clean         # stop and delete the database volume
+```
 
-The first application-layer delegation profile is specified in `docs/protocol-profile-adae-delegation-v1.md`, with a JSON Schema at `schemas/delegation-envelope-v1.schema.json`. The `ada_ledger.delegation` module provides a reference Ed25519 verifier and signing helper for the `adae-delegation/1` envelope.
+What the demo is and is not: the dashboard, its ledger and its payment/cloud executors are **in-memory simulations** (`docs/enterprise-demo-v1.md`). They move no money and touch no cloud. The demo has no authentication; keep it on `127.0.0.1`. The PostgreSQL container is there so you can inspect the real schema (`make psql`) and run the integration tests. Known issue: on this production-style layout, `ada_complete_action_execution_v1` fails because migration 006 calls an unqualified `digest()`; the fix is in progress.
 
-Each child is signed by the exact public key delegated to it by its parent. The child binds the complete signed parent envelope by digest and must attenuate audience, actions, resources, validity, hop depth, call ceiling, spend ceiling, and currency. The verifier requires an out-of-band root key and expected root principal, and checks the requested audience, action, and resource at every hop.
+## Documentation
+
+| Topic | Document |
+|---|---|
+| Delegation envelope (normative) | [`docs/protocol-profile-adae-delegation-v1.md`](docs/protocol-profile-adae-delegation-v1.md), [`schemas/delegation-envelope-v1.schema.json`](schemas/delegation-envelope-v1.schema.json) |
+| Cross-layer (network + application) binding | [`docs/cross-layer-binding-v1.md`](docs/cross-layer-binding-v1.md), [`schemas/cross-layer-binding-v1.schema.json`](schemas/cross-layer-binding-v1.schema.json) |
+| Responsibility / liability binding | [`docs/responsibility-binding-v1.md`](docs/responsibility-binding-v1.md), [`schemas/responsibility-binding-v1.schema.json`](schemas/responsibility-binding-v1.schema.json) |
+| Revocation delivery and outbox | [`docs/revocation-delivery-v1.md`](docs/revocation-delivery-v1.md), [`docs/revocation-outbox-v1.md`](docs/revocation-outbox-v1.md) |
+| Merkle transparency | [`docs/merkle-transparency-v1.md`](docs/merkle-transparency-v1.md) |
+| Persistence and migrations | [`docs/distributed-persistence-v1.md`](docs/distributed-persistence-v1.md), [`database/baselines/README.md`](database/baselines/README.md) |
+| MCP gateway and authorization engine | [`docs/mcp-integration-v1.md`](docs/mcp-integration-v1.md), [`docs/enterprise-authorization-engine-v1.md`](docs/enterprise-authorization-engine-v1.md) |
+| Execution enforcement | [`docs/execution-enforcement-v1.md`](docs/execution-enforcement-v1.md) |
+| Production host integration | [`docs/production-host-integration-v1.md`](docs/production-host-integration-v1.md), [`infra/aws/kms-ed25519-signing-key.yaml`](infra/aws/kms-ed25519-signing-key.yaml) |
+| Demo | [`docs/enterprise-demo-v1.md`](docs/enterprise-demo-v1.md) |
+| Threat model / standards | [`docs/threat-model.md`](docs/threat-model.md), [`docs/standards-alignment.md`](docs/standards-alignment.md) |
+| Project | [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`RELEASING.md`](RELEASING.md) |
+
+## Security boundary (read before integrating)
+
+- **Use the verified path.** `PostgresMcpAuthorizationBackend.authorize_action` verifies the full delegation chain against tenant root keys, checks revocation of every ancestor, applies tenant policy and budgets, and reserves the action atomically. The lower-level `PostgresLedger.verify_and_consume_http_bundle` / `consume_bundle` authenticate the *caller* but **accept caller-supplied delegation digests and ceilings without verifying the chain or delegation revocation**. Only call them after doing that verification yourself; a single verified acceptance API is in progress.
+- **Chain verification is not authorization.** `verify_delegation_chain` proves cryptographic continuity and static attenuation only. You must also bind the caller to the final delegatee, check live revocation, prevent replay, consume budgets atomically and require executor receipts ([spec §7](docs/protocol-profile-adae-delegation-v1.md#7-relying-party-obligations-beyond-chain-verification)).
+- **Trust inputs are yours.** Root keys, SPIFFE bundles, OIDC issuers/JWKS and relay policies must come from authenticated configuration, never from request content.
+- **Tenant identity.** The MCP path takes `tenant_id` from a verified token claim. Make sure users cannot influence that claim at your IdP.
+- **Database credentials** (`service_role`, RDS IAM) are backend-only. SQL RPCs are granted to `service_role` only. Use `sslmode=verify-full`.
+
+## Components
+
+### Delegator-bound multi-hop delegation
+
+Each child envelope is signed by the exact public key its parent delegated, binds the complete signed parent by digest, and must attenuate audience, actions, resources, validity, hop depth, call ceiling, spend ceiling and currency. The verifier requires an out-of-band root key and root principal and checks the requested audience, action and resource at every hop.
 
 ```python
 from ada_ledger import verify_delegation_chain
 
 verified_ids = verify_delegation_chain(
     chain,
-    trusted_root_keys={"root-kid": root_public_jwk},
+    trusted_root_keys={"root-kid": root_public_jwk},   # keys for this root issuer only
     expected_root_issuer="org:example",
     expected_audience="payments-api",
     required_action="payment:read",
@@ -58,176 +95,93 @@ verified_ids = verify_delegation_chain(
 )
 ```
 
-This verifier establishes cryptographic continuity and static attenuation only. The request path must still authenticate network peers, bind the transport identity to the application principal, enforce live revocation state and replay protection, atomically consume budgets, and require terminal executor receipts. Do not treat successful chain verification alone as permission to execute an action.
+### Dual-layer network and application identity binding
 
-## Cascading revocation
-
-Signed revocation objects support the ADAE registry's subject types while preserving the existing `trust_anchor_key` default for backward compatibility. The `ada_ledger.revocation_graph` module evaluates already-verified revocation payloads against a delegation-parent graph and a key/workload dependency index. A revoked parent invalidates descendants; a revoked child does not invalidate its parent or unrelated siblings.
-
-```python
-from ada_ledger import compute_revocation_cascade
-
-effective = compute_revocation_cascade(
-    delegation_parents=parent_digest_by_child,
-    dependency_index=dependent_delegations_by_identity_digest,
-    verified_revocations=verified_revocation_payloads,
-    tenant_id=tenant_id,
-    now_epoch=current_unix_time,
-)
-```
-
-The dependency graph must be built from verified signed delegation and identity records. Pass only payloads returned by `verify_revocation_jws`; the graph evaluator itself does not verify JWS signatures. The graph evaluator is deterministic local evaluation. The revocation layer adds consumer-signed exact-epoch acknowledgements, a registered consumer/key registry, a durable per-consumer outbox, strict epoch ordering, leased `SKIP LOCKED` claims, exponential retry with jitter, dead-letter handling, operator requeue, and queue-health metrics. Action acceptance remains fail-closed through the atomic v3 action/revocation lock. See `docs/revocation-delivery-v1.md` and `docs/revocation-outbox-v1.md`. The library supplies the coordinator and database state, but a scheduled worker process, outbound transport adapters, registration approval workflow and independent witnesses still need deployment.
-
-## Dual-layer network and application identity binding
-
-The `ada_ledger.binding` module binds the immediate authenticated transport peer to a separately verified application delegation. It requires the transport peer SPIFFE ID and connection ID from the live mTLS adapter, a JWT-SVID verified against an authenticated SPIFFE bundle, the application delegation chain, and a versioned server-side relay policy. The application principal is derived from the final delegation node; it is never accepted as a caller-supplied identity.
+`verify_cross_layer_binding` requires the transport peer SPIFFE ID and connection ID from the live mTLS adapter, a JWT-SVID verified against an authenticated SPIFFE bundle, the delegation chain, and a versioned server-side relay policy. The application principal is derived from the final delegation, never accepted from the caller. Include the resulting `binding_digest` in the body protected by the RFC 9421 signature. This module does not terminate TLS or extract certificate SANs. See [`docs/cross-layer-binding-v1.md`](docs/cross-layer-binding-v1.md).
 
 ```python
 from ada_ledger import verify_cross_layer_binding
 
 binding = verify_cross_layer_binding(
-    transport_peer_spiffe_id=tls_peer_spiffe_id,
-    transport_connection_id=tls_connection_id,
-    verified_svid=verified_workload_svid,
-    expected_svid_audience="adae-gateway",
-    delegation_chain=chain,
-    trusted_root_keys=trusted_root_keys,
-    expected_root_issuer="org:example",
-    application_audience="payments-api",
-    action="payment:read",
-    resource="account:123",
-    relay_policy=server_side_relay_policy,
-    relay_policy_id="prod-relay-policy",
-    relay_policy_version="12",
+    transport_peer_spiffe_id=tls_peer_spiffe_id, transport_connection_id=tls_connection_id,
+    verified_svid=verified_workload_svid, expected_svid_audience="adae-gateway",
+    delegation_chain=chain, trusted_root_keys=trusted_root_keys, expected_root_issuer="org:example",
+    application_audience="payments-api", action="payment:read", resource="account:123",
+    relay_policy=server_side_relay_policy, relay_policy_id="prod-relay-policy", relay_policy_version="12",
 )
 ```
 
-A gateway may carry an application principal different from its own network identity only when that exact pair is authorized by the relay policy. The resulting binding digest should be included in the exact request body protected by the existing RFC 9421 HTTP Message Signature path. This module does not implement TLS, extract certificate SANs, or provide an unforgeable Python object boundary; callers must supply the peer identity from the live TLS adapter and the SVID object from the trusted verifier. See `docs/cross-layer-binding-v1.md` and `schemas/cross-layer-binding-v1.schema.json`.
+### HTTP request signatures (RFC 9421)
 
-## Merkle transparency and witness checkpoints
+Built on `http-message-signatures` 3.0.0. Covers method, authority, target URI, Content-Type and Content-Digest (verified against the exact body bytes), with a short created/expires window, application tag, immutable key ID and per-request nonce. Signing can be delegated to the AWS KMS Ed25519 signer so the private key stays in KMS. The ledger entrypoint verifies the workload's JWT-SVID, resolves the executor key bound to that SPIFFE ID, verifies the signature, compares the JCS body to the bundle, and consumes the nonce in the same transaction as acceptance. TLS is still required; signatures provide integrity and authenticity, not confidentiality.
 
-`src/ada_ledger/transparency.py` provides JCS-bound Merkle leaves, inclusion and consistency proofs, quorum-signed checkpoints, unique witness-key enforcement, and checkpoint chaining/monotonicity checks. See `docs/merkle-transparency-v1.md`. This is a reference implementation; no independent witness services or external checkpoint stores have been deployed, so it is not yet independently anchored provenance.
+```python
+from ada_ledger import sign_http_message, verify_jwt_svid
 
-## Distributed persistence for delegation and revocation
+sign_http_message(prepared_request, body=body, signer=executor_kms_signer,
+                  nonce=one_time_nonce, created=created_at, expires=expires_at)
+verified_svid = verify_jwt_svid(svid_token, trust_domain=trust_domain,
+                                bundle=trusted_bundle, audience="adae-action-api")
+```
 
-`migrations/202611300002_distributed_delegation_revocation_transparency.sql` adds eight tenant-scoped append-only tables for delegation graph edges, cross-layer hop receipts, dual-signature responsibility records, monotonic revocation epochs/events, propagation acknowledgements, Merkle leaves, and witness checkpoints. `PostgresLedger` exposes typed append methods plus ordered pending-event and freshness queries. Migration 003 makes acknowledgement epoch binding exact. Migration 004 installs `ada_consume_action_bundle_v3`, which shares a tenant-scoped transaction advisory lock with revocation appends and refuses to consume the nonce or action receipt until the authenticated workload has acknowledged every current epoch. It also rechecks the request nonce and SVID expiry after obtaining the lock.
+### Revocation
 
-Migration 005 adds a tenant-scoped consumer registry and public-key lifecycle, durable outbox fan-out for active consumers, `FOR UPDATE SKIP LOCKED` leases, strict per-consumer epoch ordering, bounded retry/backoff, dead-letter state, append-only attempt history, operator requeue and queue-health queries. `RevocationPropagationWorker` loads the registered acknowledgement keys when no external key map is supplied, verifies the revocation event and consumer acknowledgement, and completes each outbox lease before claiming the next epoch. `RevocationWorkerService` adds a supervised async polling loop across tenant workers with bounded concurrency, per-tenant failure isolation, metrics callbacks and graceful `asyncio.Event` shutdown. The host still supplies the transport adapters, tenant worker configuration and process supervisor. Service-role credentials have SELECT-only access to queue tables; mutation occurs through restricted RPCs. PostgreSQL stores exact signed evidence but does not verify JWS signatures itself. See `docs/distributed-persistence-v1.md`, `docs/revocation-delivery-v1.md` and `docs/revocation-outbox-v1.md`.
+Signed revocation objects (compact JWS, EdDSA) cover the ADAE subject types. `compute_revocation_cascade` evaluates already-verified revocations against a delegation-parent graph: a revoked parent invalidates descendants; a revoked child does not affect its parent or siblings. Delivery uses monotonic per-tenant epochs, consumer-signed exact-epoch acknowledgements, a durable per-consumer outbox with `FOR UPDATE SKIP LOCKED` leases, retry with jitter, dead-lettering and operator requeue (`RevocationPropagationWorker`, `RevocationWorkerService`). Action acceptance (`ada_consume_action_bundle_v3`) shares a tenant advisory lock with revocation append and refuses to proceed until the consumer has acknowledged every current epoch. The host supplies transport adapters, worker configuration and a process supervisor. See [`docs/revocation-delivery-v1.md`](docs/revocation-delivery-v1.md) and [`docs/revocation-outbox-v1.md`](docs/revocation-outbox-v1.md).
 
-## Responsibility and acceptance binding
+### MCP authorization gateway and execution enforcement
 
-The initial responsibility-binding protocol and JSON Schema are published in `docs/responsibility-binding-v1.md` and `schemas/responsibility-binding-v1.schema.json`. The profile binds a delegator's signed statement to an exact delegation digest, terms digest/version, authority basis, permitted and prohibited actions, resources, obligations, and validity interval. The delegatee separately signs acceptance of the exact statement digest.
+The optional `mcp` extra provides an OAuth-protected MCP resource server (official MCP Python SDK v2) exposing `adae_authorize_action`, `adae_check_revocation` and `adae_execute_action` over Streamable HTTP, with protected-resource metadata and per-tool scopes. Tenant and subject are derived from verified bearer-token claims. `adae_execute_action` re-verifies the durable receipt at the tool boundary (action and parameter digests, audience/resource, executor SPIFFE identity, full ancestry, revocation) and records a one-time claim before any adapter runs; attempts move only from `claimed` to `succeeded`, `failed` or `indeterminate`. ADAE does not claim exactly-once effects against remote APIs. Install with `pip install '.[mcp]'`. See [`docs/mcp-integration-v1.md`](docs/mcp-integration-v1.md), [`docs/enterprise-authorization-engine-v1.md`](docs/enterprise-authorization-engine-v1.md) and [`docs/execution-enforcement-v1.md`](docs/execution-enforcement-v1.md).
 
-The Python reference signer/verifier now verifies both Ed25519 signatures against trusted principal-to-key bindings, checks the exact signed delegation hop, tenant and authority-basis context, current terms digest/version, and scope attenuation. The verifier returns an evidence result only; callers must still enforce revocation, live policy, budgets, and executor binding. It does not determine legal capacity or enforceability. See `src/ada_ledger/responsibility.py`, `docs/responsibility-binding-v1.md`, and `schemas/responsibility-binding-v1.schema.json`.
+### Responsibility binding
 
-## Interoperability adapters
+A delegator signs a statement bound to one exact delegation digest, terms digest/version, authority basis, permitted and prohibited actions, resources, obligations and validity; the delegatee separately signs acceptance of that exact statement. The verifier returns evidence, not authorization, and does not establish legal capacity or enforceability. See [`docs/responsibility-binding-v1.md`](docs/responsibility-binding-v1.md).
 
-**SPIFFE:** the first interop adapter parses stable SPIFFE IDs and validates JWT-SVIDs against an explicitly supplied, already-trusted SPIFFE bundle. It enforces the SPIFFE ID URI constraints, the JWT-SVID compact-JWS header restrictions, the required subject/audience/expiration claims, the trust-domain match, duplicate-free compact JWS JSON, and the bundle key use marker (jwt-svid). The current verifier supports the classic RSA, ECDSA, and RSA-PSS algorithm families; it does not yet support the ML-DSA algorithms listed in the latest SPIFFE JWT-SVID specification. The adapter does not discover trust bundles from untrusted token content; trust-domain-to-bundle association and bundle freshness remain operator-controlled.
+### Merkle transparency
 
-**OAuth 2.0 Token Exchange (RFC 8693):** the context parser extracts the subject, current actor, nested prior actors, authorized-actor (may_act), audience, and scopes from claims that have already been cryptographically verified. Nested prior actors are preserved for audit history only; the RFC says they are not to be used for access-control decisions. The parser itself does not validate or authorize tokens.
+`transparency.py` provides JCS-bound leaves, RFC 9162 inclusion and consistency proofs, quorum-signed checkpoints with unique witness keys, and checkpoint monotonicity checks. It is a reference implementation: no independent witnesses or external checkpoint stores are deployed, so it is not yet independent provenance. See [`docs/merkle-transparency-v1.md`](docs/merkle-transparency-v1.md).
 
-**WIMSE:** as of 30 November 2026, the working group lists active drafts including architecture -09, identifier -04, workload credentials -03, and workload proof token -02. These are Internet-Drafts, not finalized RFCs, and may change; this release records alignment targets only and does not claim WIMSE conformance. A wire adapter should be versioned to the exact draft when the format stabilizes.
+### Canonical JSON
 
-~~~python
-from ada_ledger import parse_spiffe_id, verify_jwt_svid, extract_oauth8693_context
+All signed and hashed JSON uses RFC 8785 JCS through the pinned `jcs` 0.3.0, behind a strict input profile that rejects duplicate properties, invalid surrogates, non-finite numbers, non-string keys and non-JSON types. Use canonical bytes, not `json.dumps(sort_keys=True)`. Keep identifiers and large exact amounts as strings when they exceed IEEE-754 safe integers. RFC 8785 is Informational; ADAE implements its algorithm and claims no standards-track certification.
 
-identity = parse_spiffe_id("spiffe://example.org/ns/prod/agent")
-# bundle must be authenticated and pinned to identity.trust_domain
-verified_svid = verify_jwt_svid(token, trust_domain="example.org", bundle=bundle, audience="adae")
-# Only call this after verifying the OAuth token's signature and claims.
-delegation = extract_oauth8693_context(verified_oauth_claims)
-~~~
+### Trust-anchor lifecycle
 
-## MCP authorization and revocation gateway
+Tenant-scoped trust anchors go through proposal, one-time Ed25519 proof-of-possession, independent approval, activation, rotation overlap, suspension and signed revocation. Rotation is two-person: the proposer cannot approve or activate their own anchor. Thumbprints use RFC 7638. The Supabase adapter (`SupabaseAccessTokenVerifier`) accepts only asymmetric ES256/RS256 access tokens via the project JWKS and derives the actor from the verified `sub`; projects still on HS256 fail closed.
 
-The optional `mcp` extra provides an OAuth-protected Model Context Protocol resource server using the official MCP Python SDK v2. `ada_ledger.mcp_server.create_adae_mcp_server` exposes `adae_authorize_action` and `adae_check_revocation` over Streamable HTTP, publishes protected-resource metadata, derives tenant and subject from verified bearer-token claims, and applies per-tool scopes.
+### Interoperability adapters
 
-`ada_ledger.enterprise_authorization.PostgresMcpAuthorizationBackend` is the concrete backend. It resolves active tenant root-authority keys and principal capability policy from PostgreSQL, verifies the full Ed25519 delegation chain, checks every ancestor against legacy and monotonic revocation records, enforces the registered executor's fresh revocation watermark, applies signed call/spend ceilings, and reserves the action atomically with its revoked-chain check under the same tenant advisory lock. An allowed result includes the durable action JTI and digest receipt. The downstream executor must still enforce that receipt at the external side-effect boundary; ADAE does not itself complete a payment or cloud operation.
+- **SPIFFE:** SPIFFE ID parsing and JWT-SVID validation against an explicitly supplied, already-trusted bundle (RSA, ECDSA, RSA-PSS; ML-DSA not yet supported). No key discovery from token content.
+- **OAuth 2.0 Token Exchange (RFC 8693):** extracts subject, actor chain, `may_act`, audience and scopes from **already verified** claims. Nested prior actors are kept for audit only, as the RFC requires.
+- **WIMSE:** the IETF WIMSE drafts are alignment targets only; ADAE claims no WIMSE conformance.
 
-Install with `pip install '.[mcp]'`. See `docs/mcp-integration-v1.md` and `docs/enterprise-authorization-engine-v1.md` for the host wiring, policy/trust schema assumptions, SVID requirements, and remaining deployment boundaries. No live MCP service or production AWS/Supabase resource is provisioned by importing the package.
+### AWS KMS Ed25519 signing
 
-## Tool execution enforcement and replay prevention
+The `aws-kms` extra provides `KmsEd25519Signer`: it validates key spec (`ECC_NIST_EDWARDS25519`), usage and state, signs with `ED25519_SHA_512` and `MessageType=RAW`, and refuses messages over 4096 bytes rather than switching to Ed25519ph. The CloudFormation template [`infra/aws/kms-ed25519-signing-key.yaml`](infra/aws/kms-ed25519-signing-key.yaml) creates such a key with a least-privilege key policy (admin cannot sign; signer can only `Sign` with pure Ed25519 / RAW). It is not deployed by this package; KMS keys and calls are billable. KMS Ed25519 keys do not rotate automatically: rotate by creating a new key with a new `kid`, onboarding it as a trust anchor, overlapping, switching issuance, and revoking the old key after the maximum credential lifetime.
 
-ADAE 0.16.0 adds a separate `adae_execute_action` MCP tool that verifies the actual durable receipt at the tool boundary before any adapter can run. The executor derives tenant, subject and OAuth client from the verified token; it rechecks the action and parameter JCS/SHA-256 digests, verification evidence, resource/audience binding, executor SPIFFE workload identity and complete delegation ancestry. PostgreSQL serializes the one-time claim against revocation under the same tenant advisory lock. A unique execution-attempt key makes receipt replay fail closed across workers and process restarts.
+### Production host runtime
 
-Migration 006 adds immutable receipt context, one-time execution attempts, and append-only hash-linked outcome events. A committed claim precedes downstream invocation. The only permitted attempt transition is `claimed` to `succeeded`, `failed`, or `indeterminate`. ADAE deliberately does not claim exactly-once effects against arbitrary remote APIs: a crash or uncertain downstream response remains non-retryable until reconciled with the downstream system using the stable idempotency key. See `docs/execution-enforcement-v1.md`.
+`ada_ledger.host_runtime` composes a fixed-issuer OIDC/JWKS verifier (pinned JWKS URL and algorithm allowlist), a refreshing SPIFFE JWT-SVID provider, and `PostgresLedger.assert_runtime_schema_ready()` (PostgreSQL 15+, TLS, required relations and RPCs) before building the MCP app. Production composition rejects the local simulators and requires customer-owned executors. The `aws-rds` extra mints a fresh RDS IAM token per connection and requires `sslmode=verify-full`. See [`docs/production-host-integration-v1.md`](docs/production-host-integration-v1.md).
 
-`PaymentReferenceExecutor` performs a synthetic payment in local memory; `CloudOperationReferenceExecutor` mutates only `sim://` resources. Neither calls a processor, bank, AWS, Azure or GCP. Run `python -m ada_ledger.demo --host 127.0.0.1 --port 8765` for the administrator dashboard and revocation drill. Export the evidence bundle and verify it offline with `adae-verify-evidence <bundle.json>`. The runnable demo uses an in-memory fixture identity/ledger and is not a production service. See `docs/enterprise-demo-v1.md`.
-
-## Canonical JSON and evidence digests
-
-All digest and signature payloads that require canonical JSON use RFC 8785 JSON Canonicalization Scheme through the pinned jcs 0.3.0 implementation. The ADAE wrapper rejects duplicate JSON properties, invalid Unicode surrogates, non-finite numbers, non-string object keys, and non-JSON Python types before canonicalization. It preserves array order and does not normalize Unicode. Object keys are ordered by UTF-16 code units, and number output follows ECMAScript IEEE-754 serialization.
-
-Use canonical JSON bytes—not Python json.dumps(sort_keys=True)—as the input to hashes and signatures. Keep identifiers and exact high-precision amounts as JSON strings when they cannot be represented safely as IEEE-754 numbers. The RFC 8785 document is Informational, not an IETF Standards Track RFC; the implementation is aligned to its JCS algorithm, not a claim of standards-track certification.
-
-~~~python
-from ada_ledger import canonicalize_json, sha256_json
-
-payload_bytes = canonicalize_json({"action": "transfer", "amount_minor": "9007199254740993"})
-payload_digest = sha256_json({"action": "transfer", "amount_minor": "9007199254740993"})
-~~~
-
-## Trust-anchor lifecycle
-
-The trust adapter implements tenant-scoped trust-anchor proposal, one-time Ed25519 proof-of-possession challenges, independent approval, activation, rotation overlap, suspension, and signed revocation. Public-key thumbprints use the RFC 7638 JWK thumbprint member set. Revocation objects are compact JWS using EdDSA and bind the issuer, tenant, key digest, reason, effective time, expiry, and unique JTI.
-
-~~~python
-from ada_ledger import SupabaseAccessTokenVerifier, TrustAnchorLifecycle
-
-issuer = "https://<project-ref>.supabase.co/auth/v1"
-verifier = SupabaseAccessTokenVerifier(
-    issuer=issuer,
-    jwks_url=issuer + "/.well-known/jwks.json",
-    audience="authenticated",
-)
-lifecycle = TrustAnchorLifecycle(
-    conninfo=SERVER_ONLY_DATABASE_URL,
-    token_verifier=verifier,
-)
-~~~
-
-The adapter accepts the user's raw access token, verifies its signature through the project's JWKS, checks issuer, audience, expiry and the authenticated role, and derives the actor UUID from the verified subject claim. It does not accept a caller-supplied actor UUID. The database lifecycle RPCs are SECURITY INVOKER and executable only by service_role; keep the database credential on the backend only.
-
-**Required Auth configuration:** this verifier intentionally accepts only asymmetric ES256 and RS256 JWTs. The Supabase project must have an asymmetric signing key configured and exposed through its JWKS endpoint. If the project still signs access tokens with legacy HS256, verification fails closed; migrate the project's signing key before enabling these RPCs. The adapter does not embed or retrieve a shared JWT secret.
-
-Rotation is two-person: the proposer cannot approve or activate their own anchor. The old key remains in retiring state only for the configured overlap, and historical public-key material is retained. Emergency revocation requires a separate active revocation_authority anchor and a cryptographically verified revocation JWS. The database stores the signed object for independent offline verification.
-
-## Install and configure
+## Install and database setup
 
 ```bash
-pip install .
+pip install .                      # core
+pip install '.[mcp]'               # MCP gateway
+pip install '.[aws-kms,aws-rds]'   # AWS signer and RDS IAM auth
 ```
 
-Use the direct PostgreSQL endpoint for long-lived workers, or the Supabase transaction pooler for short-lived/serverless workers. Transaction-pooler compatibility is supported by disabling psycopg prepared statements (`prepare_threshold=None`). Configure `sslmode=verify-full` and a trusted CA certificate in production.
+The package is not yet published on PyPI; releases will be signed and published as described in [`RELEASING.md`](RELEASING.md).
 
-Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300006_execution_enforcement_v1.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. Deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
+For a **new** database, apply `database/baselines/adae_public_schema_snapshot.sql` and then every file in `migrations/` in filename order (this is what `docker/postgres/migrate.sh` does, and it is verified on PostgreSQL 17). Apply migrations through your reviewed change process; the runtime never applies them. Use the direct PostgreSQL endpoint for long-lived workers, or a transaction pooler for short-lived workers (prepared statements are disabled with `prepare_threshold=None`). Configure `sslmode=verify-full` with a trusted CA. Do not apply these migrations to an existing project without reviewing them against its current schema.
 
-## Concurrency verification
+## Testing
 
-The test suite includes an isolated PostgreSQL fixture and multi-connection race tests. The GitHub Actions workflow starts PostgreSQL 17 and runs two independent-session tests: concurrent child delegations sharing a one-call parent ceiling, and concurrent reuse of a tenant nonce. A green workflow run is required before treating those race tests as passed.
+- `make test`: unit tests; the PostgreSQL module is skipped without a database.
+- `make test-pg`: full suite against PostgreSQL 17, including 20 multi-connection race and atomicity tests (shared parent budgets, nonce reuse, revocation/acceptance ordering, execution claims). The latest clean run passed **223 tests**.
+- CI runs lint, compile, the delegation schema check and the full suite against a PostgreSQL 17 service on every pull request, plus `pip-audit`, dependency review, CodeQL and OpenSSF Scorecard.
 
-For local integration tests, set `ADA_TEST_DATABASE_URL` to a disposable PostgreSQL database and install the package dependencies. The regular unit suite skips the PostgreSQL module when no test DSN/psycopg is available.
+These are software tests, not an independent security assessment, and they do not prove a deployed production service. Note that the CI test fixture installs `pgcrypto` in `public`, which differs from the production layout used by the quickstart.
 
-## AWS KMS Ed25519 signing
+## License
 
-The optional `aws-kms` extra provides `KmsEd25519Signer`. It validates KMS key spec, usage and state; obtains the public key; signs JWS signing-input bytes using `ED25519_SHA_512` with `MessageType=RAW`; and exposes an Ed25519 OKP JWK. The private key is never exported from KMS. Messages larger than 4096 bytes are rejected rather than silently switching to Ed25519ph, which is not interchangeable with ordinary JWS EdDSA.
-
-Install with `pip install '.[aws-kms]'`. The CloudFormation template at `infra/aws/kms-ed25519-signing-key.yaml` defines a least-privilege key policy and alias, but it is not deployed by this package. KMS keys and API calls are billable; provision only after explicit cost approval.
-
-AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. Rotate by creating a new key with a new immutable `kid`, onboarding its public key as a trust anchor, accepting old and new keys during a controlled overlap, switching issuance to the new key, and revoking the old key after the maximum credential lifetime. Retain old public keys for historical verification.
-
-## Production OIDC, SPIFFE and PostgreSQL host runtime
-
-ADAE 0.17.0 adds a composable production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
-
-`PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 in order through the customer's reviewed change process before startup.
-
-See `docs/production-host-integration-v1.md` for environment configuration, the SPIRE projected-file source, customer adapter wiring, deployment example and preflight checklist. Production composition rejects ADAE's local payment/cloud simulators and requires explicit customer-owned adapters. It creates an ASGI app but does not provision cloud services, deploy a container, create credentials, or send real payments.
-
-### AWS RDS IAM authentication
-
-The optional `aws-rds` extra provides a Psycopg pool password callback that mints a fresh RDS IAM auth token for each new database connection using the host's AWS role. It requires the exact RDS endpoint, no static password, and `sslmode=verify-full`; it does not provision RDS or configure database IAM grants. See `docs/production-host-integration-v1.md`.
-
-## Verification status
-
-The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed **223 tests**. This includes actual PostgreSQL claim/completion/replay/revocation integration, MCP execution-scope tests, both reference executors, tamper/replay tests, and offline evidence verification. Ruff and Python compile checks pass. These are software tests, not an independent security certification or proof of a deployed production service. GitHub Actions remains the publication gate for the current source commit. No production AWS or Supabase resource was changed by these tests.
+Licensed under the [Apache License, Version 2.0](LICENSE). See [`NOTICE`](NOTICE). Contributions are accepted under the same license with a DCO sign-off ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
