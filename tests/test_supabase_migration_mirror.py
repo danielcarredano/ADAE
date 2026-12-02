@@ -33,7 +33,7 @@ HOSTED_MIGRATION_MIRROR = {
 
 
 PENDING_MIGRATION_MIRROR = {
-    "20261202000400_revocation_authority_subject_binding.sql": "migrations/20261202000400_revocation_authority_subject_binding.sql",
+    "20261202001000_revocation_authority_subject_binding.sql": "migrations/20261202001000_revocation_authority_subject_binding.sql",
 }
 
 
@@ -51,3 +51,9 @@ def test_local_supabase_data_api_does_not_auto_expose_new_tables():
     config = (ROOT / "supabase" / "config.jsonc").read_text(encoding="utf-8")
     api = config.split('"api": {', 1)[1].split('\n  },', 1)[0]
     assert '"auto_expose_new_tables": false' in api
+
+
+def test_migration_version_prefixes_are_unique_in_both_migration_trees():
+    for directory in (ROOT / "migrations", ROOT / "supabase" / "migrations"):
+        versions = [path.name.split("_", 1)[0] for path in directory.glob("*.sql")]
+        assert len(versions) == len(set(versions)), f"duplicate migration version in {directory}"
