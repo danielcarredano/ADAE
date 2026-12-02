@@ -128,6 +128,30 @@ def test_every_request_on_a_connection_rechecks_revocation_and_revoked_connectio
     asyncio.run(run())
 
 
+def test_new_revoked_connection_receives_denial_before_transport_close():
+    _, pem = make_svid_certificate()
+    oracle = MemoryOracle()
+    oracle.revoked.add(principal_subject_digest(PEER))
+    guard = RevocationConnectionGuard(
+        ok_app, oracle=oracle, trust_domain_tenants={"agents.example.org": TENANT}
+    )
+    events = []
+    scope = tls_scope(pem)
+    scope["extensions"]["adae.close_connection"] = lambda: events.append("close")
+
+    async def run():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            events.append(message["type"])
+
+        await guard(scope, receive, send)
+
+    asyncio.run(run())
+    assert events == ["http.response.start", "http.response.body", "close"]
+
+
 def test_revoked_certificate_thumbprint_blocks_the_connection():
     der, pem = make_svid_certificate()
     oracle = MemoryOracle()

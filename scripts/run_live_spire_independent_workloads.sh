@@ -176,9 +176,11 @@ mkdir -p "$lab_dir/results"
 # workload UIDs. Stage only the worker's import tree and shared vector into
 # the already-traversable disposable lab directory; never chmod the checkout.
 worker_root="$lab_dir/worker"
-mkdir -p "$worker_root/scripts" "$worker_root/src" "$worker_root/conformance/vectors"
+mkdir -p "$worker_root/scripts" "$worker_root/src" "$worker_root/tests" "$worker_root/conformance/vectors"
 cp "$repo_root/scripts/check_live_spire_outbound.py" "$worker_root/scripts/check_live_spire_outbound.py"
 cp "$repo_root/scripts/check_live_spire_ca_rotation.py" "$worker_root/scripts/check_live_spire_ca_rotation.py"
+cp "$repo_root/scripts/check_live_spire_durable_revocation.py" "$worker_root/scripts/check_live_spire_durable_revocation.py"
+cp "$repo_root/tests/adae_testkit.py" "$worker_root/tests/adae_testkit.py"
 cp -a "$repo_root/src/." "$worker_root/src/"
 cp "$repo_root/conformance/vectors/delegation.json" "$worker_root/conformance/vectors/delegation.json"
 chmod -R a+rX "$worker_root"
@@ -226,22 +228,37 @@ go_server_pid=""
 source "$repo_root/scripts/lib_live_spire_ca_rotation.sh"
 run_live_spire_ca_rotation
 
+# Exercise durable certificate-fingerprint revocation with the post-rotation
+# SPIRE SVIDs. This uses only the disposable PostgreSQL CI fixture.
+if [[ -z "${ADA_TEST_DATABASE_URL:-}" ]]; then
+  echo "ADA_TEST_DATABASE_URL is required for the live durable certificate-revocation test." >&2
+  exit 2
+fi
+durable_revocation_report="$lab_dir/durable-certificate-revocation.json"
+PYTHONPATH="$worker_root/src" ADA_TEST_DATABASE_URL="$ADA_TEST_DATABASE_URL" \
+  python "$worker_root/scripts/check_live_spire_durable_revocation.py" \
+    --server-snapshot "$rotation_dir/new-server" \
+    --client-snapshot "$rotation_dir/new-client" \
+    --server-name localhost \
+    --json-out "$durable_revocation_report"
+
 python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" \
   "$go_client_report" "$go_ready" "$rotation_dir/ca-rotation-evidence.json" \
-  "$rotation_go_client_report" "$rotation_go_ready" <<'PY'
+  "$rotation_go_client_report" "$rotation_go_ready" "$durable_revocation_report" <<'PY'
 import datetime
 import json
 import os
 import sys
 from pathlib import Path
 
-raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path, rotation_path, rotated_go_client_path, rotated_go_ready_path = sys.argv[1:]
+raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path, rotation_path, rotated_go_client_path, rotated_go_ready_path, durable_revocation_path = sys.argv[1:]
 run = json.loads(Path(raw_path).read_text(encoding="utf-8"))
 go_client = json.loads(Path(go_client_path).read_text(encoding="utf-8"))
 go_ready = json.loads(Path(go_ready_path).read_text(encoding="utf-8"))
 rotation = json.loads(Path(rotation_path).read_text(encoding="utf-8"))
 rotated_go_client = json.loads(Path(rotated_go_client_path).read_text(encoding="utf-8"))
 rotated_go_ready = json.loads(Path(rotated_go_ready_path).read_text(encoding="utf-8"))
+durable_revocation = json.loads(Path(durable_revocation_path).read_text(encoding="utf-8"))
 if run.get("status") != "passed" or run.get("same_identity_used_for_both_roles") is not False:
     raise SystemExit(f"live SPIRE independent-workload test did not pass: {run}")
 if run.get("client", {}).get("http_status") != 200:
@@ -268,6 +285,8 @@ if rotated_go_client.get("status") != "passed" or rotated_go_client.get("http_st
     raise SystemExit(f"Go cross-layer verifier did not pass after CA rotation: {rotated_go_client}")
 if rotated_go_ready.get("server_spiffe_id") != go_ready.get("server_spiffe_id"):
     raise SystemExit("Go server SPIFFE identity changed unexpectedly across CA rotation")
+if durable_revocation.get("status") != "passed":
+    raise SystemExit(f"live SPIRE durable certificate revocation did not pass: {durable_revocation}")
 evidence = {
     "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
     "generated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
@@ -299,6 +318,7 @@ evidence = {
         "after_ca_rotation": {"server": rotated_go_ready, "client": rotated_go_client},
     },
     "ca_rotation": rotation,
+    "durable_certificate_revocation": durable_revocation,
 }
 Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 Path(output_path).write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")

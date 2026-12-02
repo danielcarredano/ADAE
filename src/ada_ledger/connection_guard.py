@@ -225,8 +225,16 @@ class RevocationConnectionGuard:
         except Exception:  # noqa: BLE001 - revocation backend failure fails closed
             return await self._deny(send, 503, "revocation_state_unavailable")
         if revoked:
-            await self.registry.kill(key)
-            return await self._deny(send, 403, "connection_revoked", close=True)
+            # Mark the connection dead before the awaited response write so a
+            # concurrent HTTP/2 stream cannot pass the guard. Send the denial
+            # before invoking the transport closer: closing first can discard
+            # the 403 before it reaches the peer.
+            self.registry.dead.add(key)
+            try:
+                await self._deny(send, 403, "connection_revoked", close=True)
+            finally:
+                await self.registry.kill(key)
+            return
         binding_error = self._check_token_binding(scope, identity, tenant_id)
         if binding_error:
             return await self._deny(send, 401, binding_error, close=True)
