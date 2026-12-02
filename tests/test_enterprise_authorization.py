@@ -604,3 +604,14 @@ async def test_proof_jti_becomes_the_one_time_ledger_nonce():
     jti = _json.loads(_unb64url(request.delegatee_proof.split(".")[1]))["jti"]
     assert ledger.consume_calls[0]["nonce"] == "pop:" + jti
     assert ledger.consume_calls[0]["verification"]["request_binding"]["pop_method"] == "delegatee-jws"
+
+
+@pytest.mark.asyncio
+async def test_replayed_proof_is_a_denial_decision_not_an_exception():
+    from ada_ledger.postgres import ReplayDetected
+
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    ledger.consume_error = ReplayDetected("nonce or action receipt was already consumed")
+    decision = await make_backend(ledger).authorize_action(action_request(chain))
+    assert decision.allowed is False and decision.reason == "replay_detected"

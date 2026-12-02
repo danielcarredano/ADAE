@@ -16,7 +16,7 @@ from .mcp_server import (
     McpRevocationRequest,
     McpRevocationStatus,
 )
-from .postgres import LedgerRejected, PostgresLedger
+from .postgres import LedgerRejected, PostgresLedger, ReplayDetected
 from .request_path import RequestDenied, RevocationEpochClaim
 from .revocation_delivery import RevocationFreshnessError
 from .revocation_subjects import chain_revocation_subjects, principal_subject_digest
@@ -457,6 +457,10 @@ class PostgresMcpAuthorizationBackend:
             )
         except _PolicyDenied as exc:
             return self._decision(request, allowed=False, reason=str(exc))
+        except ReplayDetected:
+            # Found by the red-team harness: a replayed proof jti surfaced as an
+            # exception instead of a denial decision.
+            return self._decision(request, allowed=False, reason="replay_detected")
         except RequestDenied as exc:
             reason = exc.reason
             if reason == "invalid_delegation_chain":

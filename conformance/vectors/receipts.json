@@ -1,0 +1,96 @@
+[
+  {
+    "description": "EdDSA receipt",
+    "expect": {
+      "valid": true
+    },
+    "id": "receipts/valid/signed",
+    "input": {
+      "key": {
+        "crv": "Ed25519",
+        "kid": "receipt-key",
+        "kty": "OKP",
+        "x": "iwjfudKxTKWdxUrZCQoz030FcooOBk6Cs_B-_8rCxD8"
+      },
+      "receipt": "eyJhbGciOiJFZERTQSIsImtpZCI6InJlY2VpcHQta2V5IiwidHlwIjoiYWRhZS1yZWNlaXB0K2p3cyJ9.eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImFjdGlvbl9qdGkiOiJqdGktMSIsInByb2ZpbGUiOiJhZGFlLWFjdGlvbi1yZWNlaXB0LzEiLCJ0ZW5hbnRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMGMwZjAifQ.Wosjnbjx-p8ipz2s9kcoYBBH9EMli8buzYBoF_GFpcmJ4Dk5MDa8G8c4EbtJtfWvITGFVR9_8JgkvZ8w_TEEBQ"
+    },
+    "now": 1800000000,
+    "suite": "receipts"
+  },
+  {
+    "description": "signature stripped",
+    "expect": {
+      "reason_class": "signature",
+      "valid": false
+    },
+    "id": "receipts/invalid/unsigned",
+    "input": {
+      "key": {
+        "crv": "Ed25519",
+        "kid": "receipt-key",
+        "kty": "OKP",
+        "x": "iwjfudKxTKWdxUrZCQoz030FcooOBk6Cs_B-_8rCxD8"
+      },
+      "receipt": "eyJhbGciOiJFZERTQSIsImtpZCI6InJlY2VpcHQta2V5IiwidHlwIjoiYWRhZS1yZWNlaXB0K2p3cyJ9.eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImFjdGlvbl9qdGkiOiJqdGktMSIsInByb2ZpbGUiOiJhZGFlLWFjdGlvbi1yZWNlaXB0LzEiLCJ0ZW5hbnRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMGMwZjAifQ."
+    },
+    "now": 1800000000,
+    "suite": "receipts"
+  },
+  {
+    "description": "alg none header",
+    "expect": {
+      "reason_class": "alg",
+      "valid": false
+    },
+    "id": "receipts/invalid/alg-none",
+    "input": {
+      "key": {
+        "crv": "Ed25519",
+        "kid": "receipt-key",
+        "kty": "OKP",
+        "x": "iwjfudKxTKWdxUrZCQoz030FcooOBk6Cs_B-_8rCxD8"
+      },
+      "receipt": "eyJhbGciOiJub25lIiwia2lkIjoicmVjZWlwdC1rZXkiLCJ0eXAiOiJhZGFlLXJlY2VpcHQrandzIn0.eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImFjdGlvbl9qdGkiOiJqdGktMSIsInByb2ZpbGUiOiJhZGFlLWFjdGlvbi1yZWNlaXB0LzEiLCJ0ZW5hbnRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMGMwZjAifQ."
+    },
+    "now": 1800000000,
+    "suite": "receipts"
+  },
+  {
+    "description": "kid names another key",
+    "expect": {
+      "reason_class": "kid",
+      "valid": false
+    },
+    "id": "receipts/invalid/kid-confusion",
+    "input": {
+      "key": {
+        "crv": "Ed25519",
+        "kid": "receipt-key",
+        "kty": "OKP",
+        "x": "iwjfudKxTKWdxUrZCQoz030FcooOBk6Cs_B-_8rCxD8"
+      },
+      "receipt": "eyJhbGciOiJFZERTQSIsImtpZCI6Im90aGVyIiwidHlwIjoiYWRhZS1yZWNlaXB0K2p3cyJ9.eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImFjdGlvbl9qdGkiOiJqdGktMSIsInByb2ZpbGUiOiJhZGFlLWFjdGlvbi1yZWNlaXB0LzEiLCJ0ZW5hbnRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMGMwZjAifQ.Wosjnbjx-p8ipz2s9kcoYBBH9EMli8buzYBoF_GFpcmJ4Dk5MDa8G8c4EbtJtfWvITGFVR9_8JgkvZ8w_TEEBQ"
+    },
+    "now": 1800000000,
+    "suite": "receipts"
+  },
+  {
+    "description": "payload swapped",
+    "expect": {
+      "reason_class": "signature",
+      "valid": false
+    },
+    "id": "receipts/invalid/payload-tamper",
+    "input": {
+      "key": {
+        "crv": "Ed25519",
+        "kid": "receipt-key",
+        "kty": "OKP",
+        "x": "iwjfudKxTKWdxUrZCQoz030FcooOBk6Cs_B-_8rCxD8"
+      },
+      "receipt": "eyJhbGciOiJFZERTQSIsImtpZCI6InJlY2VpcHQta2V5IiwidHlwIjoiYWRhZS1yZWNlaXB0K2p3cyJ9.eyJhY3Rpb25fZGlnZXN0IjoiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsImFjdGlvbl9qdGkiOiJqdGktMSIsInByb2ZpbGUiOiJhZGFlLWFjdGlvbi1yZWNlaXB0LzEiLCJ0ZW5hbnRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMGMwZjAifQ.Wosjnbjx-p8ipz2s9kcoYBBH9EMli8buzYBoF_GFpcmJ4Dk5MDa8G8c4EbtJtfWvITGFVR9_8JgkvZ8w_TEEBQ"
+    },
+    "now": 1800000000,
+    "suite": "receipts"
+  }
+]

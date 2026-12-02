@@ -20,6 +20,10 @@ dependencies = [
 [project.scripts]
 adae-demo = "ada_ledger.demo:main"
 adae-verify-evidence = "ada_ledger.verify_evidence:main"
+adae-verify = "ada_ledger.provenance_verify:main"
+adae-witness = "ada_ledger.witness:main"
+adae-conformance = "conformance.runner:main"
+adae-redteam = "conformance.redteam.harness:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3"]
@@ -29,8 +33,10 @@ aws-rds = ["boto3>=1.40,<2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ada_ledger"]
+packages = ["src/ada_ledger", "conformance"]
 

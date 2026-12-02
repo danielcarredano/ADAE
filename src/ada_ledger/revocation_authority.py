@@ -85,11 +85,12 @@ def create_revocation_request(
     *, signer: Any, tenant_id: str, revoker: str, authority: str, subject_type: str, subject_digest: str,
     reason_code: str, scope_chain: Sequence[Mapping[str, Any]] | None = None,
     effective_at: datetime | None = None, now: datetime | None = None, ttl_seconds: int = 300,
+    jti: str | None = None,
 ) -> str:
     current = now or datetime.now(UTC)
     header = {"alg": "EdDSA", "kid": signer.kid, "typ": REQUEST_TYP}
     payload = {
-        "profile": REQUEST_PROFILE, "tenant_id": tenant_id, "jti": str(uuid.uuid4()), "iss": revoker,
+        "profile": REQUEST_PROFILE, "tenant_id": tenant_id, "jti": jti or str(uuid.uuid4()), "iss": revoker,
         "authority": authority, "subject_type": subject_type, "subject_digest": subject_digest,
         "reason_code": reason_code, "effective_at": int((effective_at or current).timestamp()),
         "scope_chain_digest": scope_chain_digest(scope_chain) if scope_chain else None,

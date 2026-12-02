@@ -1,0 +1,194 @@
+[
+  {
+    "description": "log signature + 2 of 3 witnesses",
+    "expect": {
+      "valid": true
+    },
+    "id": "checkpoints/valid/quorum",
+    "input": {
+      "checkpoint": "conformance.adae/log\n7\n6cbV7VEnsBt5QB48I9xhI2QC+/96slqu34GAhl2pSs0=\n\n— log P4+LtIcgcrF3stWY2LPXtGNBL7//5nD2MCCBqgEb/4edtsZuscFTVokKrZrPkeJON7hZR4qpyCIWQoKaDnY+vVi/7gc=\n— witness-1 L9EuvgAAAABrSdH2w4i27ZHRHIXnU+GHEwjFK08UtZSINkh4TQHQAWsYcAsMbZALRMxkegyPTFrFtAzKGxeJqLp6Yov6DZX9UqdsAw==\n— witness-2 aJ0BZQAAAABrSdH29WCMjcVtmm7Mm032AISMNG9W521VHsBReDJjcc/8WDGgZR+ThsDwnPBFcS5pMj1/4ztaOgZwIE2MdB0ZceuLDw==\n",
+      "log_key": "log+3f8f8bb4+AUJ/1SqKq1wiGMF1PSvjhHLhHYL21CX4ZQCOVFwgfO0K",
+      "origin": "conformance.adae/log",
+      "quorum": 2,
+      "witness_keys": [
+        "witness-1+2fd12ebe+BA/DP/zfxKqh14kcWDLYEoUk9LXYVwj0jGHk5kpBKU9g",
+        "witness-2+689d0165+BHXfloKVni7ICbrAha7lUOr7OwxHJ1Bw/h4KVjFPrZe9",
+        "witness-3+d1abdacf+BHxqlOftZKFlz/hypiVRtWt9i2oDwHPTaPJTiaoJ3jor"
+      ]
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "one witness only (collusion below quorum)",
+    "expect": {
+      "reason_class": "quorum",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/below-quorum",
+    "input": {
+      "checkpoint": "conformance.adae/log\n7\n6cbV7VEnsBt5QB48I9xhI2QC+/96slqu34GAhl2pSs0=\n\n— log P4+LtIcgcrF3stWY2LPXtGNBL7//5nD2MCCBqgEb/4edtsZuscFTVokKrZrPkeJON7hZR4qpyCIWQoKaDnY+vVi/7gc=\n— witness-1 L9EuvgAAAABrSdH2w4i27ZHRHIXnU+GHEwjFK08UtZSINkh4TQHQAWsYcAsMbZALRMxkegyPTFrFtAzKGxeJqLp6Yov6DZX9UqdsAw==\n",
+      "log_key": "log+3f8f8bb4+AUJ/1SqKq1wiGMF1PSvjhHLhHYL21CX4ZQCOVFwgfO0K",
+      "origin": "conformance.adae/log",
+      "quorum": 2,
+      "witness_keys": [
+        "witness-1+2fd12ebe+BA/DP/zfxKqh14kcWDLYEoUk9LXYVwj0jGHk5kpBKU9g",
+        "witness-2+689d0165+BHXfloKVni7ICbrAha7lUOr7OwxHJ1Bw/h4KVjFPrZe9",
+        "witness-3+d1abdacf+BHxqlOftZKFlz/hypiVRtWt9i2oDwHPTaPJTiaoJ3jor"
+      ]
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "operator cosigns its own checkpoint",
+    "expect": {
+      "reason_class": "quorum",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/operator-only",
+    "input": {
+      "checkpoint": "conformance.adae/log\n7\n6cbV7VEnsBt5QB48I9xhI2QC+/96slqu34GAhl2pSs0=\n\n— log P4+LtIcgcrF3stWY2LPXtGNBL7//5nD2MCCBqgEb/4edtsZuscFTVokKrZrPkeJON7hZR4qpyCIWQoKaDnY+vVi/7gc=\n— witness-1 dfSKqAAAAABrSdIAYdLYxi7SmWpUCUVW9xGZtGvz/fWLSvlrDwKiwI4Qo6tU5wwW1KTTVbwvidgnOk8iXrb7S3hdJNJD/2VzGwUNDQ==\n",
+      "log_key": "log+3f8f8bb4+AUJ/1SqKq1wiGMF1PSvjhHLhHYL21CX4ZQCOVFwgfO0K",
+      "origin": "conformance.adae/log",
+      "quorum": 2,
+      "witness_keys": [
+        "witness-1+2fd12ebe+BA/DP/zfxKqh14kcWDLYEoUk9LXYVwj0jGHk5kpBKU9g",
+        "witness-2+689d0165+BHXfloKVni7ICbrAha7lUOr7OwxHJ1Bw/h4KVjFPrZe9",
+        "witness-3+d1abdacf+BHxqlOftZKFlz/hypiVRtWt9i2oDwHPTaPJTiaoJ3jor"
+      ]
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "tree size edited",
+    "expect": {
+      "reason_class": "signature",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/tampered-size",
+    "input": {
+      "checkpoint": "conformance.adae/log\n8\n6cbV7VEnsBt5QB48I9xhI2QC+/96slqu34GAhl2pSs0=\n\n— log P4+LtIcgcrF3stWY2LPXtGNBL7//5nD2MCCBqgEb/4edtsZuscFTVokKrZrPkeJON7hZR4qpyCIWQoKaDnY+vVi/7gc=\n— witness-1 L9EuvgAAAABrSdH2w4i27ZHRHIXnU+GHEwjFK08UtZSINkh4TQHQAWsYcAsMbZALRMxkegyPTFrFtAzKGxeJqLp6Yov6DZX9UqdsAw==\n— witness-2 aJ0BZQAAAABrSdH29WCMjcVtmm7Mm032AISMNG9W521VHsBReDJjcc/8WDGgZR+ThsDwnPBFcS5pMj1/4ztaOgZwIE2MdB0ZceuLDw==\n",
+      "log_key": "log+3f8f8bb4+AUJ/1SqKq1wiGMF1PSvjhHLhHYL21CX4ZQCOVFwgfO0K",
+      "origin": "conformance.adae/log",
+      "quorum": 2,
+      "witness_keys": [
+        "witness-1+2fd12ebe+BA/DP/zfxKqh14kcWDLYEoUk9LXYVwj0jGHk5kpBKU9g",
+        "witness-2+689d0165+BHXfloKVni7ICbrAha7lUOr7OwxHJ1Bw/h4KVjFPrZe9",
+        "witness-3+d1abdacf+BHxqlOftZKFlz/hypiVRtWt9i2oDwHPTaPJTiaoJ3jor"
+      ]
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "checkpoint for another log",
+    "expect": {
+      "reason_class": "origin",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/wrong-origin",
+    "input": {
+      "checkpoint": "conformance.adae/log\n7\n6cbV7VEnsBt5QB48I9xhI2QC+/96slqu34GAhl2pSs0=\n\n— log P4+LtIcgcrF3stWY2LPXtGNBL7//5nD2MCCBqgEb/4edtsZuscFTVokKrZrPkeJON7hZR4qpyCIWQoKaDnY+vVi/7gc=\n— witness-1 L9EuvgAAAABrSdH2w4i27ZHRHIXnU+GHEwjFK08UtZSINkh4TQHQAWsYcAsMbZALRMxkegyPTFrFtAzKGxeJqLp6Yov6DZX9UqdsAw==\n— witness-2 aJ0BZQAAAABrSdH29WCMjcVtmm7Mm032AISMNG9W521VHsBReDJjcc/8WDGgZR+ThsDwnPBFcS5pMj1/4ztaOgZwIE2MdB0ZceuLDw==\n",
+      "log_key": "log+3f8f8bb4+AUJ/1SqKq1wiGMF1PSvjhHLhHYL21CX4ZQCOVFwgfO0K",
+      "origin": "other.adae/log",
+      "quorum": 2,
+      "witness_keys": [
+        "witness-1+2fd12ebe+BA/DP/zfxKqh14kcWDLYEoUk9LXYVwj0jGHk5kpBKU9g",
+        "witness-2+689d0165+BHXfloKVni7ICbrAha7lUOr7OwxHJ1Bw/h4KVjFPrZe9",
+        "witness-3+d1abdacf+BHxqlOftZKFlz/hypiVRtWt9i2oDwHPTaPJTiaoJ3jor"
+      ]
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "RFC 6962 inclusion proof",
+    "expect": {
+      "valid": true
+    },
+    "id": "checkpoints/valid/inclusion",
+    "input": {
+      "inclusion": {
+        "index": 5,
+        "leaf_hash": "cd63f2d122da5b1f1aaa443c4e187e232e9c6451d4cfadefc6e2b55f87e3790b",
+        "proof": [
+          "54066671626bfa3550888ccb1473d6fa930f8c1f05516df601facf09145ff821",
+          "220ecf4b3c53ef332e3a7a6584443b24d15bd0d058abe5e6de7520dfbbf88a18",
+          "8641f9e3cc45d91770c54e3e5d477d3ceef3b69f0603c120b2e29293644806d5"
+        ],
+        "root_hash": "e9c6d5ed5127b01b79401e3c23dc61236402fbff7ab25aaedf8180865da94acd",
+        "tree_size": 7
+      }
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "proof replayed at another index",
+    "expect": {
+      "reason_class": "inclusion",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/inclusion-wrong-index",
+    "input": {
+      "inclusion": {
+        "index": 4,
+        "leaf_hash": "cd63f2d122da5b1f1aaa443c4e187e232e9c6451d4cfadefc6e2b55f87e3790b",
+        "proof": [
+          "54066671626bfa3550888ccb1473d6fa930f8c1f05516df601facf09145ff821",
+          "220ecf4b3c53ef332e3a7a6584443b24d15bd0d058abe5e6de7520dfbbf88a18",
+          "8641f9e3cc45d91770c54e3e5d477d3ceef3b69f0603c120b2e29293644806d5"
+        ],
+        "root_hash": "e9c6d5ed5127b01b79401e3c23dc61236402fbff7ab25aaedf8180865da94acd",
+        "tree_size": 7
+      }
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "append-only growth 4 -> 7",
+    "expect": {
+      "valid": true
+    },
+    "id": "checkpoints/valid/consistency",
+    "input": {
+      "consistency": {
+        "new_root": "e9c6d5ed5127b01b79401e3c23dc61236402fbff7ab25aaedf8180865da94acd",
+        "new_size": 7,
+        "old": "conformance.adae/log\n4\nhkH548xF2RdwxU4+XUd9PO7ztp8GA8EgsuKSk2RIBtU=\n\n— log P4+LtN/CBlIIPxm72nx8LfvP+w7MwfnE2CFTu5WLxQjezpikDJ1DgeOojmBj8HVMSg0ccqrgpEIo7oA7zStOg600KAY=\n",
+        "old_root": "8641f9e3cc45d91770c54e3e5d477d3ceef3b69f0603c120b2e29293644806d5",
+        "old_size": 4,
+        "proof": [
+          "e488b12b659ef20d928d37e1464befb6ebf5cab6a7757240353fd10d9ed32c9a"
+        ]
+      }
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  },
+  {
+    "description": "fork presented as an extension (log fork)",
+    "expect": {
+      "reason_class": "consistency",
+      "valid": false
+    },
+    "id": "checkpoints/invalid/split-view",
+    "input": {
+      "consistency": {
+        "new_root": "2c44eab8bcbf8f4c146465c716879697f7b349aeff30760f504c558cd8445e40",
+        "new_size": 7,
+        "old": "conformance.adae/log\n4\nhkH548xF2RdwxU4+XUd9PO7ztp8GA8EgsuKSk2RIBtU=\n\n— log P4+LtN/CBlIIPxm72nx8LfvP+w7MwfnE2CFTu5WLxQjezpikDJ1DgeOojmBj8HVMSg0ccqrgpEIo7oA7zStOg600KAY=\n",
+        "old_root": "8641f9e3cc45d91770c54e3e5d477d3ceef3b69f0603c120b2e29293644806d5",
+        "old_size": 4,
+        "proof": [
+          "e488b12b659ef20d928d37e1464befb6ebf5cab6a7757240353fd10d9ed32c9a"
+        ]
+      }
+    },
+    "now": 1800000000,
+    "suite": "checkpoints"
+  }
+]
