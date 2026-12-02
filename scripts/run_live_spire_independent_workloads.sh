@@ -178,4 +178,119 @@ ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$repo_root/scripts/check
 
 # Exercise the independent Go verifier through the real SPIRE Workload API.
 # The server runs as UID 2201 and the client as UID 2202, matching the two
-# separately-attested registration entries above
+# separately-attested registration entries above.
+(
+  cd "$repo_root/interop/go"
+  go build -trimpath -o "$lab_dir/adae-spire-cross-layer" ./cmd/adae-spire-cross-layer
+)
+go_port="$(python - <<'PY'
+import socket
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
+PY
+)"
+go_ready="$lab_dir/results/go-server-ready.json"
+go_server_report="$lab_dir/results/go-server-report.json"
+go_client_report="$lab_dir/results/go-client-report.json"
+setpriv --reuid 2201 --regid 2201 --clear-groups \
+  "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
+  --repo-root "$repo_root" --port "$go_port" --ready-file "$go_ready" \
+  --report-file "$go_server_report" > "$lab_dir/logs/go-server.log" 2>&1 &
+go_server_pid=$!
+for _ in $(seq 1 160); do
+  if [[ -s "$go_ready" ]]; then break; fi
+  if ! kill -0 "$go_server_pid" 2>/dev/null; then cat "$lab_dir/logs/go-server.log" >&2; exit 1; fi
+  sleep 0.25
+done
+if [[ ! -s "$go_ready" ]]; then cat "$lab_dir/logs/go-server.log" >&2; echo "Go SPIRE cross-layer server did not become ready." >&2; exit 1; fi
+setpriv --reuid 2202 --regid 2202 --clear-groups \
+  "$lab_dir/adae-spire-cross-layer" --mode client --socket "$agent_socket" \
+  --repo-root "$repo_root" --port "$go_port" --report-file "$go_client_report"
+kill "$go_server_pid" 2>/dev/null || true
+wait "$go_server_pid" 2>/dev/null || true
+go_server_pid=""
+
+source "$repo_root/scripts/lib_live_spire_ca_rotation.sh"
+run_live_spire_ca_rotation
+
+python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" \
+  "$go_client_report" "$go_ready" "$rotation_dir/ca-rotation-evidence.json" \
+  "$rotation_go_client_report" "$rotation_go_ready" <<'PY'
+import datetime
+import json
+import os
+import sys
+from pathlib import Path
+
+raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path, rotation_path, rotated_go_client_path, rotated_go_ready_path = sys.argv[1:]
+run = json.loads(Path(raw_path).read_text(encoding="utf-8"))
+go_client = json.loads(Path(go_client_path).read_text(encoding="utf-8"))
+go_ready = json.loads(Path(go_ready_path).read_text(encoding="utf-8"))
+rotation = json.loads(Path(rotation_path).read_text(encoding="utf-8"))
+rotated_go_client = json.loads(Path(rotated_go_client_path).read_text(encoding="utf-8"))
+rotated_go_ready = json.loads(Path(rotated_go_ready_path).read_text(encoding="utf-8"))
+if run.get("status") != "passed" or run.get("same_identity_used_for_both_roles") is not False:
+    raise SystemExit(f"live SPIRE independent-workload test did not pass: {run}")
+if run.get("client", {}).get("http_status") != 200:
+    raise SystemExit("client did not receive HTTP 200")
+if run.get("server", {}).get("verified_client_spiffe_id") != run.get("client_spiffe_id"):
+    raise SystemExit("server did not verify the expected client identity")
+if run.get("client", {}).get("peer_spiffe_id") != run.get("server_spiffe_id"):
+    raise SystemExit("client did not verify the expected server identity")
+if go_client.get("status") != "passed" or go_client.get("http_status") != 200:
+    raise SystemExit(f"independent Go live SPIRE cross-layer test did not pass: {go_client}")
+if go_client.get("spiffe_id") != "spiffe://example.org/ns/production/sa/adae-outbound-client":
+    raise SystemExit("Go Workload API client received the wrong client SPIFFE ID")
+if go_client.get("peer_spiffe_id") != go_client.get("spiffe_id"):
+    raise SystemExit("Go cross-layer server did not bind the peer to the client's TLS SPIFFE ID")
+if go_client.get("application_principal") != "agent:c":
+    raise SystemExit("Go cross-layer server did not bind the configured application principal")
+if go_client.get("forged_identity_headers_sent_and_ignored") is not True:
+    raise SystemExit("Go cross-layer test did not exercise forged identity headers")
+if go_ready.get("server_spiffe_id") != "spiffe://example.org/ns/production/sa/adae-inbound-server":
+    raise SystemExit("Go Workload API server received the wrong server SPIFFE ID")
+if rotation.get("status") != "passed":
+    raise SystemExit(f"live SPIRE CA rotation/pruning test did not pass: {rotation}")
+if rotated_go_client.get("status") != "passed" or rotated_go_client.get("http_status") != 200:
+    raise SystemExit(f"Go cross-layer verifier did not pass after CA rotation: {rotated_go_client}")
+if rotated_go_ready.get("server_spiffe_id") != go_ready.get("server_spiffe_id"):
+    raise SystemExit("Go server SPIFFE identity changed unexpectedly across CA rotation")
+evidence = {
+    "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
+    "generated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
+    "spire_version": version,
+    "release_archive": {"name": f"spire-{version}-linux-amd64-musl.tar.gz", "sha256": archive_sha256, "sha256_verified_before_execution": True},
+    "environment": {
+        "type": "disposable local SPIRE server and agent",
+        "trust_domain": "example.org",
+        "server_process_uid": run["server_process_uid"],
+        "client_process_uid": run["client_process_uid"],
+        "customer_or_hosted_systems_used": False,
+        "temporary_lab_removed_after_run": os.environ.get("ADAE_KEEP_LIVE_SPIRE_LAB", "0") != "1",
+        "temporary_lab_preserved_for_debug": os.environ.get("ADAE_KEEP_LIVE_SPIRE_LAB", "0") == "1",
+    },
+    "limitations": {
+        "workload_api_crls_published": run["server"].get("crls_published_by_workload_api", 0),
+        "live_spire_crl_publication_or_revocation_tested": False,
+        "ca_rollover_in_this_run": True,
+    },
+    "run": run,
+    "go_cross_layer": {
+        "status": "passed",
+        "server": go_ready,
+        "client": go_client,
+        "live_workload_api_used": True,
+        "separate_server_client_uids": [2201, 2202],
+        "forged_identity_headers_ignored": True,
+        "application_authentication": "fixed trusted lab principal; production host supplies validated OAuth subject",
+        "after_ca_rotation": {"server": rotated_go_ready, "client": rotated_go_client},
+    },
+    "ca_rotation": rotation,
+}
+Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+Path(output_path).write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+print(json.dumps(evidence, sort_keys=True, indent=2))
+PY
+echo "Evidence saved to: $report_path"
