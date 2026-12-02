@@ -19,7 +19,7 @@ spire_version="1.16.0"
 archive="spire-$spire_version-linux-amd64-musl.tar.gz"
 archive_sha256="7bcf5e167151a1fc58293768462b44e155ba8784214582aefa6adf18c633d1d5"
 lab_dir="$(mktemp -d /tmp/adae-live-spire.XXXXXX)"
-chmod 0700 "$lab_dir"
+chmod 0711 "$lab_dir"  # allow the isolated non-root workloads to traverse to the 0777 Workload API socket
 server_pid=""
 agent_pid=""
 
