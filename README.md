@@ -30,7 +30,7 @@ The optional dashboard remains a visual local simulation with an in-memory fixtu
 
 ### Independent Go verifier (0.23 interoperability work)
 
-The repository now includes an experimental, separately implemented Go verifier for `adae-delegation/1` signed chains, `adae-cross-layer-binding/1` SPIFFE-to-application binding, `ada-revocation/1` signed events and a local cascading-impact graph, plus `adae-revocation-ack/1` consumer acknowledgement/freshness checks. It uses Go Ed25519, the official SPIFFE Go SDK for X.509-SVID/JWT-SVID verification, and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. The cross-layer tests create a real local mTLS handshake, verify JWT-SVID and X.509-SVID credentials, and compare a shared binding digest with Python. Run the package independently:
+The repository now includes an experimental, separately implemented Go verifier for `adae-delegation/1` signed chains, `adae-cross-layer-binding/1` SPIFFE-to-application binding, `ada-revocation/1` signed events and a local cascading-impact graph, plus `adae-revocation-ack/1` consumer acknowledgement/freshness checks. The signed-event and graph test record is [preserved here](docs/benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json). It uses Go Ed25519, the official SPIFFE Go SDK for X.509-SVID/JWT-SVID verification, and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. The cross-layer tests create a real local mTLS handshake, verify JWT-SVID and X.509-SVID credentials, and compare a shared binding digest with Python. Run the package independently:
 
 ```bash
 cd interop/go

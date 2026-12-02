@@ -46,7 +46,7 @@ go test -run '^TestPublishedRevocationEventConformance$' -count=1 -v ./...
 go run ./cmd/adae-verify --profile revocation-event -input revocation-event-probe.json
 ```
 
-The 2026-12-02 local reference and Go runs each passed all 32 cases. The machine-readable event-profile manifest is copied verbatim to `interop/go/testdata/revocation_event_v1.json` for the Go test runner.
+The 2026-12-02 local reference and Go runs each passed all 32 cases. The machine-readable event-profile manifest is copied verbatim to `interop/go/testdata/revocation_event_v1.json` for the Go test runner. The exact-source test, race, fuzz and CLI record is [`go-revocation-event-cascade-v1.json`](benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json).
 
 ## Cascade relationship and coverage limits
 

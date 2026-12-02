@@ -49,6 +49,7 @@ go run ./cmd/adae-verify --profile revocation-event -input revocation-event-prob
 
 The open event profile contains 32 Apache-licensed cases and is copied to `testdata/revocation_event_v1.json`. `go test -run '^TestPublishedRevocationEventConformance$' -count=1 -v ./...` evaluates all published cases. The package also has separate graph tests for root/child delegation, key dependency isolation, cascade depth, malformed/cyclic graphs, cross-tenant events, duplicate JTIs and post-verification mutation.
 `FuzzRevocationEventProbeNeverPanics` fuzzes malformed profile requests and signed-event parsing independently; CI runs a bounded two-second smoke campaign.
+The 2026-12-02 exact-commit evidence, with profile counts, cascade test coverage, Go race/vet/coverage, three fuzz counts and CLI results, is recorded at `docs/benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json`.
 
 **Scope boundary:** this is event signature/claim verification and a deterministic local graph evaluation. It does not authorize a revoker's scope, derive/validate the durable ledger `event_digest`, persist/atomically consume event JTIs, append durable tenant epochs, validate the database previous-digest chain, deliver the event to consumers, prove applied-before-ack, or linearize authorization with a downstream side effect. Those require the scoped `adae-revocation-request/1` verifier, authoritative PostgreSQL transactions, and distributed consumer workers. The Go graph function is not a live cascading-revocation service.
 
