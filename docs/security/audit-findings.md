@@ -3,7 +3,8 @@
 **Repository:** `shshhsdans-alt/New-project-`
 **Audit branch:** `milestone/audit-hardening-v1`
 **Base:** PR #9 head `5c007e8d6b53845b40b2bfc8e7ba807484f4fa1cc39ad7ce082d2a0a819c5e0e`
-**Verified source commit:** `5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758`
+**Verified source commit:** `5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758`  
+**GitHub Actions:** run #161 (`46792739375`) completed successfully on branch head `fe7f9edbf47bb7672d67264eae7664607b4d59848f35d488b5f89add7bd4a124`.
 **Date:** 2026-12-02
 **Mode:** source review, read-only live Supabase catalog inspection, and isolated local tests. No production DDL, deployment, merge, or data write was performed.
 
@@ -153,9 +154,11 @@ PR A has closed two confirmed defects in this branch: the cryptography dependenc
 | Worker CycloneDX SBOM | 130 components |
 | Encrypted local PostgreSQL 17.12 PITR drill | Passed; measured restore 1.1424 seconds (lab-only; see limitations) |
 | MCP server-initialize and tools-list conformance | 1/1 each, no warnings |
+| GitHub Actions run #161 | All 27 workflow steps passed; job conclusion `success` |
+| Uploaded CI evidence artifact | ID `15562820775`; SHA-256 `f15b48b5df747e78c0c848adf8dadbd0f069785d0288187113dbd0fa9e6f9c1b`; expires 2026-12-16 |
 | ADAE conformance vectors | 103/103 passed across four profiles |
 
-The full Python suite passed 423 tests on disposable PostgreSQL 17. Conformance profiles passed 22/22 SPIFFE JWT-SVID, 29/29 delegation-chain, 17/17 cross-layer binding, and 35/35 revocation-freshness vectors (103 total). The encrypted local PITR drill passed on PostgreSQL 17.12 with a measured restore of 1.1424 seconds, but its report explicitly limits that result to a single ephemeral local timeline/key and does not establish production RTO, KMS custody, object lock, or multi-region recovery. MCP initialize and tools-list scenarios each passed 1/1. These are local sandbox results; actual GitHub Actions CI and artifact upload remain pending.
+The full Python suite passed 423 tests on disposable PostgreSQL 17. Conformance profiles passed 22/22 SPIFFE JWT-SVID, 29/29 delegation-chain, 17/17 cross-layer binding, and 35/35 revocation-freshness vectors (103 total). The encrypted local PITR drill passed on PostgreSQL 17.12 with a measured restore of 1.1424 seconds, but its report explicitly limits that result to a single ephemeral local timeline/key and does not establish production RTO, KMS custody, object lock, or multi-region recovery. MCP initialize and tools-list scenarios each passed 1/1. GitHub Actions run #161 also passed on the reviewed branch head and uploaded the dependency audit and SBOM evidence artifact. The artifact was inspected: Python audit JSON lists 81 dependencies with zero vulnerable records; npm audit reports zero vulnerabilities; Python SBOM contains 81 components; Worker SBOM contains 130 components.
 
 ## Explicit limitations
 
