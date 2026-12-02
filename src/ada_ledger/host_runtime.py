@@ -358,6 +358,7 @@ async def create_production_runtime(
             executor_svid_audience=config.executor_svid_audience,
             executor_svid_provider=svid_provider,
             max_revocation_cache_age_seconds=config.max_revocation_cache_age_seconds,
+            pop_audience=config.resource_server_url,
         )
         gateway = ExecutionGateway(
             ledger=ledger,
@@ -383,7 +384,7 @@ async def create_production_runtime(
             server=server,
             schema_report=readiness,
             connection_guard_options=(
-                {"trust_domain_tenants": {}, "require_identity": True}
+                {"trust_domain_tenants": {}, "require_identity": True, "require_certificate_bound_token": True}
                 if connection_guard_options is None else connection_guard_options
             ),
         )

@@ -770,27 +770,60 @@ class PostgresLedger:
             raise LedgerRejected("no active executor trust anchor is bound to this SPIFFE ID")
         return public_keys
 
+    async def resolve_tenant_for_trust_domain(self, *, trust_domain: str) -> str:
+        """Tenant registered for a verified SPIFFE trust domain (M3: never a raw IdP claim)."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT tenant_id::text FROM public.ada_tenant_trust_domains WHERE trust_domain=%s AND status='active'",
+                (trust_domain,),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise LedgerRejected("SPIFFE trust domain is not registered to a tenant", reason="trust_domain_not_registered")
+        return str(row[0])
+
+    async def get_principal_workloads(self, *, tenant_id: str, principal: str) -> list[str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT spiffe_id FROM public.ada_principal_workload_bindings
+                    WHERE tenant_id=%s::uuid AND principal=%s AND status='active'""",
+                (tenant_id, principal),
+            )
+            rows = await cursor.fetchall()
+        return [str(row[0]) for row in rows]
+
     async def verify_and_consume_http_bundle(
         self,
         *,
         message: Any,
         body: bytes,
+        transport: Any,
         verified_svid: VerifiedSpiffeJwtSvid,
-        tenant_id: str,
+        access_token_claims: dict[str, Any] | None = None,
+        require_certificate_bound_token: bool = True,
         svid_audience: str = "adae-action-api",
         max_age_seconds: int = 300,
         now: datetime | None = None,
     ) -> dict[str, Any]:
-        """Verify an RFC 9421-signed HTTP action bundle and accept it.
+        """Verify an RFC 9421-signed HTTP action bundle with dual-layer binding, then accept it.
 
-        The signed JSON body MUST be exactly ``{"tenant_id", "action",
-        "delegation_chain", "verification", "revocation_epoch"}``. The SVID
-        identifies the caller workload (and revocation consumer). The HTTP
-        signature must verify under an active executor key bound to that SPIFFE
-        ID. The body is then accepted through :meth:`accept_request`, which
-        verifies the full delegation chain, attenuation, expiry, revocation of
-        every dependency and the per-request epoch before consuming the nonce.
+        * ``transport`` is the :class:`~ada_ledger.connection_guard.TransportIdentity`
+          of the live mTLS connection (SPIFFE ID + RFC 8705 ``x5t#S256``);
+        * the tenant is the one registered for the peer's SPIFFE trust domain;
+        * the JWT-SVID must name the mTLS peer; an access token, if presented,
+          must be certificate-bound to the peer certificate;
+        * the RFC 9421 signature must verify under the **terminal delegatee's
+          delegated signing key** (proof of possession), and the final delegatee
+          must be the peer SPIFFE ID or a workload registered for that principal;
+        * the signed JSON body is exactly ``{"tenant_id", "action",
+          "delegation_chain", "verification", "revocation_epoch"}`` and is accepted
+          through :meth:`accept_request`.
         """
+        from .binding import CrossLayerBindingError, verify_request_binding
+        from .connection_guard import TransportIdentity
+
+        if not isinstance(transport, TransportIdentity):
+            raise TypeError("transport must be the verified TransportIdentity of the mTLS connection")
         if not isinstance(verified_svid, VerifiedSpiffeJwtSvid):
             raise TypeError("verified_svid must be produced by verify_jwt_svid()")
         if verified_svid.audience != (svid_audience,):
@@ -798,14 +831,36 @@ class PostgresLedger:
         current = now or datetime.now(UTC)
         if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= current:
             raise LedgerRejected("SPIFFE JWT-SVID is expired", reason="svid_expired")
-        public_keys = await self.resolve_executor_public_keys(
-            tenant_id=tenant_id, spiffe_id=verified_svid.spiffe_id.value
-        )
+        tenant_id = await self.resolve_tenant_for_trust_domain(trust_domain=transport.trust_domain)
+        try:
+            unverified = json.loads(body.decode("utf-8"))
+            terminal_key = unverified["delegation_chain"][-1]["payload"]["delegatee_signing_key"]
+            public_keys = {terminal_key["kid"]: ed25519_public_key_from_jwk(terminal_key)}
+        except Exception as exc:
+            raise RequestDenied("invalid_delegation_chain", "signed body has no terminal delegatee key") from exc
         verified_signature = verify_http_message(
             message, body=body, public_keys=public_keys,
             max_age_seconds=max_age_seconds, expected_tag=ADAE_HTTP_SIGNATURE_TAG,
         )
         bundle = self._parse_signed_http_bundle(body, verified_signature, tenant_id=tenant_id)
+        terminal = bundle["delegation_chain"][-1]["payload"]
+        try:
+            binding = verify_request_binding(
+                tenant_id=tenant_id,
+                transport_spiffe_id=transport.spiffe_id,
+                transport_cert_thumbprint=transport.cert_thumbprint,
+                terminal_payload=terminal,
+                pop_method="rfc9421",
+                pop_nonce=verified_signature.nonce,
+                svid=verified_svid,
+                access_token_claims=access_token_claims,
+                require_certificate_bound_token=require_certificate_bound_token,
+                principal_workloads=await self.get_principal_workloads(
+                    tenant_id=tenant_id, principal=str(terminal.get("delegatee"))),
+                now=current,
+            )
+        except CrossLayerBindingError as exc:
+            raise RequestDenied("binding_mismatch", str(exc)) from exc
         principal_identity = {
             "spiffe_id": verified_svid.spiffe_id.value,
             "trust_domain": verified_svid.spiffe_id.trust_domain,
@@ -816,6 +871,7 @@ class PostgresLedger:
         }
         verification_record = dict(bundle["verification"])
         verification_record["spiffe_identity"] = principal_identity
+        verification_record["request_binding"] = binding.evidence()
         verification_record["http_signature"] = {
             "profile": ADAE_HTTP_SIGNATURE_TAG,
             "key_id": verified_signature.key_id,
@@ -834,7 +890,7 @@ class PostgresLedger:
             nonce=verified_signature.nonce,
             nonce_expires_at=datetime.fromtimestamp(verified_signature.expires, tz=UTC),
             epoch_claim=bundle["epoch_claim"],
-            extra_subjects=(principal_subject_digest(verified_svid.spiffe_id.value),),
+            extra_subjects=tuple(transport.subject_digests()),
             request_profile="adae-http-bundle/2",
             now=current,
         )

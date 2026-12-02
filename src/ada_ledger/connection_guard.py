@@ -174,6 +174,7 @@ class RevocationConnectionGuard:
         require_identity: bool = True,
         require_epoch_header: bool = False,
         max_epoch_staleness_seconds: int = 5,
+        require_certificate_bound_token: bool = False,
         registry: ConnectionRegistry | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -186,6 +187,7 @@ class RevocationConnectionGuard:
         self.require_identity = require_identity
         self.require_epoch_header = require_epoch_header
         self.max_epoch_staleness_seconds = max_epoch_staleness_seconds
+        self.require_certificate_bound_token = require_certificate_bound_token
         self.registry = registry or ConnectionRegistry()
         self.clock = clock
         self.checks = 0
@@ -225,10 +227,47 @@ class RevocationConnectionGuard:
         if revoked:
             await self.registry.kill(key)
             return await self._deny(send, 403, "connection_revoked", close=True)
+        binding_error = self._check_token_binding(scope, identity, tenant_id)
+        if binding_error:
+            return await self._deny(send, 401, binding_error, close=True)
         epoch_error = self._check_epoch_header(scope, current_epoch)
         if epoch_error:
             return await self._deny(send, 409, epoch_error, extra={"current_epoch": current_epoch})
         return await self.app(scope, receive, send)
+
+    def _check_token_binding(self, scope, identity: TransportIdentity, tenant_id: str) -> str | None:
+        """RFC 8705: a bearer JWT must be bound to this connection's certificate.
+
+        Only the binding is checked here; the token's signature, issuer and
+        audience are verified by the MCP auth middleware behind this guard, so a
+        forged ``cnf`` cannot pass both layers. The token tenant (if any) must be
+        the tenant registered for the peer's SPIFFE trust domain (M3).
+        """
+        values = [value for name, value in scope.get("headers") or [] if name.lower() == b"authorization"]
+        if not values:
+            return "bound_access_token_required" if self.require_certificate_bound_token else None
+        if len(values) != 1:
+            return "ambiguous_authorization_header"
+        scheme, _, token = values[0].decode("latin-1").partition(" ")
+        if scheme.lower() != "bearer" or token.count(".") != 2:
+            return "bound_access_token_required" if self.require_certificate_bound_token else None
+        try:
+            segment = token.split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
+        except (ValueError, json.JSONDecodeError):
+            return "access_token_malformed"
+        if not isinstance(claims, dict):
+            return "access_token_malformed"
+        cnf = claims.get("cnf")
+        bound = cnf.get("x5t#S256") if isinstance(cnf, dict) else None
+        if (bound is not None or self.require_certificate_bound_token) and (
+            not identity.cert_thumbprint or bound != identity.cert_thumbprint
+        ):
+            return "access_token_not_bound_to_certificate"
+        claimed_tenant = claims.get("tenant_id")
+        if claimed_tenant is not None and claimed_tenant != tenant_id:
+            return "token_tenant_conflicts_with_trust_domain"
+        return None
 
     def _check_epoch_header(self, scope, current_epoch: int) -> str | None:
         values = [value for name, value in scope.get("headers") or [] if name.lower() == _EPOCH_HEADER]

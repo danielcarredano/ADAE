@@ -100,6 +100,7 @@ class McpPrincipal:
     subject: str
     client_id: str
     scopes: frozenset[str]
+    cnf_x5t_s256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +119,7 @@ class McpActionRequest:
     parameters: Mapping[str, Any] | None = None
     revocation_epoch: int | None = None
     revocation_epoch_observed_at: int | None = None
+    delegatee_proof: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,11 +302,16 @@ def _principal_from_token(token: AccessToken | None, *, resource_server_url: str
     claim_subject = claims.get("sub")
     if claim_subject is not None and claim_subject != subject:
         return None
+    cnf = claims.get("cnf")
+    thumbprint = cnf.get("x5t#S256") if isinstance(cnf, Mapping) else None
+    if thumbprint is not None and (not isinstance(thumbprint, str) or len(thumbprint) != 43):
+        return None
     return McpPrincipal(
         tenant_id=tenant_id,
         subject=subject,
         client_id=token.client_id,
         scopes=frozenset(token.scopes),
+        cnf_x5t_s256=thumbprint,
     )
 
 
@@ -356,7 +363,7 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.17.0",
+    version: str = "0.18.0",
     allow_insecure_localhost: bool = False,
     execution_gateway: Any | None = None,
 ) -> MCPServer:
@@ -413,6 +420,7 @@ def create_adae_mcp_server(
         parameters: dict[str, Any] | None = None,
         revocation_epoch: int | None = None,
         revocation_epoch_observed_at: int | None = None,
+        delegatee_proof: str | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state.
 
@@ -420,6 +428,11 @@ def create_adae_mcp_server(
         last-seen revocation head (from ``adae_check_revocation`` or a previous
         denial). A request whose epoch is behind the durable head, or observed
         more than a few seconds ago, is denied fail-closed.
+
+        ``delegatee_proof`` is a short-lived EdDSA proof of possession signed by
+        the terminal delegatee's delegated key over this exact request
+        (``ada_ledger.binding.create_delegatee_proof``); a bearer token alone
+        is not enough.
         """
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
         if principal is None:
@@ -452,6 +465,7 @@ def create_adae_mcp_server(
                 parameters=safe_parameters,
                 revocation_epoch=revocation_epoch,
                 revocation_epoch_observed_at=revocation_epoch_observed_at,
+                delegatee_proof=delegatee_proof,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):

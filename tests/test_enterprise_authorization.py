@@ -7,6 +7,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from ada_ledger.binding import create_delegatee_proof
 from ada_ledger.canonical_json import sha256_json
 from ada_ledger.delegation import delegation_digest, sign_delegation
 from ada_ledger.enterprise_authorization import PostgresMcpAuthorizationBackend
@@ -36,6 +37,7 @@ def jwk(key: Ed25519PrivateKey, kid: str) -> dict[str, str]:
 
 def make_chain(*, terminal_subject: str = "agent:c"):
     root_key, a_key, b_key, c_key = (Ed25519PrivateKey.generate() for _ in range(4))
+    TERMINAL_KEYS["c-key"] = c_key
     root = sign_delegation(
         {
             "version": "adae-delegation/1",
@@ -106,6 +108,27 @@ def make_chain(*, terminal_subject: str = "agent:c"):
         b_key,
     )
     return (root, child, terminal), jwk(root_key, "root-key")
+
+
+TERMINAL_KEYS: dict[str, Ed25519PrivateKey] = {}
+
+
+class _Signer:
+    def __init__(self, kid, key):
+        self.kid, self.key = kid, key
+
+    def sign(self, message):
+        return self.key.sign(message)
+
+
+def proof_for(chain, *, action="payment:read", amount_minor=0, currency=None, tenant=TENANT, audience="adae-mcp",
+              key=None, parameters=None, now=None):
+    return create_delegatee_proof(
+        signer=_Signer("c-key", key or TERMINAL_KEYS["c-key"]), audience=audience, tenant_id=tenant,
+        action={"action": action, "resource": "account:123", "audience": "payments-api",
+                "amount_minor": amount_minor, "currency": currency, "parameters": parameters or {}},
+        chain_digests=[delegation_digest(item) for item in chain], now=now or NOW,
+    )
 
 
 def executor_svid(*, expires_at: datetime | None = None):
@@ -204,7 +227,7 @@ def make_backend(ledger: FakeLedger, *, policy_version="test-policy-v1"):
 
 
 def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None,
-                   epoch=2, observed_at=None):
+                   epoch=2, observed_at=None, proof="auto"):
     return McpActionRequest(
         principal=McpPrincipal(
             tenant_id=TENANT,
@@ -222,6 +245,8 @@ def action_request(chain, *, subject="agent:c", action="payment:read", amount_mi
         currency=currency,
         revocation_epoch=epoch,
         revocation_epoch_observed_at=int(NOW.timestamp()) if observed_at is None else observed_at,
+        delegatee_proof=(proof_for(chain, action=action, amount_minor=amount_minor, currency=currency)
+                         if proof == "auto" else proof),
     )
 
 
@@ -534,3 +559,48 @@ async def test_revoked_intermediate_principal_or_key_denies_the_chain():
         assert decision.allowed is False
         assert decision.reason == "delegation_revoked"
         assert ledger.consume_calls == []
+
+
+
+@pytest.mark.asyncio
+async def test_bearer_token_without_delegatee_proof_of_possession_is_denied():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    decision = await make_backend(ledger).authorize_action(action_request(chain, proof=None))
+    assert decision.allowed is False and decision.reason == "delegatee_proof_required"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_forged_replayed_or_mismatched_delegatee_proofs_are_denied():
+    chain, root = make_chain()
+    cases = {
+        "attacker_key": proof_for(chain, key=Ed25519PrivateKey.generate()),
+        "other_action": proof_for(chain, action="payment:create"),
+        "other_amount": proof_for(chain, amount_minor=99, currency="USD"),
+        "other_tenant": proof_for(chain, tenant="00000000-0000-0000-0000-000000000999"),
+        "other_audience": proof_for(chain, audience="another-gateway"),
+        "expired": proof_for(chain, now=NOW - timedelta(minutes=5)),
+        "garbage": "not.a.jws",
+    }
+    for name, proof in cases.items():
+        ledger = FakeLedger(root)
+        decision = await make_backend(ledger).authorize_action(action_request(chain, proof=proof))
+        assert decision.allowed is False, name
+        assert decision.reason == "delegatee_proof_invalid", name
+        assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_proof_jti_becomes_the_one_time_ledger_nonce():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    request = action_request(chain)
+    await make_backend(ledger).authorize_action(request)
+    import json as _json
+
+    from ada_ledger.binding import _unb64url
+
+    jti = _json.loads(_unb64url(request.delegatee_proof.split(".")[1]))["jti"]
+    assert ledger.consume_calls[0]["nonce"] == "pop:" + jti
+    assert ledger.consume_calls[0]["verification"]["request_binding"]["pop_method"] == "delegatee-jws"

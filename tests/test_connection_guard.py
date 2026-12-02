@@ -304,3 +304,30 @@ def test_keepalive_connection_is_cut_by_a_durable_ledger_revocation():
         asyncio.run_coroutine_threadsafe(ledger.close(), loop).result(10)
         loop.call_soon_threadsafe(loop.stop)
         runner.join(timeout=5)
+
+
+def _bearer(claims):
+    import base64 as _b64
+
+    def seg(obj):
+        return _b64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+    return [(b"authorization", f"Bearer {seg({'alg': 'ES256'})}.{seg(claims)}.sig".encode())]
+
+
+def test_rfc8705_bound_token_and_trust_domain_tenant_are_enforced_at_the_connection():
+    der, pem = make_svid_certificate()
+    thumb = certificate_thumbprint(der)
+    oracle = MemoryOracle()
+    guard = RevocationConnectionGuard(ok_app, oracle=oracle, trust_domain_tenants={"agents.example.org": TENANT},
+                                      require_certificate_bound_token=True)
+
+    def status(headers, port):
+        return asyncio.run(call(guard, tls_scope(pem, port=port, headers=headers)))
+
+    assert status([], 1)[2]["reason"] == "bound_access_token_required"
+    assert status(_bearer({"sub": PEER}), 2)[2]["reason"] == "access_token_not_bound_to_certificate"
+    assert status(_bearer({"cnf": {"x5t#S256": "C" * 43}}), 3)[2]["reason"] == "access_token_not_bound_to_certificate"
+    assert status(_bearer({"cnf": {"x5t#S256": thumb}, "tenant_id": "other"}), 4)[2]["reason"] == "token_tenant_conflicts_with_trust_domain"
+    assert status(_bearer({"cnf": {"x5t#S256": thumb}, "tenant_id": TENANT}), 5)[0] == 200
+    assert status([(b"authorization", b"Bearer x"), (b"authorization", b"Bearer y")], 6)[2]["reason"] == "ambiguous_authorization_header"

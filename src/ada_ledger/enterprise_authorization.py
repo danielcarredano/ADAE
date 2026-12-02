@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .binding import CrossLayerBindingError, verify_delegatee_proof
 from .canonical_json import sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
@@ -49,6 +50,7 @@ class PostgresMcpAuthorizationBackend:
         policy_version: str = "adae-enterprise-policy/1",
         max_revocation_cache_age_seconds: int = 5,
         clock: Any | None = None,
+        pop_audience: str = "adae-mcp",
     ) -> None:
         if not isinstance(ledger, PostgresLedger) and not all(
             hasattr(ledger, name)
@@ -84,6 +86,9 @@ class PostgresMcpAuthorizationBackend:
         self.policy_version = policy_version
         self.max_revocation_cache_age_seconds = max_revocation_cache_age_seconds
         self.clock = clock or (lambda: datetime.now(UTC))
+        if not isinstance(pop_audience, str) or not pop_audience:
+            raise ValueError("pop_audience is required")
+        self.pop_audience = pop_audience
 
     @property
     def consumer_id(self) -> str:
@@ -340,6 +345,26 @@ class PostgresMcpAuthorizationBackend:
                 resource=request.resource,
                 audience=request.audience,
             )
+            # Proof of possession by the final delegatee (replaces the 0.17
+            # string-only `sub == delegatee` binding, which a stolen bearer
+            # token plus a non-secret chain could satisfy).
+            if not request.delegatee_proof:
+                raise _PolicyDenied("delegatee_proof_required")
+            try:
+                proof = verify_delegatee_proof(
+                    request.delegatee_proof,
+                    delegatee_key=terminal["delegatee_signing_key"],
+                    audience=self.pop_audience,
+                    tenant_id=request.principal.tenant_id,
+                    action={"action": request.action, "resource": request.resource, "audience": request.audience,
+                            "amount_minor": request.amount_minor, "currency": request.currency,
+                            "parameters": dict(request.parameters or {})},
+                    chain_digests=list(digests),
+                    cnf_x5t_s256=request.principal.cnf_x5t_s256,
+                    now=self.clock(),
+                )
+            except CrossLayerBindingError as exc:
+                raise _PolicyDenied("delegatee_proof_invalid") from exc
             chain_currency = terminal.get("currency")
             if request.currency is not None and request.currency != chain_currency:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
@@ -397,10 +422,19 @@ class PostgresMcpAuthorizationBackend:
                 "parameters": parameters,
                 "parameters_digest": sha256_json(parameters),
             }
+            verification["request_binding"] = {
+                "profile": "adae-request-binding/1",
+                "pop_method": "delegatee-jws",
+                "pop_jti": proof["jti"],
+                "token_cnf_x5t_s256": request.principal.cnf_x5t_s256,
+                "application_principal": terminal["delegatee"],
+            }
             receipt = await self.ledger.consume_authorized_action(
                 tenant_id=request.principal.tenant_id,
-                nonce=uuid.uuid4().hex,
-                nonce_expires_at=self.clock() + timedelta(minutes=5),
+                # The proof's jti is the one-time nonce: replaying a captured
+                # proof hits the ledger's nonce uniqueness.
+                nonce="pop:" + proof["jti"],
+                nonce_expires_at=datetime.fromtimestamp(proof["exp"], tz=UTC) + timedelta(seconds=1),
                 action=action_record,
                 delegation_chain=list(request.delegation_chain),
                 consumer_id=self.consumer_id,
