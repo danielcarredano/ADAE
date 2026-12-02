@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = { text = "Proprietary - all rights reserved" }
 dependencies = [
   "psycopg[binary,pool]>=3.2,<4",
-  "cryptography>=44,<47",
+  "cryptography>=51.0.0,<52",
   "PyJWT[crypto]>=2.10,<3",
   "jcs==0.3.0",
   "http-message-signatures==3.0.0",
@@ -29,8 +29,8 @@ aws-rds = ["boto3>=1.40,<2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ada_ledger"]
-
