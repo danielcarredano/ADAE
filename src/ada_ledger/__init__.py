@@ -15,6 +15,7 @@ from .canonical_json import (
     sha256_json,
     sha256_json_text,
 )
+from .connection_guard import RevocationConnectionGuard
 from .delegation import (
     DelegationChainError,
     delegation_digest,
@@ -49,13 +50,28 @@ from .interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
+from .liability import (
+    LiabilityStatementError,
+    VerifiedLiabilityStatement,
+    sign_liability_statement,
+    verify_liability_statement,
+)
 from .oidc import OidcJwksTokenVerifier, OidcTokenVerificationError
 from .postgres import LedgerConflict, LedgerRejected, PostgresLedger, ReplayDetected
+from .provenance_verify import ProvenanceVerificationError, verify_provenance_evidence
+from .receipts import ReceiptError, verify_receipt
+from .request_path import AcceptanceRequest, RequestDenied, RevocationEpochClaim
 from .responsibility import (
     ResponsibilityBindingError,
     VerifiedResponsibilityRecord,
     sign_responsibility_record,
     verify_responsibility_record,
+)
+from .revocation_authority import (
+    RevocationScopeError,
+    VerifiedRevocationRequest,
+    create_revocation_request,
+    verify_revocation_request,
 )
 from .revocation_delivery import (
     ConsumerDeliveryResult,
@@ -78,6 +94,8 @@ from .revocation_graph import (
     RevocationImpact,
     compute_revocation_cascade,
 )
+from .signing import Ed25519Signer, LocalEd25519Signer
+from .tlog import TlogError, VerifiedCheckpoint, verify_checkpoint
 from .transparency import (
     TransparencyError,
     VerifiedWitnessCheckpoint,
@@ -111,11 +129,13 @@ __all__ = [
     "ADAE_HTTP_COVERED_COMPONENTS",
     "ADAE_HTTP_SIGNATURE_LABEL",
     "ADAE_HTTP_SIGNATURE_TAG",
+    "AcceptanceRequest",
     "CanonicalizationError",
     "CloudOperationReferenceExecutor",
     "ConsumerDeliveryResult",
     "CrossLayerBindingError",
     "DelegationChainError",
+    "Ed25519Signer",
     "EvidenceVerificationError",
     "ExecutionDenied",
     "ExecutionGateway",
@@ -127,37 +147,49 @@ __all__ = [
     "KmsKeyConfigurationError",
     "LedgerConflict",
     "LedgerRejected",
+    "LiabilityStatementError",
+    "LocalEd25519Signer",
     "OAuth8693Actor",
     "OAuth8693Context",
     "OidcJwksTokenVerifier",
     "OidcTokenVerificationError",
     "PaymentReferenceExecutor",
     "PostgresLedger",
+    "ProvenanceVerificationError",
     "RdsIamConfigurationError",
     "RdsIamDatabasePasswordProvider",
+    "ReceiptError",
     "ReplayDetected",
+    "RequestDenied",
     "ResponsibilityBindingError",
+    "RevocationConnectionGuard",
     "RevocationDeliveryClaim",
     "RevocationDeliveryError",
     "RevocationDeliveryHealth",
+    "RevocationEpochClaim",
     "RevocationEvent",
     "RevocationFreshnessError",
     "RevocationFreshnessStatus",
     "RevocationGraphError",
     "RevocationImpact",
     "RevocationPropagationWorker",
+    "RevocationScopeError",
     "RevocationWorkerService",
     "RevocationWorkerTenantResult",
     "SpiffeId",
     "SupabaseAccessTokenVerifier",
+    "TlogError",
     "TransparencyError",
     "TrustAnchorError",
     "TrustAnchorJwsError",
     "TrustAnchorLifecycle",
     "TrustAnchorProofError",
+    "VerifiedCheckpoint",
     "VerifiedCrossLayerBinding",
+    "VerifiedLiabilityStatement",
     "VerifiedResponsibilityRecord",
     "VerifiedRevocationAck",
+    "VerifiedRevocationRequest",
     "VerifiedSpiffeJwtSvid",
     "VerifiedSpiffeJwtSvidProvider",
     "VerifiedWitnessCheckpoint",
@@ -171,6 +203,7 @@ __all__ = [
     "compute_revocation_cascade",
     "create_revocation_ack_jws",
     "create_revocation_jws",
+    "create_revocation_request",
     "create_witness_checkpoint",
     "delegation_digest",
     "ed25519_public_key_from_jwk",
@@ -184,8 +217,10 @@ __all__ = [
     "sha256_json_text",
     "sign_delegation",
     "sign_http_message",
+    "sign_liability_statement",
     "sign_responsibility_record",
     "trust_anchor_subject_digest",
+    "verify_checkpoint",
     "verify_checkpoint_transition",
     "verify_consistency_proof",
     "verify_cross_layer_binding",
@@ -195,9 +230,13 @@ __all__ = [
     "verify_http_message",
     "verify_inclusion_proof",
     "verify_jwt_svid",
+    "verify_liability_statement",
+    "verify_provenance_evidence",
+    "verify_receipt",
     "verify_responsibility_record",
     "verify_revocation_ack_jws",
     "verify_revocation_jws",
+    "verify_revocation_request",
     "verify_witness_checkpoint",
 ]
 
