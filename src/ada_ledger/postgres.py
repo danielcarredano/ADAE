@@ -39,6 +39,25 @@ class LedgerRejected(LedgerConflict):
     """The database rejected the action chain or a durable policy ceiling."""
 
 
+_BARE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _ledger_verification_record(verification: dict[str, Any]) -> dict[str, Any]:
+    """Return the verification record in the ``ada_verification_results`` format.
+
+    The deployed schema requires ``sha256:<hex>`` for bundle and result
+    digests while receipt context and evidence use bare hex. Normalizing here
+    keeps the stored receipt evidence byte-identical and satisfies the live
+    CHECK constraints (found by the Supabase-layout test harness).
+    """
+    record = dict(verification)
+    for field in ("bundle_digest", "result_digest"):
+        value = record.get(field)
+        if isinstance(value, str) and _BARE_SHA256.fullmatch(value):
+            record[field] = "sha256:" + value
+    return record
+
+
 class PostgresLedger:
     """Multi-process-safe adapter; correctness is enforced inside PostgreSQL.
 
@@ -359,7 +378,10 @@ class PostgresLedger:
                             json.dumps(delegations, separators=(",", ":"), ensure_ascii=False),
                             consumer_id,
                             "[]",
-                            json.dumps(verification, separators=(",", ":"), ensure_ascii=False),
+                            json.dumps(
+                                _ledger_verification_record(verification),
+                                separators=(",", ":"), ensure_ascii=False,
+                            ),
                         ),
                     )
                     row = await result_cursor.fetchone()
@@ -1333,7 +1355,10 @@ class PostgresLedger:
             json.dumps(delegations, separators=(",", ":"), ensure_ascii=False),
             consumer_id,
             json.dumps(evidence or [], separators=(",", ":"), ensure_ascii=False),
-            json.dumps(verification or {}, separators=(",", ":"), ensure_ascii=False),
+            json.dumps(
+                _ledger_verification_record(verification or {}),
+                separators=(",", ":"), ensure_ascii=False,
+            ),
         )
         statement = """SELECT public.ada_consume_action_bundle_v3(
             %s::uuid, %s::text, %s::timestamptz, %s::jsonb,

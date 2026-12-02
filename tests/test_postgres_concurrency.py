@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -35,22 +35,9 @@ if not DSN or psycopg is None:
 
 @pytest.fixture(scope="module", autouse=True)
 def prepare_database():
+    # tests/conftest.py builds a fresh Supabase-layout database (baseline
+    # snapshot + every migration, pgcrypto in `extensions`) for the session.
     assert DSN
-    fixture_sql = Path(__file__).with_name("postgres_fixture.sql").read_text()
-    migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300001_shared_postgres_ledger_v2.sql").read_text()
-    distributed_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300002_distributed_delegation_revocation_transparency.sql").read_text()
-    exact_ack_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300003_revocation_ack_exact_epoch.sql").read_text()
-    atomic_revocation_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300004_atomic_revocation_action_linearization.sql").read_text()
-    durable_outbox_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300005_revocation_consumer_outbox_v1.sql").read_text()
-    execution_enforcement_migration_sql = Path(__file__).parents[1].joinpath("migrations", "202611300006_execution_enforcement_v1.sql").read_text()
-    with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute(fixture_sql)
-        conn.execute(migration_sql)
-        conn.execute(distributed_migration_sql)
-        conn.execute(exact_ack_migration_sql)
-        conn.execute(atomic_revocation_migration_sql)
-        conn.execute(durable_outbox_migration_sql)
-        conn.execute(execution_enforcement_migration_sql)
     yield
 
 
@@ -83,8 +70,16 @@ def new_consumer_jwk(key_id: str):
     return private, public_jwk
 
 
+def H(label: str) -> str:
+    """Deterministic lowercase SHA-256 hex for readable test labels."""
+    return hashlib.sha256(label.encode()).hexdigest()
+
+
 def call_bundle(tenant_id: str, nonce: str, agent: str, child_digest: str, action_jti: str,
                 action_digest: str, delegations: list[dict], barrier: threading.Barrier | None = None):
+    child_digest = H(child_digest)
+    action_digest = H(action_digest)
+    delegations = [dict(item, delegation_digest=H(item["delegation_digest"])) for item in delegations]
     action = [{
         "jti": action_jti,
         "action_digest": action_digest,
@@ -97,10 +92,10 @@ def call_bundle(tenant_id: str, nonce: str, agent: str, child_digest: str, actio
         barrier.wait(timeout=10)
     with psycopg.connect(DSN) as conn, conn.transaction():
         verification = {
-            "bundle_digest": "bundle-test-digest",
+            "bundle_digest": "sha256:" + H("bundle-test-digest-" + nonce),
             "profile_version": "adae-test-v1",
             "trust_policy_version": "policy-test-v1",
-            "result_digest": "verification-test-digest",
+            "result_digest": "sha256:" + H("verification-test-digest"),
             "result_json": {},
             "spiffe_identity": {
                 "spiffe_id": "test-consumer",
@@ -142,7 +137,7 @@ def test_concurrent_workers_cannot_exceed_shared_parent_call_budget():
     assert results.count("accepted") == 1
     assert results.count("P0001") == 1
     with psycopg.connect(DSN) as conn:
-        assert conn.execute("SELECT calls FROM public.ada_delegation_usage WHERE tenant_id=%s AND delegation_digest='root-shared'", (tenant_id,)).fetchone()[0] == 1
+        assert conn.execute("SELECT calls FROM public.ada_delegation_usage WHERE tenant_id=%s AND delegation_digest=%s", (tenant_id, H("root-shared"))).fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM public.ada_accepted_actions WHERE tenant_id=%s", (tenant_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM public.ada_request_nonces WHERE tenant_id=%s", (tenant_id,)).fetchone()[0] == 1
 
@@ -272,7 +267,8 @@ def test_revocation_ack_must_cover_event_epoch_and_is_append_only():
                     "UPDATE public.ada_revocation_delivery_acks SET consumer_epoch=2 WHERE tenant_id=%s AND event_digest=%s",
                     (tenant_id, event_digest),
                 )
-        assert mutation.value.sqlstate == "P0001"
+        # The baseline append-only guard raises 55000; the migration guard P0001.
+        assert mutation.value.sqlstate in {"P0001", "55000"}
 
 
 def test_witness_checkpoint_chain_requires_previous_digest_and_increasing_size():
@@ -564,10 +560,10 @@ def test_action_commit_is_atomically_blocked_until_verified_consumer_acknowledge
 
     def verification(identity: str, expires_at: datetime) -> dict:
         return {
-            "bundle_digest": "bundle-test-digest",
+            "bundle_digest": "sha256:" + H("bundle-test-digest-" + nonce),
             "profile_version": "adae-test-v1",
             "trust_policy_version": "policy-test-v1",
-            "result_digest": "verification-test-digest",
+            "result_digest": "sha256:" + H("verification-test-digest"),
             "result_json": {},
             "spiffe_identity": {
                 "spiffe_id": identity,
