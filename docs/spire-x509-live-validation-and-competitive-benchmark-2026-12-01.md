@@ -131,3 +131,25 @@ The subsequent milestone added the Anycorn SNI context router and the current-sn
 **Final full verification:** fresh PostgreSQL 17.12, `scripts/run_verification.sh`, 318 Python/PostgreSQL tests passed, repository-wide Ruff and compile passed, and 309/309 profile-vector executions passed across three repetitions (22 JWT-SVID, 29 delegation, 17 cross-layer binding, 35 revocation-freshness per repetition). Aggregate timing report: `benchmark-evidence/2026-12-01/rotation-benchmark-summary.json`. The four profile timings are sequential in-process reference-verifier measurements; they do not include network or hosted listener latency.
 
 The new rotation tests also exercise CA overlap with old and new clients, server SVID switch, pruning the old CA, rejection of old-root clients, no-SNI rejection, permission-denied fail-closed, safe rollback only while the previous certificate remains current-trust-valid, and signed-CRL revocation of peer/server identities. These synthetic socket tests do not replace a live SPIRE CA rollover or customer CRL publication test.
+
+
+## Follow-on live test — independent SPIRE workloads (2026-12-02)
+
+A fresh disposable SPIRE v1.16.0 server and agent were bootstrapped on 2026-12-02 using the official Linux amd64 release archive. The downloaded archive's published SHA-256 was verified before execution. ADAE's repeatable runner issued two distinct workload SVIDs using Unix UID attestation:
+
+- Server: `spiffe://example.org/ns/production/sa/adae-inbound-server`, process UID 2201, DNS SAN `localhost`.
+- Client: `spiffe://example.org/ns/production/sa/adae-outbound-client`, process UID 2202.
+
+The client connected to the server with mTLS. The server verified the client's SPIFFE identity and certificate; the client verified the server's SPIFFE identity and certificate. The protected test request returned HTTP 200. Both workers exited successfully, and the run explicitly verifies that the client and server do not share an identity.
+
+The machine-readable evidence, including certificate fingerprints, serials, identity IDs, the verified release checksum, and explicit limitations, is in [`live-spire-independent-workloads-v1.json`](benchmark-evidence/2026-12-02/live-spire-independent-workloads-v1.json).
+
+Reproduce on an isolated Linux host with Docker not required, root privileges, and the Python project extras installed:
+
+```bash
+scripts/run_live_spire_independent_workloads.sh
+```
+
+The script downloads and checksum-verifies the pinned official SPIRE v1.16.0 archive, creates a disposable local server and agent, registers the two UID-selected workloads, runs the real ADAE Workload API/mTLS harness, writes a JSON report under `build/verification/`, and removes the temporary SPIRE lab and private keys on exit. It does not contact a customer or hosted identity system.
+
+**Scope limitation:** this run exercised independent workload issuance and mTLS, not SPIRE CA rollover or SPIRE-published CRLs. The Workload API returned zero CRLs. Those remain distinct integration gates; the separate signed-CRL file-provider test is not evidence of SPIRE CRL publication.
