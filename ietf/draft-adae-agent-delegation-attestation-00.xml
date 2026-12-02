@@ -3,7 +3,8 @@
      version="3"
      docName="draft-adae-agent-delegation-attestation-00"
      category="info"
-     ipr="trust200902">
+     ipr="trust200902"
+     submissionType="independent">
   <front>
     <title abbrev="Agent Delegation Attestation">Agent Delegation Attestation and Cascading Revocation</title>
     <author fullname="ADAE Project Contributors">
@@ -18,7 +19,7 @@
     <keyword>revocation</keyword>
     <keyword>provenance</keyword>
     <abstract>
-      <t>This document specifies a composable profile for cryptographically verifiable delegation by software agents. It binds a multi-hop, monotonically attenuated application authority chain to an authenticated workload identity and a proof of possession by the terminal delegatee. It also defines scoped cascading revocation with ordered freshness acknowledgements, signed action receipts, independently witnessed transparency evidence, and an optional two-party responsibility statement for cross-organization delegation. The profile is designed to consume workload identities such as SPIFFE IDs and SVIDs without changing the SPIFFE Workload API. It describes a protocol proposal and reference profile; it does not claim IETF or SPIFFE adoption, certification, or production interoperability.</t>
+      <t>This document specifies a composable profile for cryptographically verifiable delegation by software agents. It binds a multi-hop, monotonically attenuated application authority chain to an authenticated workload identity and a proof of possession by the terminal delegatee. It also defines scoped cascading revocation with ordered freshness acknowledgements, signed action receipts, independently witnessed transparency evidence, and an optional two-party responsibility statement for cross-organization delegation. The profile is designed to consume workload identities such as SPIFFE IDs and SVIDs without changing the SPIFFE Workload API <xref target="SPIFFE"/>. It describes a protocol proposal and reference profile; it does not claim IETF or SPIFFE adoption, certification, or production interoperability.</t>
     </abstract>
   </front>
   <middle>
@@ -185,13 +186,13 @@
       <name>Signed Receipts and Independently Verifiable Evidence</name>
       <section anchor="action-receipt">
         <name>Action Receipt</name>
-        <t>An accepted action SHOULD produce a compact JWS with protected header exactly alg=EdDSA, a trusted receipt-key kid, and typ=adae-receipt+jws. The payload profile is adae-action-receipt/1. It binds the tenant, action JTI and digest, previous action digest when present, ordered delegation digests, terminal delegatee, consumer identity, verification digest, request-binding digest when present, accepted revocation epoch, issue time, and transparency-log origin. The receipt signer MUST be selected by trusted deployment configuration and its public key MUST be independently provisioned to verifiers.</t>
+        <t>An accepted action SHOULD produce a compact JWS <xref target="RFC7515"/> with protected header exactly alg=EdDSA, a trusted receipt-key kid, and typ=adae-receipt+jws. The EdDSA algorithm identifier for JOSE signatures is defined in <xref target="RFC8037"/>. The payload profile is adae-action-receipt/1. It binds the tenant, action JTI and digest, previous action digest when present, ordered delegation digests, terminal delegatee, consumer identity, verification digest, request-binding digest when present, accepted revocation epoch, issue time, and transparency-log origin. The receipt signer MUST be selected by trusted deployment configuration and its public key MUST be independently provisioned to verifiers.</t>
         <t>The receipt transparency leaf is JCS of an object with exactly the action digest, leaf kind adae-action-receipt, receipt digest, and tenant identifier. The leaf MUST be appended in the same transaction as action acceptance and receipt persistence when transparency is enabled.</t>
       </section>
       <section anchor="transparency">
         <name>Transparency Log and Witnesses</name>
         <t>The transparency log uses the Merkle tree leaf and node hashing conventions described in <xref target="RFC6962"/>. The log produces signed checkpoints. A verifier MUST check the checkpoint's exact origin and the log signature, verify the Merkle inclusion proof for the receipt leaf, and verify a consistency proof when comparing tree heads. A signed checkpoint without a valid inclusion proof does not establish that a particular receipt is in the log.</t>
-        <t>Independent witnesses cosign checkpoints using the C2SP tlog-witness format. The witness quorum is an explicit verifier policy. The log signing key MUST NOT count as a witness, and duplicate witness public keys MUST count only once even if they have multiple names. Each witness MUST retain a monotonic tree head for each log origin and MUST reject a checkpoint inconsistent with its witnessed history. Production deployments SHOULD require at least two independently administered witnesses and SHOULD operate checkpoint gossip or monitoring to detect equivocation. Cryptographic key distinction alone does not prove organizational independence.</t>
+        <t>Independent witnesses cosign checkpoints using the C2SP tlog-witness format <xref target="C2SP-WITNESS"/>. The witness quorum is an explicit verifier policy. The log signing key MUST NOT count as a witness, and duplicate witness public keys MUST count only once even if they have multiple names. Each witness MUST retain a monotonic tree head for each log origin and MUST reject a checkpoint inconsistent with its witnessed history. Production deployments SHOULD require at least two independently administered witnesses and SHOULD operate checkpoint gossip or monitoring to detect equivocation. Cryptographic key distinction alone does not prove organizational independence.</t>
       </section>
       <section anchor="evidence-bundle">
         <name>Offline Evidence Verification</name>
@@ -233,6 +234,12 @@
       <name>Implementation Status and Limitations</name>
       <t>The protocol is accompanied by a reference implementation, database adapter, workload identity integrations, transparency verifier, and conformance harness. The current reference release provides the profiles and test corpus described above. The implementation is an engineering candidate and is not a production service or certification. Independent implementation and interoperability testing remain necessary.</t>
       <t>The protocol does not define a universal agent identity naming authority, organizational legal registry, action vocabulary, tool transport, billing model, or mechanism for deciding whether a downstream side effect succeeded. Those remain deployment-specific. The workload identity profile consumes SPIFFE identities and SVIDs but does not change the SPIFFE specifications.</t>
+    </section>
+    <section anchor="relationship-to-existing-specifications">
+      <name>Relationship to Existing Specifications</name>
+      <t>OAuth 2.0 Token Exchange <xref target="RFC8693"/> defines a mechanism for exchanging tokens that represent delegated authorization. ADAE is complementary: it specifies a verifiable delegation chain and attenuation rules, proof-of-possession and binding across network and application identity layers, cascading-revocation freshness, and independently verifiable action evidence. A deployment MAY use token exchange for access-token issuance alongside ADAE; neither mechanism automatically provides all guarantees of the other.</t>
+      <t>ADAE consumes SPIFFE IDs and SVIDs <xref target="SPIFFE"/> through deployment-defined workload authentication and tenant mapping. It does not redefine trust-domain syntax, identity issuance, federation, or the Workload API. A request-body tenant value is never a substitute for an authenticated workload-to-tenant mapping.</t>
+      <t>The transparency profile uses Merkle tree conventions from Certificate Transparency <xref target="RFC6962"/>. The C2SP tlog and tlog-witness artifacts <xref target="C2SP-TLOG"/> <xref target="C2SP-WITNESS"/> describe related log and witness formats. An implementation MUST identify the exact encoding and profile it implements; it MUST NOT claim C2SP compatibility merely because it uses a Merkle tree or signed checkpoints.</t>
     </section>
   </middle>
   <back>
