@@ -8,7 +8,8 @@ version = "0.21.0"
 description = "Enterprise delegation authorization, one-time tool execution enforcement, and verifiable evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary - all rights reserved" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
   "psycopg[binary,pool]>=3.2,<4",
   "cryptography>=51.0.0,<52",
@@ -52,6 +53,8 @@ packages = ["src/ada_ledger", "src/adae_conformance", "conformance"]
 # Ship the complete 0.20 and 0.21 conformance corpora plus the additive SQL
 # contract. The 0.20 CLI stays `adae-conformance`; 0.21 has a distinct entrypoint.
 "conformance/redteam/supabase_platform_stub.sql" = "conformance/redteam/supabase_platform_stub.sql"
+"conformance/manifest.json" = "conformance/manifest.json"
+"conformance/PROFILE.md" = "conformance/PROFILE.md"
 "migrations" = "ada_ledger/sql/migrations"
 "database/baselines" = "ada_ledger/sql/database/baselines"
 "schemas" = "ada_ledger/sql/schemas"

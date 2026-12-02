@@ -1,6 +1,6 @@
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
 
-> **ADAE 0.21.0 integration candidate — 2 December 2026.** This branch integrates the distributed 0.20 runtime with a single server-validated v4 action-acceptance path, scoped cascading revocation, dual-layer identity proof, signed receipts, tamper-evident provenance, and cross-organization liability. It is an engineering candidate, not a security certification or a customer production release. See [the 0.21 verification record](docs/verification-record-2026-12-02-adae-021-integration-hardening.md) for tested scope and remaining external gates.
+> **ADAE 0.21.0 open-protocol integration candidate — 2 December 2026.** Licensed under Apache-2.0. This branch integrates the distributed 0.20 runtime with a single server-validated v4 action-acceptance path, scoped cascading revocation, dual-layer identity proof, signed receipts, tamper-evident provenance, and cross-organization responsibility binding. It is an engineering candidate, not a security certification or a customer production release. See [the 0.21 verification record](docs/verification-record-2026-12-02-adae-021-integration-hardening.md) for tested scope and remaining external gates.
 
 This repository contains the Agent Delegation Attestation Engine (ADAE): an open, dual-layer (network + application) multi-hop delegation attestation and cascading-revocation layer with independently verifiable provenance and liability binding. It combines a PostgreSQL-backed acceptance/revocation ledger, MCP authorization gateway, Cloudflare trust coordinator, customer-host runtime, SPIRE JWT/X.509 identity integrations, receipt/transparency evidence, and reference simulators. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
 
@@ -20,6 +20,15 @@ adae-redteam --bootstrap --report redteam-report.json
 ```
 
 The 0.20 and 0.21 commands are intentionally separate so the new protocol vectors do not silently replace the existing distributed-runtime conformance profiles.
+
+## Open protocol, specification and governance
+
+ADAE is released under the [Apache License 2.0](LICENSE), with project notices in [NOTICE](NOTICE). The complete 0.21 composition is documented in the [ADAE 0.21 dual-layer attestation and cascading-revocation profile](docs/protocol-profile-adae-021-v1.md). The application delegation envelope remains separately specified as [`adae-delegation/1`](docs/protocol-profile-adae-delegation-v1.md).
+
+The implementation status and residual risks are in the [threat model](docs/threat-model.md); the [standards alignment](docs/standards-alignment.md) describes alignment, not certification. Review the [security policy](SECURITY.md), [contribution guide](CONTRIBUTING.md), and [code of conduct](CODE_OF_CONDUCT.md) before contributing or reporting a vulnerability.
+
+Independent implementers can run the [0.21 conformance corpus](conformance/PROFILE.md). Its per-file hashes, suite counts and vector IDs are recorded in [`conformance/manifest.json`](conformance/manifest.json) and checked by `python tools/check_021_conformance_manifest.py`. The Python package is the reference implementation and SDK; the HTTP adapter contract permits other languages to test against the same vectors.
+
 
 ## Transaction model
 

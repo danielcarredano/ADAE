@@ -26,7 +26,7 @@ def read_public_jwk(path: Path, expected_key_id: str) -> dict:
         raise ValueError("public JWK file is empty or exceeds the 16 KiB limit")
     value = parse_json_strict(raw)
     if not isinstance(value, dict):
-        raise ValueError("public JWK document must be an object")
+        raise TypeError("public JWK document must be an object")
     if (
         value.get("kty") != "OKP"
         or value.get("crv") != "Ed25519"
@@ -83,7 +83,7 @@ def main() -> int:
     try:
         public_jwk = read_public_jwk(args.public_jwk, args.key_id)
         registration_id = asyncio.run(register(args, database_url, public_jwk))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - sanitize all DB/provider errors at the CLI boundary
         print(f"Consumer registration failed: {type(exc).__name__}", file=sys.stderr)
         return 1
     print(json.dumps({

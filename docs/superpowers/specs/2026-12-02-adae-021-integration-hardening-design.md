@@ -5,6 +5,8 @@
 **Target:** 0.21.0 integration candidate  
 **Related implementation:** PR #12 (0.18.0 core hardening), PR #13 (CI dependency audit), PR #10 (0.20 dependency/CI hardening)
 
+> **Superseding owner decision (0.22 follow-on):** The initial 0.21 plan below said not to force a license change unless the owner chose one. The owner subsequently directed that ADAE be an open, independently implementable protocol. This follow-on therefore adopts Apache-2.0 for the 0.21 integration candidate and publishes the full 0.21 protocol profile, security policy, schemas and reproducible conformance manifest. The original statement is historical and no longer governs this branch.
+
 ## Intent
 
 ADAE 0.21 unifies the existing 0.20 distributed trust runtime with the strongest security controls developed independently in the 0.18 core-hardening line. The result must remain the 0.20 product: the distributed Cloudflare trust coordinator, durable revocation outbox, customer-host lifecycle, AWS RDS IAM, SPIRE JWT/X.509 Workload API integrations, X.509 SNI listener rotation, Supabase storage/checkpoint facilities, and verified PostgreSQL recovery are retained.
@@ -25,7 +27,7 @@ The 0.18 line is an input to this integration, not a replacement architecture. A
 ## Non-goals
 
 - No replacement of the 0.20 Cloudflare coordinator, revocation outbox, OIDC/SPIFFE/X.509 host, or AWS/Supabase infrastructure.
-- No forced Apache-2.0 relicensing. The current proprietary licensing posture remains unless the owner explicitly chooses otherwise.
+- No unapproved license change. This condition was satisfied by the owner's subsequent explicit Apache-2.0 open-protocol decision documented above.
 - No live production migration, production data mutation, Cloudflare deployment, secret rotation, customer traffic, or outbound customer calls.
 - No claim of independent certification or complete security based only on local tests and CI.
 - No acceptance bypass for legacy v2/v3 functions once the v4 request path is proven integrated; compatibility readers may remain where needed, but authorization must fail closed on the old acceptance path.

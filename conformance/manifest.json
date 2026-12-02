@@ -1,0 +1,117 @@
+{
+  "files": [
+    {
+      "path": "conformance/vectors/attenuation.json",
+      "sha256": "ee81119b993f1d5f29b4eb736260dc2c76645789c71ed5912abba82a2b285b26",
+      "vector_ids": [
+        "attenuation/invalid/action-widening-hop-1",
+        "attenuation/invalid/resource-widening-hop-2",
+        "attenuation/invalid/audience-widening-hop-2",
+        "attenuation/invalid/call-ceiling-inflation-hop-2",
+        "attenuation/invalid/spend-ceiling-inflation-hop-1",
+        "attenuation/invalid/hop-ceiling-inflation-hop-2",
+        "attenuation/invalid/validity-extension-hop-2",
+        "attenuation/invalid/currency-change-hop-2",
+        "attenuation/valid/narrowing"
+      ]
+    },
+    {
+      "path": "conformance/vectors/binding.json",
+      "sha256": "b93040c34f42994d7c1bb1124814a93f5e0dc98e3668c6d34de64c298c7777e5",
+      "vector_ids": [
+        "binding/valid/delegatee-pop",
+        "binding/invalid/intermediate-key",
+        "binding/invalid/other-action",
+        "binding/invalid/expired",
+        "binding/invalid/certificate-mismatch",
+        "binding/invalid/cross-tenant"
+      ]
+    },
+    {
+      "path": "conformance/vectors/checkpoints.json",
+      "sha256": "e2051f28427d2e8c7d6a99ee7116f098f493be1ed5098dd7082ffe716871a743",
+      "vector_ids": [
+        "checkpoints/valid/quorum",
+        "checkpoints/invalid/below-quorum",
+        "checkpoints/invalid/operator-only",
+        "checkpoints/invalid/tampered-size",
+        "checkpoints/invalid/wrong-origin",
+        "checkpoints/valid/inclusion",
+        "checkpoints/invalid/inclusion-wrong-index",
+        "checkpoints/valid/consistency",
+        "checkpoints/invalid/split-view"
+      ]
+    },
+    {
+      "path": "conformance/vectors/delegation.json",
+      "sha256": "06b01e99e09ee7a001647a8031c22e0887b1e2bbd604035d125097aca990a40e",
+      "vector_ids": [
+        "delegation/valid/three-hop",
+        "delegation/invalid/bad-signature",
+        "delegation/invalid/payload-tamper",
+        "delegation/invalid/expired-hop",
+        "delegation/invalid/not-yet-valid",
+        "delegation/invalid/kid-confusion",
+        "delegation/invalid/wrong-signer",
+        "delegation/invalid/alg-confusion-key-type",
+        "delegation/invalid/jwk-extra-members",
+        "delegation/invalid/splice",
+        "delegation/invalid/hop-gap",
+        "delegation/invalid/self-delegation",
+        "delegation/invalid/unknown-field",
+        "delegation/invalid/huge-integer",
+        "delegation/invalid/untrusted-root",
+        "delegation/invalid/audience-not-delegated"
+      ]
+    },
+    {
+      "path": "conformance/vectors/liability.json",
+      "sha256": "fd88d1701875303156bb44cee7f533b3d86cfb00ab496f656fa6adb936fc4657",
+      "vector_ids": [
+        "liability/valid/dual-signed",
+        "liability/invalid/missing-one-signature",
+        "liability/invalid/same-organization-twice",
+        "liability/invalid/other-hop",
+        "liability/invalid/unregistered-terms"
+      ]
+    },
+    {
+      "path": "conformance/vectors/receipts.json",
+      "sha256": "c1e743b35b7324513e2f230ca5987dbb476aa3fe7f9742f6c2982dcd5f4c3b0c",
+      "vector_ids": [
+        "receipts/valid/signed",
+        "receipts/invalid/unsigned",
+        "receipts/invalid/alg-none",
+        "receipts/invalid/kid-confusion",
+        "receipts/invalid/payload-tamper"
+      ]
+    },
+    {
+      "path": "conformance/vectors/revocation.json",
+      "sha256": "4763dd81b7d46eade4b7db5f00913d22ef9b7ccef4e86b2d8bf77f6a33bf9b79",
+      "vector_ids": [
+        "revocation/valid/subtree-delegation",
+        "revocation/valid/subtree-key",
+        "revocation/valid/tenant-workload",
+        "revocation/invalid/ancestor",
+        "revocation/invalid/workload-by-delegate",
+        "revocation/invalid/impersonated-revoker",
+        "revocation/invalid/cross-tenant",
+        "revocation/invalid/alg-none"
+      ]
+    }
+  ],
+  "generated_from": "conformance/vectors.py",
+  "profile": "adae-conformance-corpus/1",
+  "protocol_release": "0.21.0",
+  "suite_counts": {
+    "attenuation": 9,
+    "binding": 6,
+    "checkpoints": 9,
+    "delegation": 16,
+    "liability": 5,
+    "receipts": 5,
+    "revocation": 8
+  },
+  "vector_count": 58
+}

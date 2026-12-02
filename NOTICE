@@ -1,0 +1,10 @@
+Agent Delegation Attestation Engine (ADAE)
+Copyright 2026 The ADAE Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by the ADAE project
+(https://github.com/shshhsdans-alt/ADAE).
+
+Third-party components are distributed under their own licenses and are not
+vendored in this repository; see each dependency's package metadata.
