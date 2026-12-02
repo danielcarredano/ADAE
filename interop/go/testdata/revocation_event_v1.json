@@ -1,0 +1,296 @@
+{
+  "cases": [
+    {
+      "category": "control",
+      "expected_decision": "accept",
+      "id": "REV-001",
+      "mutation": "valid_event",
+      "requirement": "A trusted Ed25519 authority signs a tenant-bound event with a valid target, reason and effective time.",
+      "severity": "critical",
+      "title": "Accept a valid authority-signed revocation event"
+    },
+    {
+      "category": "signature",
+      "expected_decision": "reject",
+      "id": "REV-002",
+      "mutation": "forged_signature",
+      "requirement": "The compact JWS signature must verify against the trusted authority public key.",
+      "severity": "critical",
+      "title": "Reject a tampered revocation signature"
+    },
+    {
+      "category": "trust",
+      "expected_decision": "reject",
+      "id": "REV-003",
+      "mutation": "untrusted_authority_key",
+      "requirement": "The public key supplied by the host must verify the authority signature.",
+      "severity": "critical",
+      "title": "Reject an event verified with a different authority key"
+    },
+    {
+      "category": "algorithm",
+      "expected_decision": "reject",
+      "id": "REV-004",
+      "mutation": "wrong_algorithm",
+      "requirement": "Only EdDSA is accepted for the signed revocation event.",
+      "severity": "critical",
+      "title": "Reject an unsupported JWS algorithm"
+    },
+    {
+      "category": "profile-validation",
+      "expected_decision": "reject",
+      "id": "REV-005",
+      "mutation": "wrong_type",
+      "requirement": "The protected JWS type must be ada-revocation+jws.",
+      "severity": "high",
+      "title": "Reject an unsupported JWS type"
+    },
+    {
+      "category": "trust",
+      "expected_decision": "reject",
+      "id": "REV-006",
+      "mutation": "authority_key_id_mismatch",
+      "requirement": "The protected key ID must match the host-selected authority key ID.",
+      "severity": "high",
+      "title": "Reject an authority key identifier mismatch"
+    },
+    {
+      "category": "authority-binding",
+      "expected_decision": "reject",
+      "id": "REV-007",
+      "mutation": "issuer_substitution",
+      "requirement": "The signed issuer must equal the independently trusted authority subject.",
+      "severity": "critical",
+      "title": "Reject issuer substitution"
+    },
+    {
+      "category": "audience",
+      "expected_decision": "reject",
+      "id": "REV-008",
+      "mutation": "audience_substitution",
+      "requirement": "The event audience must equal ada-revocation-v1.",
+      "severity": "high",
+      "title": "Reject audience substitution"
+    },
+    {
+      "category": "tenant-isolation",
+      "expected_decision": "reject",
+      "id": "REV-009",
+      "mutation": "tenant_substitution",
+      "requirement": "The event tenant must equal the expected tenant context.",
+      "severity": "critical",
+      "title": "Reject tenant substitution"
+    },
+    {
+      "category": "subject-binding",
+      "expected_decision": "reject",
+      "id": "REV-010",
+      "mutation": "subject_type_substitution",
+      "requirement": "The signed subject type must equal the expected revocation subject type.",
+      "severity": "high",
+      "title": "Reject subject-type substitution"
+    },
+    {
+      "category": "subject-binding",
+      "expected_decision": "reject",
+      "id": "REV-011",
+      "mutation": "subject_digest_substitution",
+      "requirement": "The signed subject digest must equal the exact expected subject digest.",
+      "severity": "critical",
+      "title": "Reject subject-digest substitution"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-012",
+      "mutation": "reason_substitution",
+      "requirement": "The signed reason code must equal the expected reason code.",
+      "severity": "high",
+      "title": "Reject reason-code substitution"
+    },
+    {
+      "category": "time-binding",
+      "expected_decision": "reject",
+      "id": "REV-013",
+      "mutation": "effective_time_substitution",
+      "requirement": "The signed effective_at value must equal the durable event effective time.",
+      "severity": "critical",
+      "title": "Reject effective-time substitution"
+    },
+    {
+      "category": "time-validity",
+      "expected_decision": "reject",
+      "id": "REV-014",
+      "mutation": "future_effective_at",
+      "requirement": "A future-effective revocation must not be treated as active or accepted as current.",
+      "severity": "critical",
+      "title": "Reject a future-effective event"
+    },
+    {
+      "category": "time-validity",
+      "expected_decision": "reject",
+      "id": "REV-015",
+      "mutation": "future_issued_at",
+      "requirement": "The issued-at timestamp must not exceed the verifier clock by more than 30 seconds.",
+      "severity": "high",
+      "title": "Reject a future-issued event beyond clock skew"
+    },
+    {
+      "category": "time-validity",
+      "expected_decision": "reject",
+      "id": "REV-016",
+      "mutation": "expired_event",
+      "requirement": "The signed event must be unexpired at verification time.",
+      "severity": "high",
+      "title": "Reject an expired revocation event"
+    },
+    {
+      "category": "time-validity",
+      "expected_decision": "reject",
+      "id": "REV-017",
+      "mutation": "excessive_lifetime",
+      "requirement": "The event expiration must not exceed issued-at plus 600 seconds.",
+      "severity": "high",
+      "title": "Reject an event lifetime above 600 seconds"
+    },
+    {
+      "category": "signature",
+      "expected_decision": "reject",
+      "id": "REV-018",
+      "mutation": "short_signature",
+      "requirement": "The Ed25519 signature must decode to exactly 64 bytes.",
+      "severity": "critical",
+      "title": "Reject a non-Ed25519 signature length"
+    },
+    {
+      "category": "parsing",
+      "expected_decision": "reject",
+      "id": "REV-019",
+      "mutation": "malformed_compact_jws",
+      "requirement": "The revocation object must contain exactly three compact JWS segments.",
+      "severity": "high",
+      "title": "Reject malformed compact JWS serialization"
+    },
+    {
+      "category": "key-validation",
+      "expected_decision": "reject",
+      "id": "REV-020",
+      "mutation": "private_jwk_material",
+      "requirement": "The supplied authority trust anchor must contain public key material only.",
+      "severity": "critical",
+      "title": "Reject private-key material in the trust JWK"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-021",
+      "mutation": "missing_jti",
+      "requirement": "A revocation event must include a non-empty JTI.",
+      "severity": "high",
+      "title": "Reject a missing revocation JTI"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-022",
+      "mutation": "empty_jti",
+      "requirement": "A revocation event must include a non-empty JTI.",
+      "severity": "high",
+      "title": "Reject an empty revocation JTI"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-023",
+      "mutation": "invalid_subject_digest",
+      "requirement": "The subject digest must be sha256 followed by 64 lowercase hexadecimal characters.",
+      "severity": "high",
+      "title": "Reject a malformed subject digest"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-024",
+      "mutation": "invalid_reason_code",
+      "requirement": "The reason code must match the published lowercase identifier syntax.",
+      "severity": "high",
+      "title": "Reject an invalid reason-code identifier"
+    },
+    {
+      "category": "claim-validation",
+      "expected_decision": "reject",
+      "id": "REV-025",
+      "mutation": "unsupported_subject_type",
+      "requirement": "The subject type must be one of the supported revocable subject classes.",
+      "severity": "high",
+      "title": "Reject an unsupported revocation subject type"
+    },
+    {
+      "category": "header-validation",
+      "expected_decision": "reject",
+      "id": "REV-026",
+      "mutation": "critical_header",
+      "requirement": "Critical JWS header parameters are unsupported by this profile.",
+      "severity": "high",
+      "title": "Reject a protected critical extension"
+    },
+    {
+      "category": "header-validation",
+      "expected_decision": "reject",
+      "id": "REV-027",
+      "mutation": "unencoded_payload",
+      "requirement": "The JWS b64=false mode is unsupported.",
+      "severity": "high",
+      "title": "Reject an unencoded JWS payload mode"
+    },
+    {
+      "category": "parsing",
+      "expected_decision": "reject",
+      "id": "REV-028",
+      "mutation": "duplicate_header_member",
+      "requirement": "Duplicate JSON member names must be rejected before claim evaluation.",
+      "severity": "high",
+      "title": "Reject duplicate protected-header JSON members"
+    },
+    {
+      "category": "parsing",
+      "expected_decision": "reject",
+      "id": "REV-029",
+      "mutation": "duplicate_payload_member",
+      "requirement": "Duplicate JSON member names must be rejected before claim evaluation.",
+      "severity": "high",
+      "title": "Reject duplicate payload JSON members"
+    },
+    {
+      "category": "compatibility-control",
+      "expected_decision": "accept",
+      "id": "REV-030",
+      "mutation": "noncritical_header_extension",
+      "requirement": "Unknown non-critical header extensions remain compatible with the current event verifier.",
+      "severity": "medium",
+      "title": "Accept an unknown non-critical protected-header extension"
+    },
+    {
+      "category": "compatibility-control",
+      "expected_decision": "accept",
+      "id": "REV-031",
+      "mutation": "unknown_payload_extension",
+      "requirement": "Unknown signed payload members remain compatible with the current event verifier.",
+      "severity": "medium",
+      "title": "Accept an unknown signed payload extension"
+    },
+    {
+      "category": "encoding",
+      "expected_decision": "reject",
+      "id": "REV-032",
+      "mutation": "padded_base64url",
+      "requirement": "Compact JWS segments must use unpadded canonical base64url encoding.",
+      "severity": "high",
+      "title": "Reject padded non-canonical base64url"
+    }
+  ],
+  "description": "Adversarial vectors for the ada-revocation/1 signed Ed25519 event, authority binding, tenant/subject/reason/time checks and strict compact JWS handling.",
+  "protocol": "adae-conformance/revocation-event/1",
+  "suite_id": "adae.revocation-event.v1",
+  "version": "1.0.0"
+}

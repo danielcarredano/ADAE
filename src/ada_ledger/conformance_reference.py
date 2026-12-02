@@ -3,7 +3,7 @@ from __future__ import annotations
 """ADAE's optional local reference adapters for the open conformance runner."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from ada_ledger.binding import CrossLayerBindingError, verify_cross_layer_binding
@@ -18,6 +18,11 @@ from ada_ledger.revocation_delivery import (
     RevocationDeliveryError,
     RevocationFreshnessStatus,
     verify_revocation_ack_jws,
+)
+from ada_ledger.trust import (
+    TrustAnchorJwsError,
+    TrustAnchorProofError,
+    verify_revocation_jws,
 )
 
 
@@ -149,7 +154,23 @@ class ReferenceRevocationTarget:
             if not isinstance(now_value, str):
                 raise TypeError("now must be an ISO-8601 timestamp")
             now = datetime.fromisoformat(now_value)
-            if operation == "verify_revocation_ack":
+            if operation == "verify_revocation_event":
+                effective_at = values["effective_at"]
+                if isinstance(effective_at, bool) or not isinstance(effective_at, int):
+                    raise TypeError("effective_at must be an integer Unix timestamp")
+                verify_revocation_jws(
+                    values["compact_jws"],
+                    authority_public_jwk=values["authority_public_jwk"],
+                    authority_key_id=values["authority_key_id"],
+                    authority_subject=values["authority_subject"],
+                    tenant_id=values["tenant_id"],
+                    subject_digest=values["subject_digest"],
+                    reason_code=values["reason_code"],
+                    subject_type=values["subject_type"],
+                    effective_at=datetime.fromtimestamp(effective_at, UTC),
+                    now=now,
+                )
+            elif operation == "verify_revocation_ack":
                 verify_revocation_ack_jws(
                     values["compact_jws"],
                     trusted_consumer_keys=values["trusted_consumer_keys"],
@@ -192,6 +213,8 @@ class ReferenceRevocationTarget:
                 return {"decision": "error", "reason_code": "unsupported_operation"}
         except (
             RevocationDeliveryError,
+            TrustAnchorJwsError,
+            TrustAnchorProofError,
             KeyError,
             OverflowError,
             TypeError,
@@ -218,7 +241,7 @@ class ReferenceConformanceTarget:
             return self._delegation.evaluate(request)
         if operation == "verify_cross_layer_binding":
             return self._cross_layer.evaluate(request)
-        if operation in {"verify_revocation_ack", "assert_revocation_freshness"}:
+        if operation in {"verify_revocation_event", "verify_revocation_ack", "assert_revocation_freshness"}:
             return self._revocation.evaluate(request)
         return {"decision": "error", "reason_code": "unsupported_operation"}
 

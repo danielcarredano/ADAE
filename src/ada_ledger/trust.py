@@ -254,6 +254,13 @@ def verify_revocation_jws(
     for name, expected in required.items():
         if payload.get(name) != expected:
             raise TrustAnchorJwsError(f"revocation JWS {name} claim mismatch")
+    # The event producer has always required these formats; enforce them again
+    # at the verifier boundary so malformed-but-self-consistent caller context
+    # cannot turn an invalid subject or reason into a verified event.
+    if not isinstance(subject_digest, str) or not subject_digest.startswith("sha256:") or not _SHA256.fullmatch(subject_digest.removeprefix("sha256:")):
+        raise TrustAnchorJwsError("revocation JWS subject_digest must be sha256:<64 lowercase hex>")
+    if not isinstance(reason_code, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,63}", reason_code):
+        raise TrustAnchorJwsError("revocation JWS reason_code is invalid")
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (issued, expires, revocation_time)):
         raise TrustAnchorJwsError("revocation JWS time claims must be integer Unix timestamps")
     now_epoch = int(current.timestamp())

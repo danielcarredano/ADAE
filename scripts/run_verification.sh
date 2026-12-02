@@ -43,7 +43,7 @@ printf '%s\n' '== Static checks =='
 printf '%s\n' '== Python and PostgreSQL test suite =='
 "$PYTHON_BIN" -m pytest -q
 
-profiles=(spiffe-jwt-svid delegation-chain cross-layer-binding revocation-freshness)
+profiles=(spiffe-jwt-svid delegation-chain cross-layer-binding revocation-freshness revocation-event)
 common=(--target "$TARGET" --target-label "$LABEL" --target-version "$VERSION" --region "$REGION" --environment "$ENVIRONMENT")
 
 for profile in "${profiles[@]}"; do

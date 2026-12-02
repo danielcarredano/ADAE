@@ -146,6 +146,9 @@ jobs:
       - name: Run open revocation freshness conformance suite
         run: adae-conformance --profile revocation-freshness --verbose --json-out build/adae-revocation-conformance.json --junit-out build/adae-revocation-conformance.xml
 
+      - name: Run open signed revocation-event conformance suite
+        run: adae-conformance --profile revocation-event --verbose --json-out build/adae-revocation-event-conformance.json --junit-out build/adae-revocation-event-conformance.xml
+
       - name: Set up Go for the independent delegation verifier
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -166,6 +169,14 @@ jobs:
       - name: Verify all 35 independent Go revocation acknowledgement and freshness probes
         working-directory: interop/go
         run: go test -run='^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...
+
+      - name: Verify all 32 independent Go signed revocation-event probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationEventConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go revocation-event parser and verifier
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationEventProbeNeverPanics -fuzztime=2s -parallel=2
 
       - name: Run live SPIRE Workload API, CA rollover and Go cross-layer verification
         shell: bash

@@ -323,6 +323,7 @@ async def run_conformance_suite(
         "adae.delegation-chain.v1": "delegation_chain_v1.json",
         "adae.cross-layer-binding.v1": "cross_layer_binding_v1.json",
         "adae.revocation-freshness.v1": "revocation_freshness_v1.json",
+        "adae.revocation-event.v1": "revocation_event_v1.json",
     }
     manifest_name = manifest_names.get(selected[0].suite_id)
     corpus_sha256 = (
@@ -406,10 +407,14 @@ async def _run_cli(args: argparse.Namespace) -> int:
         from .cross_layer_binding_v1 import build_cross_layer_binding_probes
 
         probes = build_cross_layer_binding_probes()
-    else:
+    elif args.profile == "revocation-freshness":
         from .revocation_freshness_v1 import build_revocation_freshness_probes
 
         probes = build_revocation_freshness_probes()
+    else:
+        from .revocation_event_v1 import build_revocation_event_probes
+
+        probes = build_revocation_event_probes()
     report = await run_conformance_suite(target, probes=probes)
     metadata = {
         "label": args.target_label,
@@ -454,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding", "revocation-freshness"),
+        choices=("spiffe-jwt-svid", "delegation-chain", "cross-layer-binding", "revocation-freshness", "revocation-event"),
         default="spiffe-jwt-svid",
         help="select the versioned conformance profile",
     )

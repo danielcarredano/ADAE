@@ -1,6 +1,6 @@
 # Open ADAE identity and delegated-authority conformance suites
 
-ADAE publishes four independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
+ADAE publishes five independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
 
 ## Profile 1: SPIFFE JWT-SVID
 
@@ -32,9 +32,17 @@ ADAE publishes four independently versioned adversarial conformance profiles. Ea
 - **Specification:** [revocation freshness profile v1](docs/revocation-freshness-conformance-v1.md)
 - **Coverage:** 35 vectors for Ed25519 consumer acknowledgement JWS, exact tenant/consumer/event/epoch binding, trust key and timestamp validation, and database-derived revocation freshness/watermark invariants.
 
+## Profile 5: Signed revocation event
+
+- **Suite:** `adae.revocation-event.v1`
+- **Corpus:** `src/adae_conformance/revocation_event_v1.json`
+- **Builder:** `src/adae_conformance/revocation_event_v1.py`
+- **Specification:** [signed revocation-event profile v1](docs/revocation-event-conformance-v1.md)
+- **Coverage:** 32 vectors for Ed25519 event JWS signatures, authority/tenant/subject/reason/time binding, strict JWS encoding and compatibility controls.
+
 ## Run
 
-Install the test extra for the four ADAE-owned security profiles:
+Install the test extra for the five ADAE-owned security profiles:
 
 ```bash
 python -m pip install -e ".[test]"
@@ -47,6 +55,7 @@ adae-conformance --profile spiffe-jwt-svid --verbose
 adae-conformance --profile delegation-chain --verbose
 adae-conformance --profile cross-layer-binding --verbose
 adae-conformance --profile revocation-freshness --verbose
+adae-conformance --profile revocation-event --verbose
 ```
 
 The runner also supports redacted JSON and JUnit outputs (report schema v1.2). Each result records per-probe elapsed time; the JSON report includes p50/p95/p99 latency and the SHA-256 of the exact profile corpus. Use `--target-label`, `--target-version`, `--region` and `--environment` to identify a system under test for fair comparisons.
@@ -85,9 +94,9 @@ This is a scoped external protocol check, not a full MCP server-suite pass or ce
 
 A passing profile means the target matched the published vector set. It is not certification, a production security audit, or proof of runtime/TEE attestation.
 
-The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. The revocation profile checks signature and freshness functions using synthetic watermark inputs; it does not prove event delivery, multi-consumer acknowledgement order, distributed replay resistance or multi-instance linearizability. The official MCP scenarios validate only initialization and tool discovery. None of these tests establishes execution-boundary safety under real workload, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
+The JWT-SVID profile evaluates credential verification. The delegation-chain profile evaluates static cryptographic continuity and authority attenuation. The cross-layer profile checks the application binding function against a synthetic pre-verified SVID fixture, not a real TLS connection or upstream signature-verification boundary. The revocation-event profile checks signed event authority/claim/time verification; the revocation-freshness profile checks consumer acknowledgement JWS and synthetic database-watermark freshness. Neither profile proves event delivery, multi-consumer acknowledgement order, distributed replay resistance or multi-instance linearizability. The official MCP scenarios validate only initialization and tool discovery. None of these tests establishes execution-boundary safety under real workload, durable multi-tenant behavior under load, or a deployed production service. Those remain separate test profiles and operational gates.
 
-The current local reference target verifies all four ADAE profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
+The current local reference target verifies all five ADAE profile families in-process. It is not a customer-hosted service. An external implementation should use its own isolated test tenant and fake side-effecting adapters.
 
 ## Licensing
 
@@ -95,6 +104,6 @@ The named conformance assets and their specifications are released under Apache-
 
 ## Repeatable verification and independent benchmarking
 
-For a full local run, including PostgreSQL integration tests and three warmed repetitions of all four profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
+For a full local run, including PostgreSQL integration tests and three warmed repetitions of all five profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
 
 The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OAuth/OpenID, OWASP Agentic Top 10, official MCP protocol conformance, and fair vendor adapters. The current latency numbers are measurements of ADAE's in-process reference target only. No AWS, Google, Microsoft, Aembit or other commercial platform has yet been tested head-to-head, and no superiority claim is supported by these results.

@@ -18,7 +18,7 @@ type response struct {
 
 func main() {
 	inputPath := flag.String("input", "-", "request JSON file, or - for stdin")
-	profile := flag.String("profile", "delegation", "verification profile: delegation or revocation-freshness")
+	profile := flag.String("profile", "delegation", "verification profile: delegation, revocation-freshness or revocation-event")
 	flag.Parse()
 	var input io.Reader = os.Stdin
 	if *inputPath != "-" {
@@ -62,8 +62,19 @@ func main() {
 		if result.Decision != "accept" {
 			os.Exit(1)
 		}
+	case "revocation-event":
+		result := verifier.EvaluateRevocationEventProbe(raw)
+		if err := encoder.Encode(result); err != nil {
+			fatal(err)
+		}
+		if result.Decision == "reject" {
+			os.Exit(2)
+		}
+		if result.Decision != "accept" {
+			os.Exit(1)
+		}
 	default:
-		fatal(fmt.Errorf("unsupported profile %q (use delegation or revocation-freshness)", *profile))
+		fatal(fmt.Errorf("unsupported profile %q (use delegation, revocation-freshness or revocation-event)", *profile))
 	}
 }
 
