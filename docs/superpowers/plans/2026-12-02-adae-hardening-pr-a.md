@@ -201,7 +201,7 @@ Use read-only queries against the disposable PG17 database and current Supabase 
 
 - [ ] **Step 3: Record a disposition for every recommendation**
 
-Use one of: `already_covered`, `candidate_needs_workload`, `add_index_supported_by_plan`, or `not_applicable`. Any proposed index must include the exact query, before/after `EXPLAIN (ANALYZE, BUFFERS)` evidence, and write/storage trade-off. Do not add an index where representative data is unavailable.
+Use one of: `already_covered`, `candidate_needs_workload`, `add_index_supported_by_plan`, or `not_applicable`. Create exactly 15 ledger rows, one per advisor finding, each with the recommendation identifier, disposition, existing-index coverage, and supporting evidence. Any proposed index must include the exact query, before/after `EXPLAIN (ANALYZE, BUFFERS)` evidence, and write/storage trade-off. Do not add an index where representative data is unavailable.
 
 - [ ] **Step 4: Record all 37 unused-index observations as workload-dependent**
 
@@ -234,7 +234,7 @@ Run `pip-audit --format json --output build/security/pip-audit.json` and `pip-au
 
 - [ ] **Step 3: Add Worker dependency audit and SBOM generation**
 
-After `npm ci`, run `npm audit --audit-level=high` and `npm sbom --sbom-format cyclonedx`; write the SBOM output to `build/security/worker-sbom.cdx.json`. Keep the lockfile as the authoritative resolved tree.
+After `npm ci`, run `npm audit --audit-level=high` and `npm sbom --sbom-format cyclonedx > ../../build/security/worker-sbom.cdx.json`. Keep the lockfile as the authoritative resolved tree.
 
 - [ ] **Step 4: Write the human-readable audit findings ledger**
 
