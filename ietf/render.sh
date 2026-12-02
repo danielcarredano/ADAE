@@ -12,7 +12,7 @@ actual = version("xml2rfc")
 if actual != required:
     raise SystemExit(f"xml2rfc {required} is required; found {actual}")
 PY
-xml2rfc --v3 draft-adae-agent-delegation-attestation-00.xml \
-  --text draft-adae-agent-delegation-attestation-00.txt
-xml2rfc --v3 draft-adae-agent-delegation-attestation-00.xml \
-  --html draft-adae-agent-delegation-attestation-00.html
+xml2rfc --v3 --text -o draft-adae-agent-delegation-attestation-00.txt \
+  draft-adae-agent-delegation-attestation-00.xml
+xml2rfc --v3 --html -o draft-adae-agent-delegation-attestation-00.html \
+  draft-adae-agent-delegation-attestation-00.xml
