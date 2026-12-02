@@ -4,7 +4,7 @@
   "branch": "milestone/audit-hardening-v1",
   "commit": "5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758",
   "audit_timestamp": "2026-12-02T01:52:00Z",
-  "verification_status": "local_pr_a_verification_passed_github_ci_pending",
+  "verification_status": "github_ci_run_161_passed",
   "severity_counts": {
     "critical": 0,
     "high": 3,
@@ -113,6 +113,15 @@
     "Remaining 18 VisionEdge findings are not fully reconciled.",
     "Supabase supabase_admin has broader future-object default ACLs than postgres; current ADAE objects are all postgres-owned, enforced by the local bootstrap contract.",
     "Python base build tooling was found vulnerable before the CI upgrade; branch now pins pip 26.3 and setuptools 84.2.1 and audits the full installed dependency freeze.",
-    "Local full verification passed 423 Python tests on PostgreSQL 17 plus conformance, Worker, SBOM, and PITR checks; actual GitHub Actions CI and artifact upload remain pending."
-  ]
+    "GitHub Actions run #161 passed and uploaded an inspectable dependency/SBOM evidence artifact; this does not replace independent penetration testing."
+  ],
+  "github_actions": {
+    "run_id": 46792739375,
+    "run_number": 161,
+    "conclusion": "success",
+    "verified_head_sha": "fe7f9edbf47bb7672d67264eae7664607b4d59848f35d488b5f89add7bd4a124",
+    "artifact_id": 15562820775,
+    "artifact_sha256": "f15b48b5df747e78c0c848adf8dadbd0f069785d0288187113dbd0fa9e6f9c1b",
+    "artifact_expires_at": "2026-12-16T02:10:42Z"
+  }
 }
