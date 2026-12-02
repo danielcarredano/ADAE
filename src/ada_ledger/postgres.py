@@ -32,7 +32,11 @@ from .revocation_delivery import (
     RevocationEvent,
     RevocationFreshnessStatus,
 )
-from .revocation_subjects import principal_subject_digest
+from .revocation_subjects import (
+    RevocationSubject,
+    cascade_for_chain,
+    principal_subject_digest,
+)
 from .trust import ed25519_public_key_from_jwk, jwk_thumbprint
 
 
@@ -370,6 +374,28 @@ class PostgresLedger:
             audience=action["audience"],
             now=now,
         )
+        extra = tuple(extra_subjects)
+        revoked = await self.get_effective_revoked_subjects(
+            tenant_id=tenant_id,
+            subject_digests=sorted({*verified.subject_digests(), *extra, principal_subject_digest(consumer_id)}),
+        )
+        if revoked:
+            # Fast, explainable denial; the SQL repeats the check under the lock.
+            impacts = cascade_for_chain(
+                verified.envelopes,
+                [item for item in verified.subjects if item.label.startswith("root_key")]
+                + [RevocationSubject("principal", principal_subject_digest(consumer_id), "consumer")]
+                + [RevocationSubject("extra", digest, "extra") for digest in extra],
+                {digest: 0 for digest in revoked},
+                tenant_id=tenant_id,
+                now_epoch=int((now or datetime.now(UTC)).timestamp()),
+            )
+            raise LedgerRejected(
+                "a dependency of this request is revoked: "
+                + ", ".join(f"hop {verified.digests.index(node)}" for node in impacts) if impacts
+                else "a dependency of this request is revoked",
+                reason="revoked",
+            )
         return await self._accept_verified(AcceptanceRequest(
             tenant_id=tenant_id,
             consumer_id=consumer_id,
@@ -379,7 +405,7 @@ class PostgresLedger:
             nonce=nonce,
             nonce_expires_at=nonce_expires_at,
             epoch_claim=epoch_claim,
-            extra_subjects=tuple(extra_subjects),
+            extra_subjects=extra,
             request_profile=request_profile,
             max_epoch_staleness_seconds=max_epoch_staleness_seconds,
             execute_within_seconds=execute_within_seconds,
@@ -946,6 +972,72 @@ class PostgresLedger:
         if not row or row[0] is None:
             raise RuntimeError("PostgreSQL returned no responsibility binding identifier")
         return str(row[0])
+
+    async def resolve_revocation_authority_keys(self, *, tenant_id: str) -> dict[str, dict[str, str]]:
+        """Active tenant ``revocation_authority`` trust-anchor keys (thumbprint re-checked)."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT key_id,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
+                    WHERE tenant_id=%s::uuid AND key_type='revocation_authority' AND status='active'
+                      AND (valid_from IS NULL OR valid_from<=now())
+                      AND (valid_until IS NULL OR valid_until>now())""",
+                (tenant_id,),
+            )
+            rows = await cursor.fetchall()
+        keys: dict[str, dict[str, str]] = {}
+        for key_id, public_jwk, stored in rows:
+            sanitized = {"kty": public_jwk.get("kty"), "crv": public_jwk.get("crv"), "kid": key_id, "x": public_jwk.get("x")}
+            if public_jwk.get("kid") != key_id or jwk_thumbprint(sanitized) != stored:
+                raise LedgerRejected("revocation authority key record is inconsistent", reason="trust_anchor_invalid")
+            keys[key_id] = sanitized
+        return keys
+
+    async def append_scoped_revocation(
+        self, *, tenant_id: str, signed_request: str,
+        scope_chain: list[dict[str, Any]] | None = None, now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Verify a scoped revocation request (M6) and append it atomically with its authorization."""
+        from .revocation_authority import verify_revocation_request
+
+        authority_keys = await self.resolve_revocation_authority_keys(tenant_id=tenant_id)
+        root_keys = None
+        if scope_chain:
+            root_keys = await self.resolve_delegation_root_keys(
+                tenant_id=tenant_id, issuer=scope_chain[0]["payload"]["issuer"])
+        verified = verify_revocation_request(
+            signed_request, tenant_id=tenant_id, tenant_authority_keys=authority_keys,
+            scope_chain=scope_chain, trusted_root_keys=root_keys, now=now,
+        )
+        authorization = {
+            "event_digest": verified.event_digest, "jti": verified.jti, "subject_type": verified.subject_type,
+            "subject_digest": verified.subject_digest, "authority": verified.authority,
+            "revoker": verified.revoker, "revoker_key_id": verified.revoker_key_id,
+            "revoker_key_thumbprint": verified.revoker_key_thumbprint, "reason_code": verified.reason_code,
+            "effective_at": verified.effective_at, "scope_chain_digest": verified.scope_chain_digest,
+            "scope_hop": verified.scope_hop,
+        }
+        for _attempt in range(5):
+            epoch = await self.get_revocation_epoch(tenant_id=tenant_id)
+            async with self._pool.connection() as conn:
+                try:
+                    async with conn.transaction():
+                        cursor = await conn.execute(
+                            "SELECT public.ada_append_authorized_revocation_v1(%s::uuid,%s,%s::jsonb,%s)",
+                            (tenant_id, epoch.epoch, json.dumps(authorization), signed_request),
+                        )
+                        row = await cursor.fetchone()
+                    return self._json_result(row, "scoped revocation")
+                except Exception as exc:
+                    sqlstate = getattr(exc, "sqlstate", None)
+                    if sqlstate == "40001":
+                        continue
+                    if sqlstate == "23505":
+                        raise ReplayDetected("revocation request was already applied") from exc
+                    if sqlstate in {"22023", "23514", "23503", "P0001"}:
+                        raise LedgerRejected("PostgreSQL rejected the scoped revocation",
+                                             reason=reason_from_database_error(exc, "revocation_rejected")) from exc
+                    raise
+        raise LedgerConflict("revocation epoch kept moving; retry later")
 
     async def append_revocation_event(
         self, *, tenant_id: str, expected_epoch: int, revoked_digest: str,

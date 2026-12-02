@@ -259,12 +259,29 @@ class ProductionHostRuntime:
     token_verifier: Any
     server: Any
     schema_report: Mapping[str, Any]
+    connection_guard_options: Mapping[str, Any] | None = None
     _app: Any = None
 
     @property
     def app(self):
+        """The MCP ASGI app, wrapped in the per-request revocation guard.
+
+        Authorization is never cached per connection: every request (and every
+        HTTP/2 stream) re-checks revocation of the connection's transport
+        identity, and revoked keep-alive connections are refused and closed.
+        """
         if self._app is None:
-            self._app = self.server.streamable_http_app()
+            app = self.server.streamable_http_app()
+            if self.connection_guard_options is not None:
+                from .connection_guard import (
+                    LedgerRevocationOracle,
+                    RevocationConnectionGuard,
+                )
+
+                app = RevocationConnectionGuard(
+                    app, oracle=LedgerRevocationOracle(self.ledger), **dict(self.connection_guard_options)
+                )
+            self._app = app
         return self._app
 
     async def close(self) -> None:
@@ -285,6 +302,7 @@ async def create_production_runtime(
     token_verifier: Any | None = None,
     database_password_provider: Any | None = None,
     ledger_factory: Any = PostgresLedger,
+    connection_guard_options: Mapping[str, Any] | None = None,
 ) -> ProductionHostRuntime:
     """Build the customer-host MCP runtime after verifying every startup dependency.
 
@@ -355,7 +373,7 @@ async def create_production_runtime(
             resource_server_url=config.resource_server_url,
             allow_insecure_localhost=config.allow_insecure_localhost,
             execution_gateway=gateway,
-            version="0.17.0",
+            version="0.18.0",
         )
         return ProductionHostRuntime(
             ledger=ledger,
@@ -364,6 +382,10 @@ async def create_production_runtime(
             token_verifier=verifier,
             server=server,
             schema_report=readiness,
+            connection_guard_options=(
+                {"trust_domain_tenants": {}, "require_identity": True}
+                if connection_guard_options is None else connection_guard_options
+            ),
         )
     except Exception:
         if opened:

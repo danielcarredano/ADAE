@@ -42,6 +42,7 @@ SUBJECT_TYPES: Mapping[str, str] = {
     "organization_key": SUBJECT_KEY,
     "workload_identity_issuer_key": SUBJECT_KEY,
     "trust_anchor_key": SUBJECT_KEY,
+    "certificate": "certificate",
     "principal": SUBJECT_PRINCIPAL,
     "issuer": SUBJECT_PRINCIPAL,
     "workload": SUBJECT_PRINCIPAL,
@@ -71,6 +72,16 @@ def key_subject_digest(public_jwk: Mapping[str, Any]) -> str:
     return raw.hex()
 
 
+def certificate_subject_digest(x5t_s256: str) -> str:
+    """Digest for an X.509 certificate identified by its RFC 8705 ``x5t#S256``."""
+    if not isinstance(x5t_s256, str) or not x5t_s256:
+        raise ValueError("certificate thumbprint is required")
+    raw = base64.urlsafe_b64decode(x5t_s256 + "=" * (-len(x5t_s256) % 4))
+    if len(raw) != 32:
+        raise ValueError("x5t#S256 must be a base64url SHA-256 digest")
+    return hashlib.sha256(b"adae-x5t#S256:" + raw).hexdigest()
+
+
 def legacy_trust_anchor_subject(public_jwk: Mapping[str, Any]) -> str:
     """The ``sha256:`` form written to ada_revocations by trust-anchor revocation."""
     return trust_anchor_subject_digest(public_jwk)
@@ -97,11 +108,54 @@ def subject_digest_for(subject_type: str, value: Any) -> str:
         return principal_subject_digest(value)
     if kind == SUBJECT_KEY:
         return key_subject_digest(value)
+    if kind == "certificate":
+        return certificate_subject_digest(value)
     if isinstance(value, Mapping):
         return delegation_digest(value)
     if isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value):
         return value
     raise ValueError("delegation subject must be a signed envelope or its digest")
+
+
+def cascade_for_chain(
+    chain: Sequence[Mapping[str, Any]],
+    extra_subjects: Iterable[RevocationSubject],
+    revoked: Mapping[str, int],
+    *,
+    tenant_id: str,
+    now_epoch: int,
+) -> dict[str, tuple[Any, ...]]:
+    """Evaluate revocation impact on each hop with ``compute_revocation_cascade``.
+
+    ``revoked`` maps effective revoked subject digests to their effective time.
+    Identity/key subjects are mapped to the delegation nodes that depend on
+    them; ancestors cascade to descendants. Workload/executor subjects that
+    are not part of the chain affect every node (the request cannot run).
+    """
+    from .revocation_graph import compute_revocation_cascade
+
+    digests = [delegation_digest(item) for item in chain]
+    parents = {digest: (digests[index - 1] if index else None) for index, digest in enumerate(digests)}
+    dependency: dict[str, set[str]] = {}
+    for subject in chain_revocation_subjects(chain):
+        if subject.kind != SUBJECT_DELEGATION and subject.hop is not None:
+            # A delegatee principal/key at hop h is relied on by hop h and below.
+            dependency.setdefault(subject.digest, set()).add(digests[subject.hop])
+    for subject in extra_subjects:
+        if subject.digest.startswith("sha256:"):
+            continue
+        dependency.setdefault(subject.digest, set()).add(digests[0])
+    events = []
+    for index, (digest, effective) in enumerate(sorted(revoked.items())):
+        raw = digest.removeprefix("sha256:")
+        kind = "delegation" if raw in parents else "key"
+        if raw not in parents and raw not in dependency:
+            continue
+        events.append({"jti": f"r{index}", "iss": "adae-ledger", "tenant_id": tenant_id, "subject_type": kind,
+                       "subject_digest": raw, "reason_code": "revoked", "effective_at": effective})
+    impacts = compute_revocation_cascade(parents, {k: v for k, v in dependency.items()}, events,
+                                         tenant_id=tenant_id, now_epoch=now_epoch)
+    return impacts
 
 
 def unique_digests(subjects: Iterable[RevocationSubject | str]) -> list[str]:
@@ -119,6 +173,8 @@ __all__ = [
     "SUBJECT_PRINCIPAL",
     "SUBJECT_TYPES",
     "RevocationSubject",
+    "cascade_for_chain",
+    "certificate_subject_digest",
     "chain_revocation_subjects",
     "key_subject_digest",
     "legacy_trust_anchor_subject",
