@@ -18,6 +18,7 @@ type response struct {
 
 func main() {
 	inputPath := flag.String("input", "-", "request JSON file, or - for stdin")
+	profile := flag.String("profile", "delegation", "verification profile: delegation or revocation-freshness")
 	flag.Parse()
 	var input io.Reader = os.Stdin
 	if *inputPath != "-" {
@@ -35,18 +36,34 @@ func main() {
 	if len(raw) > 8<<20 {
 		fatal(fmt.Errorf("input exceeds 8 MiB limit"))
 	}
-	ids, verifyErr := verifier.VerifyRequest(raw)
-	result := response{Valid: verifyErr == nil, VerifiedIDs: ids}
-	if verifyErr != nil {
-		result.Reason = verifyErr.Error()
-	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(result); err != nil {
-		fatal(err)
-	}
-	if verifyErr != nil {
-		os.Exit(2)
+	switch *profile {
+	case "delegation":
+		ids, verifyErr := verifier.VerifyRequest(raw)
+		result := response{Valid: verifyErr == nil, VerifiedIDs: ids}
+		if verifyErr != nil {
+			result.Reason = verifyErr.Error()
+		}
+		if err := encoder.Encode(result); err != nil {
+			fatal(err)
+		}
+		if verifyErr != nil {
+			os.Exit(2)
+		}
+	case "revocation-freshness":
+		result := verifier.EvaluateRevocationFreshnessProbe(raw)
+		if err := encoder.Encode(result); err != nil {
+			fatal(err)
+		}
+		if result.Decision == "reject" {
+			os.Exit(2)
+		}
+		if result.Decision != "accept" {
+			os.Exit(1)
+		}
+	default:
+		fatal(fmt.Errorf("unsupported profile %q (use delegation or revocation-freshness)", *profile))
 	}
 }
 

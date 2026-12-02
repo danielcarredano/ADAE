@@ -64,6 +64,10 @@ adae-conformance --profile revocation-freshness --target my_adapter:build_target
 
 The adapter receives one isolated acknowledgement or watermark probe at a time and does not receive the expected verdict. Use only isolated test keys, synthetic tenants, synthetic consumers and fake status records.
 
+## Independent Go implementation
+
+The experimental independent Go implementation also verifies this same 35-case corpus through `interop/go/testdata/revocation_freshness_v1.json`. Run `go test -run '^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...` from `interop/go`, or submit a single expectation-free profile request to `go run ./cmd/adae-verify --profile revocation-freshness -input probe.json`. The Go verifier uses the standard Ed25519 implementation and does not import or call the Python reference implementation. The 2026-12-02 run passed 35/35 cases; the commit-bound Go test, race, fuzz and CLI evidence is in [`go-revocation-freshness-v1.json`](../docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). This is a second implementation of the **local acknowledgement and watermark verification profile only**, not of the distributed delivery or cascading-revocation service.
+
 ## Coverage limits
 
 Passing the 35-vector profile means only that the target matched the published signature and status vectors. It does not prove:

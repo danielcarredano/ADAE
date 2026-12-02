@@ -14,6 +14,7 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/cross_layer_binding_v1.json`
 - `src/adae_conformance/revocation_freshness_v1.py`
 - `src/adae_conformance/revocation_freshness_v1.json`
+- `interop/go/testdata/revocation_freshness_v1.json` (verbatim copy of the published revocation freshness corpus)
 - `docs/adversarial-conformance-v1.md`
 - `docs/delegation-chain-conformance-v1.md`
 - `docs/cross-layer-binding-conformance-v1.md`

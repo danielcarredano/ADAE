@@ -1,0 +1,76 @@
+{
+  "commands": [
+    "cd interop/go && go mod verify",
+    "cd interop/go && go test -count=1 -race -cover ./...",
+    "cd interop/go && go vet ./...",
+    "cd interop/go && go test -run='^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...",
+    "cd interop/go && go test -run='^$' -fuzz=FuzzJSONDuplicateDetector -fuzztime=10s -parallel=2",
+    "cd interop/go && go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=10s -parallel=2",
+    "cd interop/go && go run ./cmd/adae-verify --profile revocation-freshness -input revocation-probe.json"
+  ],
+  "corpus": {
+    "acknowledgement_cases": 22,
+    "case_count": 35,
+    "freshness_cases": 13,
+    "identical_to_apache_source_manifest": true,
+    "protocol": "adae-conformance/revocation-freshness/1",
+    "sha256": "f98c04fccaf422d248adb311e0f9ee6711e16cdaddbd651389c1312b550633d5",
+    "suite_id": "adae.revocation-freshness.v1"
+  },
+  "environment": {
+    "cloud_credentials_used": false,
+    "database_used": false,
+    "production_services_used": false
+  },
+  "generated_at": "2026-12-02T19:16:30+00:00",
+  "go_toolchain": "go version go1.25.14 linux/amd64",
+  "results": {
+    "cli_smoke": {
+      "fresh_consumer_watermark": {
+        "decision": "accept",
+        "status": "passed"
+      },
+      "tampered_acknowledgement_signature": {
+        "decision": "reject",
+        "status": "passed"
+      },
+      "valid_ed25519_acknowledgement": {
+        "decision": "accept",
+        "status": "passed"
+      }
+    },
+    "go_test_race": "passed",
+    "go_vet": "passed",
+    "json_duplicate_member_fuzz": {
+      "duration_seconds": 10,
+      "executions": 294133,
+      "status": "passed"
+    },
+    "module_verification": "passed",
+    "package_statement_coverage_percent": 79.7,
+    "published_revocation_freshness_vectors": {
+      "acknowledgement": 22,
+      "failed": 0,
+      "freshness": 13,
+      "passed": 35
+    },
+    "python_cross_layer_regression": {
+      "failed": 0,
+      "passed": 15
+    },
+    "request_parser_fuzz": {
+      "duration_seconds": 10,
+      "executions": 97594,
+      "status": "passed"
+    }
+  },
+  "schema_version": "adae.independent-go-revocation-freshness-evidence.v1",
+  "scope_limitations": [
+    "The acknowledgement verifier checks the Ed25519 signature and exact tenant, consumer, event digest and epoch binding; it does not atomically consume the acknowledgement JTI or persist the acknowledgement.",
+    "The freshness verifier checks a host-supplied database-derived status snapshot; it does not query PostgreSQL or prove the status came from a linearizable ledger read.",
+    "This profile does not deliver revocation events, prove consumer application before acknowledgement, or test multi-process replay, out-of-order delivery or cascading propagation.",
+    "It does not make an authorization decision safe to execute without the existing ADAE durable acceptance and side-effect boundary checks."
+  ],
+  "source_commit": "c1ea876a411e93b5d4a2830dda4ae294756fc8db970897ad31aa0a06fb2f9358",
+  "source_tree": "2d8326569915c7809ce56edb6f11060e9500edbed496ca1a336aaa57c617ac5a"
+}
