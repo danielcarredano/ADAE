@@ -22,9 +22,11 @@ lab_dir="$(mktemp -d /tmp/adae-live-spire.XXXXXX)"
 chmod 0711 "$lab_dir"  # allow the isolated non-root workloads to traverse to the 0777 Workload API socket
 server_pid=""
 agent_pid=""
+go_server_pid=""
 
 cleanup() {
   set +e
+  if [[ -n "$go_server_pid" ]]; then kill "$go_server_pid" 2>/dev/null; wait "$go_server_pid" 2>/dev/null; fi
   if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null; wait "$agent_pid" 2>/dev/null; fi
   if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; fi
   rm -rf "$lab_dir"
@@ -126,21 +128,59 @@ test -n "$parent_id"
   -selector unix:uid:2201 -dns localhost -x509SVIDTTL 900
 "$spire_dir/bin/spire-server" entry create -socketPath "$server_socket" -parentID "$parent_id" \
   -spiffeID spiffe://example.org/ns/production/sa/adae-outbound-client \
-  -selector unix:uid:2202 -x509SVIDTTL 900
+  -selector unix:uid:2202 -x509SVIDTTL 900 -jwtSVIDTTL 900
 
 mkdir -p "$lab_dir/results"
 ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$repo_root/scripts/check_live_spire_outbound.py" \
   --socket "$agent_socket" --server-name localhost --timeout 35 --worker-timeout 25 \
   --result-dir "$lab_dir/results" --report-file "$lab_dir/raw-report.json"
 
-python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" <<'PY'
+# Exercise the independent Go verifier through the real SPIRE Workload API.
+# The server runs as UID 2201 and the client as UID 2202, matching the two
+# separately-attested registration entries above.
+(
+  cd "$repo_root/interop/go"
+  go build -trimpath -o "$lab_dir/adae-spire-cross-layer" ./cmd/adae-spire-cross-layer
+)
+go_port="$(python - <<'PY'
+import socket
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
+PY
+)"
+go_ready="$lab_dir/results/go-server-ready.json"
+go_server_report="$lab_dir/results/go-server-report.json"
+go_client_report="$lab_dir/results/go-client-report.json"
+setpriv --reuid 2201 --regid 2201 --clear-groups \
+  "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
+  --repo-root "$repo_root" --port "$go_port" --ready-file "$go_ready" \
+  --report-file "$go_server_report" > "$lab_dir/logs/go-server.log" 2>&1 &
+go_server_pid=$!
+for _ in $(seq 1 160); do
+  if [[ -s "$go_ready" ]]; then break; fi
+  if ! kill -0 "$go_server_pid" 2>/dev/null; then cat "$lab_dir/logs/go-server.log" >&2; exit 1; fi
+  sleep 0.25
+done
+if [[ ! -s "$go_ready" ]]; then cat "$lab_dir/logs/go-server.log" >&2; echo "Go SPIRE cross-layer server did not become ready." >&2; exit 1; fi
+setpriv --reuid 2202 --regid 2202 --clear-groups \
+  "$lab_dir/adae-spire-cross-layer" --mode client --socket "$agent_socket" \
+  --repo-root "$repo_root" --port "$go_port" --report-file "$go_client_report"
+kill "$go_server_pid" 2>/dev/null || true
+wait "$go_server_pid" 2>/dev/null || true
+go_server_pid=""
+
+python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" "$go_client_report" "$go_ready" <<'PY'
 import datetime
 import json
 import sys
 from pathlib import Path
 
-raw_path, output_path, version, archive_sha256 = sys.argv[1:]
+raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path = sys.argv[1:]
 run = json.loads(Path(raw_path).read_text(encoding="utf-8"))
+go_client = json.loads(Path(go_client_path).read_text(encoding="utf-8"))
+go_ready = json.loads(Path(go_ready_path).read_text(encoding="utf-8"))
 if run.get("status") != "passed" or run.get("same_identity_used_for_both_roles") is not False:
     raise SystemExit(f"live SPIRE independent-workload test did not pass: {run}")
 if run.get("client", {}).get("http_status") != 200:
@@ -149,6 +189,18 @@ if run.get("server", {}).get("verified_client_spiffe_id") != run.get("client_spi
     raise SystemExit("server did not verify the expected client identity")
 if run.get("client", {}).get("peer_spiffe_id") != run.get("server_spiffe_id"):
     raise SystemExit("client did not verify the expected server identity")
+if go_client.get("status") != "passed" or go_client.get("http_status") != 200:
+    raise SystemExit(f"independent Go live SPIRE cross-layer test did not pass: {go_client}")
+if go_client.get("spiffe_id") != "spiffe://example.org/ns/production/sa/adae-outbound-client":
+    raise SystemExit("Go Workload API client received the wrong client SPIFFE ID")
+if go_client.get("peer_spiffe_id") != go_client.get("spiffe_id"):
+    raise SystemExit("Go cross-layer server did not bind the peer to the client's TLS SPIFFE ID")
+if go_client.get("application_principal") != "agent:c":
+    raise SystemExit("Go cross-layer server did not bind the configured application principal")
+if go_client.get("forged_identity_headers_sent_and_ignored") is not True:
+    raise SystemExit("Go cross-layer test did not exercise forged identity headers")
+if go_ready.get("server_spiffe_id") != "spiffe://example.org/ns/production/sa/adae-inbound-server":
+    raise SystemExit("Go Workload API server received the wrong server SPIFFE ID")
 evidence = {
     "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
     "generated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
@@ -168,6 +220,15 @@ evidence = {
         "ca_rollover_in_this_run": False,
     },
     "run": run,
+    "go_cross_layer": {
+        "status": "passed",
+        "server": go_ready,
+        "client": go_client,
+        "live_workload_api_used": True,
+        "separate_server_client_uids": [2201, 2202],
+        "forged_identity_headers_ignored": True,
+        "application_authentication": "fixed trusted lab principal; production host supplies validated OAuth subject",
+    },
 }
 Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 Path(output_path).write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")

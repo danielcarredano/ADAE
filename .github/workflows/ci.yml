@@ -163,6 +163,13 @@ jobs:
           go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=2s -parallel=2
           go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
 
+      - name: Run live SPIRE Workload API and independent Go cross-layer verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/run_live_spire_independent_workloads.sh
+          sudo env "PATH=$PATH" "GOPATH=$(go env GOPATH)" "GOMODCACHE=$(go env GOMODCACHE)" scripts/run_live_spire_independent_workloads.sh build/verification/live-spire-independent-workloads-go-cross-layer.json
+
       - name: Verify the published 0.21 JSON Schema against the reference verifier
         run: python tools/check_delegation_schema.py
 
@@ -320,6 +327,7 @@ jobs:
           path: |
             build/security/
             build/recovery/
+            build/verification/
             build/conformance/
             build/adae-*-conformance.json
             build/adae-*-conformance.xml

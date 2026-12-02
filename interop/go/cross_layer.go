@@ -40,6 +40,10 @@ type CrossLayerRequest struct {
 	RelayPolicyID        string
 	RelayPolicyVersion   string
 	Now                  time.Time
+	// DelegationNow is an optional server-selected evaluation timestamp for
+	// deterministic signed-chain fixtures. Production adapters should leave it
+	// zero so the delegation chain and SVID are checked at the same current time.
+	DelegationNow int64
 }
 
 // VerifiedCrossLayerBinding is the independently produced network-to-app
@@ -212,7 +216,11 @@ func VerifyCrossLayerBinding(request CrossLayerRequest) (VerifiedCrossLayerBindi
 	if len(input) > maxRequestBytes {
 		return zero, fmt.Errorf("cross_layer_delegation_too_large: signed delegation request exceeds %d-byte limit", maxRequestBytes)
 	}
-	delegationIDs, err := verifyInput(input, request.Now.Unix(), defaultMaxDepth)
+	delegationNow := request.Now.Unix()
+	if request.DelegationNow != 0 {
+		delegationNow = request.DelegationNow
+	}
+	delegationIDs, err := verifyInput(input, delegationNow, defaultMaxDepth)
 	if err != nil {
 		return zero, fmt.Errorf("cross_layer_delegation_invalid: %w", err)
 	}

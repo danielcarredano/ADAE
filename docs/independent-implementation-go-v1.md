@@ -58,17 +58,34 @@ On 2026-12-02 in the isolated ParallelSandbox Linux development environment (Go 
 - `go test -count=1 -race -cover ./...`: passed; package statement coverage reported 79.5%.
 - `go vet ./...`: passed.
 - CLI valid three-hop example: accepted and returned `node-0`, `node-1`, `node-2`.
-- JSON duplicate-member fuzz smoke: passed; most recent run executed 18,928 inputs.
-- Request-parser fuzz smoke: passed; most recent run executed 12,963 inputs.
+- JSON duplicate-member fuzz smoke: passed; most recent run executed 30,168 inputs.
+- Request-parser fuzz smoke: passed; most recent run executed 14,228 inputs.
 - Delegation shared vectors: 25/25 passed (16 delegation and 9 attenuation).
 - Cross-layer shared vector: Python and Go agree on terminal principals, 3 delegation IDs, chain digest `0718fef707843181a415108b6a391ead88283afea1b0115e626bb56f879e1aea`, and binding digest `49c9c240f52a4c43ee2aead5703c340bdf30cb78b89356e58d5056194068e09d`.
 - Cross-layer positive and negative integration tests: 21 named Go tests, including a real local mTLS handshake.
+- Live SPIRE Workload API run: passed with separate UID-2201 server and UID-2202 client; both Go processes obtained identities/bundles over the actual agent socket; JWT-SVID audience `adae-gateway` verified at the server; terminal principal `agent:c`; HTTP 200; forged identity headers ignored.
 
 These are local engineering test results, not an independent third-party review. CI will rerun the deterministic tests, static analysis and bounded fuzz smoke on the published branch.
 
+## Live SPIRE Workload API interoperability
+
+The disposable live SPIRE script now exercises the Go cross-layer verifier using the actual official Workload API Unix socket, not in-process test bundles. Reproduce the run with:
+
+```bash
+scripts/run_live_spire_independent_workloads.sh
+```
+
+The script verifies the checksum-pinned SPIRE 1.16.0 archive, starts a temporary SPIRE server and agent, registers distinct server/client workloads, and issues a JWT-SVID for the client. The Go server runs as UID 2201 (`spiffe://example.org/ns/production/sa/adae-inbound-server`) and the Go client as UID 2202 (`spiffe://example.org/ns/production/sa/adae-outbound-client`). Both obtain X.509/JWT bundle sources through `go-spiffe` v2.9.0. The server requires and verifies the client certificate chain in the TLS handshake, then checks the request's JWT-SVID against the live JWT bundle and verifies that its subject equals the TLS peer SPIFFE ID. It verifies the signed three-hop ADAE delegation chain and the terminal application principal. The client also verifies the server's DNS SAN and expected SPIFFE ID.
+
+The client deliberately sends forged `X-SPIFFE-ID` and `X-ADAE-Principal` headers. They are ignored: the transport identity is read from the server's `Request.TLS` state and the lab's application principal is supplied by the trusted server-side fixture. The request returned HTTP 200 and a cross-layer binding digest; the server reported the client as the expected UID-2202 SPIFFE identity. This demonstrates actual Workload API interoperability for the X.509/JWT/delegation binding path.
+
+Machine-readable results are committed at [`live-spire-go-cross-layer-v1.json`](../benchmark-evidence/2026-12-02/live-spire-go-cross-layer-v1.json). The successful run was generated on 2026-12-02 using SPIRE 1.16.0; the official release archive SHA-256 was verified before execution. The temporary server, agent, sockets, credentials and data directory were removed after the run. No customer or hosted services were used.
+
+**Boundaries:** the lab supplies a fixed trusted application principal (`agent:c`) to stand in for the production OAuth authentication middleware; it does not implement an OAuth exchange. The Workload API returned zero CRLs. This run did not rotate the SPIRE CA, publish/consume a CRL, test cascading revocation, or exercise an external SPIRE trust domain. These are separate gates, not implied by the passing identity-binding result.
+
 ## Explicit non-goals and relying-party obligations
 
-This Go package is not a production authorization gateway and does not make an action safe to execute by itself. It does not establish the TLS connection or authenticate the application principal; those are trusted host inputs. It consumes SPIFFE bundle sources but does not create or manage a live Workload API connection itself. The in-process cross-layer tests do not prove integration with a live SPIRE agent or customer trust domain. It does not implement WIMSE Workload Proof Tokens, consult ADAE's live cascading-revocation ledger, check distributed revocation freshness/epochs, consume a nonce/JTI atomically, enforce distributed call/spend budgets, verify execution receipts, inspect transparency checkpoints/witness quorum, or verify cross-organization responsibility statements.
+This Go package is not a production authorization gateway and does not make an action safe to execute by itself. It does not establish the TLS connection or authenticate the application principal; those are trusted host inputs. It consumes SPIFFE bundle sources but does not create or manage a live Workload API connection itself. The package-level cross-layer tests use in-process test bundle sources; the separate live lab documented above verifies the Workload API path against disposable SPIRE 1.16.0. Neither test proves interoperability with a customer trust domain or a production host. The deterministic `DelegationNow` override is reserved for the fixed signed-chain fixture in this lab; production adapters must leave it unset so chain and SVID checks use the same current time. It does not implement WIMSE Workload Proof Tokens, consult ADAE's live cascading-revocation ledger, check distributed revocation freshness/epochs, consume a nonce/JTI atomically, enforce distributed call/spend budgets, verify execution receipts, inspect transparency checkpoints/witness quorum, or verify cross-organization responsibility statements.
 
 The relying party must source the TLS state from the genuine server-side accepted connection; authenticate the application principal independently; provision trusted root keys and relay policy from host-controlled configuration; manage fresh X.509/JWT bundle sources; and keep the full ADAE server acceptance/execution path with its live revocation, replay, budget, receipt and evidence checks. This is an experimental independent implementation, not a full independent ADAE service, third-party review or security certification.
 

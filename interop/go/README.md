@@ -46,4 +46,17 @@ The Go package now independently covers signed delegation parsing, strict JSON, 
 
 It does **not** make an action safe to execute by itself. It does not query ADAE's live cascading-revocation ledger, enforce revocation freshness/epochs, consume a nonce/JTI atomically, enforce distributed call/spend budgets, verify execution receipts, verify transparency checkpoint consistency/witness quorum, or cryptographically verify cross-organization responsibility/liability statements. It does not execute tools or transactions. A relying party must keep the full ADAE server acceptance/execution path and its independent state checks. The TLS connection state and authenticated application principal are security-sensitive inputs: the hosting adapter must source them from the actual accepted connection and successful authentication context.
 
-The cross-layer tests use short-lived local test certificates and in-process SPIFFE bundle sources. They are not a live SPIRE-agent integration, production trust-domain test, third-party audit, or security certification. This is an experimental interoperability implementation, not yet a second implementation of the full ADAE service. Shared vector results are necessary evidence, not proof of equivalence for untested inputs.
+The package-level cross-layer unit tests use short-lived local test certificates and in-process SPIFFE bundle sources. The separate repository-level live test described below connects Go server/client workloads to the disposable SPIRE Workload API; it is not a customer trust-domain test, third-party audit, or security certification. This is an experimental interoperability implementation, not yet a second implementation of the full ADAE service. Shared vector results are necessary evidence, not proof of equivalence for untested inputs.
+
+
+## Live SPIRE Workload API test
+
+The repository-level live lab builds `cmd/adae-spire-cross-layer`, registers distinct UID-backed server and client workloads in a disposable SPIRE server, and runs those Go processes under UID 2201 and UID 2202. The command uses `workloadapi.NewX509Source` and `workloadapi.NewJWTSource` against the real Unix socket; the client fetches a JWT-SVID for `adae-gateway`, and the server validates it against the Workload API JWT bundle while binding its subject to the peer certificate in `http.Request.TLS`. The client independently verifies the server's SPIFFE X.509-SVID.
+
+Run the full disposable lab from the repository root (requires root privileges, `setpriv`, and network access to the checksum-pinned SPIRE release):
+
+```bash
+scripts/run_live_spire_independent_workloads.sh
+```
+
+The lab uses a fixed trusted application principal fixture (`agent:c`) in place of the production OAuth middleware. It does not connect to a customer SPIRE deployment, and the current SPIRE test returned zero CRLs and did not perform CA rollover or live revocation. The committed success result is `docs/benchmark-evidence/2026-12-02/live-spire-go-cross-layer-v1.json`.
