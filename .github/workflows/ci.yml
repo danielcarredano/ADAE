@@ -163,11 +163,12 @@ jobs:
           go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=2s -parallel=2
           go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
 
-      - name: Run live SPIRE Workload API and independent Go cross-layer verification
+      - name: Run live SPIRE Workload API, CA rollover and Go cross-layer verification
         shell: bash
         run: |
           set -euo pipefail
-          bash -n scripts/run_live_spire_independent_workloads.sh
+          bash -n scripts/run_live_spire_independent_workloads.sh scripts/lib_live_spire_ca_rotation.sh
+          python -m compileall -q scripts/check_live_spire_ca_rotation.py
           sudo env "PATH=$PATH" "GOPATH=$(go env GOPATH)" "GOMODCACHE=$(go env GOMODCACHE)" scripts/run_live_spire_independent_workloads.sh build/verification/live-spire-independent-workloads-go-cross-layer.json
 
       - name: Verify the published 0.21 JSON Schema against the reference verifier

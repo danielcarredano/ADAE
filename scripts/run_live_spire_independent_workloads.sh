@@ -29,7 +29,11 @@ cleanup() {
   if [[ -n "$go_server_pid" ]]; then kill "$go_server_pid" 2>/dev/null; wait "$go_server_pid" 2>/dev/null; fi
   if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null; wait "$agent_pid" 2>/dev/null; fi
   if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; fi
-  rm -rf "$lab_dir"
+  if [[ "${ADAE_KEEP_LIVE_SPIRE_LAB:-0}" == "1" ]]; then
+    echo "Preserved disposable SPIRE lab for debugging: $lab_dir" >&2
+  else
+    rm -rf "$lab_dir"
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -51,6 +55,7 @@ openssl req -new -x509 -key "$lab_dir/conf/server/upstream-ca.key" -sha256 -days
   -addext "subjectKeyIdentifier=hash" \
   -out "$lab_dir/conf/server/upstream-ca.crt"
 chmod 0600 "$lab_dir/conf/server/upstream-ca.key"
+cp "$lab_dir/conf/server/upstream-ca.crt" "$lab_dir/conf/agent/bootstrap-bundle.pem"
 
 server_socket="$lab_dir/server-api.sock"
 agent_socket="$lab_dir/agent.sock"
@@ -87,7 +92,7 @@ agent {
   server_address = "127.0.0.1"
   server_port = "8081"
   socket_path = "$agent_socket"
-  trust_bundle_path = "$lab_dir/conf/server/upstream-ca.crt"
+  trust_bundle_path = "$lab_dir/conf/agent/bootstrap-bundle.pem"
   trust_domain = "example.org"
 }
 plugins {
@@ -123,12 +128,15 @@ if [[ "$agent_ready" -ne 1 ]]; then cat "$lab_dir/logs/agent.log" >&2; echo "SPI
 
 parent_id="$(sed -n 's/.*Node attestation was successful.*spiffe_id="\([^"]*\)".*/\1/p' "$lab_dir/logs/agent.log" | tail -1)"
 test -n "$parent_id"
-"$spire_dir/bin/spire-server" entry create -socketPath "$server_socket" -parentID "$parent_id" \
+server_entry_output="$("$spire_dir/bin/spire-server" entry create -socketPath "$server_socket" -parentID "$parent_id" \
   -spiffeID spiffe://example.org/ns/production/sa/adae-inbound-server \
-  -selector unix:uid:2201 -dns localhost -x509SVIDTTL 900
-"$spire_dir/bin/spire-server" entry create -socketPath "$server_socket" -parentID "$parent_id" \
+  -selector unix:uid:2201 -dns localhost -x509SVIDTTL 900)"
+client_entry_output="$("$spire_dir/bin/spire-server" entry create -socketPath "$server_socket" -parentID "$parent_id" \
   -spiffeID spiffe://example.org/ns/production/sa/adae-outbound-client \
-  -selector unix:uid:2202 -x509SVIDTTL 900 -jwtSVIDTTL 900
+  -selector unix:uid:2202 -x509SVIDTTL 900 -jwtSVIDTTL 900)"
+server_entry_id="$(printf '%s\n' "$server_entry_output" | awk -F: '/Entry ID/ {gsub(/[[:space:]]/, "", $2); print $2; exit}')"
+client_entry_id="$(printf '%s\n' "$client_entry_output" | awk -F: '/Entry ID/ {gsub(/[[:space:]]/, "", $2); print $2; exit}')"
+test -n "$server_entry_id" && test -n "$client_entry_id"
 
 mkdir -p "$lab_dir/results"
 ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$repo_root/scripts/check_live_spire_outbound.py" \
@@ -171,16 +179,25 @@ kill "$go_server_pid" 2>/dev/null || true
 wait "$go_server_pid" 2>/dev/null || true
 go_server_pid=""
 
-python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" "$go_client_report" "$go_ready" <<'PY'
+source "$repo_root/scripts/lib_live_spire_ca_rotation.sh"
+run_live_spire_ca_rotation
+
+python - "$lab_dir/raw-report.json" "$report_path" "$spire_version" "$archive_sha256" \
+  "$go_client_report" "$go_ready" "$rotation_dir/ca-rotation-evidence.json" \
+  "$rotation_go_client_report" "$rotation_go_ready" <<'PY'
 import datetime
 import json
+import os
 import sys
 from pathlib import Path
 
-raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path = sys.argv[1:]
+raw_path, output_path, version, archive_sha256, go_client_path, go_ready_path, rotation_path, rotated_go_client_path, rotated_go_ready_path = sys.argv[1:]
 run = json.loads(Path(raw_path).read_text(encoding="utf-8"))
 go_client = json.loads(Path(go_client_path).read_text(encoding="utf-8"))
 go_ready = json.loads(Path(go_ready_path).read_text(encoding="utf-8"))
+rotation = json.loads(Path(rotation_path).read_text(encoding="utf-8"))
+rotated_go_client = json.loads(Path(rotated_go_client_path).read_text(encoding="utf-8"))
+rotated_go_ready = json.loads(Path(rotated_go_ready_path).read_text(encoding="utf-8"))
 if run.get("status") != "passed" or run.get("same_identity_used_for_both_roles") is not False:
     raise SystemExit(f"live SPIRE independent-workload test did not pass: {run}")
 if run.get("client", {}).get("http_status") != 200:
@@ -201,6 +218,12 @@ if go_client.get("forged_identity_headers_sent_and_ignored") is not True:
     raise SystemExit("Go cross-layer test did not exercise forged identity headers")
 if go_ready.get("server_spiffe_id") != "spiffe://example.org/ns/production/sa/adae-inbound-server":
     raise SystemExit("Go Workload API server received the wrong server SPIFFE ID")
+if rotation.get("status") != "passed":
+    raise SystemExit(f"live SPIRE CA rotation/pruning test did not pass: {rotation}")
+if rotated_go_client.get("status") != "passed" or rotated_go_client.get("http_status") != 200:
+    raise SystemExit(f"Go cross-layer verifier did not pass after CA rotation: {rotated_go_client}")
+if rotated_go_ready.get("server_spiffe_id") != go_ready.get("server_spiffe_id"):
+    raise SystemExit("Go server SPIFFE identity changed unexpectedly across CA rotation")
 evidence = {
     "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
     "generated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
@@ -212,12 +235,13 @@ evidence = {
         "server_process_uid": run["server_process_uid"],
         "client_process_uid": run["client_process_uid"],
         "customer_or_hosted_systems_used": False,
-        "temporary_lab_removed_after_run": True,
+        "temporary_lab_removed_after_run": os.environ.get("ADAE_KEEP_LIVE_SPIRE_LAB", "0") != "1",
+        "temporary_lab_preserved_for_debug": os.environ.get("ADAE_KEEP_LIVE_SPIRE_LAB", "0") == "1",
     },
     "limitations": {
         "workload_api_crls_published": run["server"].get("crls_published_by_workload_api", 0),
         "live_spire_crl_publication_or_revocation_tested": False,
-        "ca_rollover_in_this_run": False,
+        "ca_rollover_in_this_run": True,
     },
     "run": run,
     "go_cross_layer": {
@@ -228,7 +252,9 @@ evidence = {
         "separate_server_client_uids": [2201, 2202],
         "forged_identity_headers_ignored": True,
         "application_authentication": "fixed trusted lab principal; production host supplies validated OAuth subject",
+        "after_ca_rotation": {"server": rotated_go_ready, "client": rotated_go_client},
     },
+    "ca_rotation": rotation,
 }
 Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 Path(output_path).write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")

@@ -153,3 +153,23 @@ scripts/run_live_spire_independent_workloads.sh
 The script downloads and checksum-verifies the pinned official SPIRE v1.16.0 archive, creates a disposable local server and agent, registers the two UID-selected workloads, runs the real ADAE Workload API/mTLS harness, writes a JSON report under `build/verification/`, and removes the temporary SPIRE lab and private keys on exit. It does not contact a customer or hosted identity system.
 
 **Scope limitation:** this run exercised independent workload issuance and mTLS, not SPIRE CA rollover or SPIRE-published CRLs. The Workload API returned zero CRLs. Those remain distinct integration gates; the separate signed-CRL file-provider test is not evidence of SPIRE CRL publication.
+
+## Live SPIRE upstream CA rollover and trust-root pruning (2026-12-02)
+
+The repeatable disposable SPIRE runner was extended to exercise the real **upstream-authority** lifecycle (not the local-authority taint path, which SPIRE does not permit when an upstream plugin is configured). Against the checksum-pinned official SPIRE v1.16.0 release, the runner captures old X.509-SVIDs for two independent UID-selected workloads, replaces the disk upstream CA pair, prepares and activates a new SPIRE local signing authority, then taints and revokes the old upstream authority.
+
+The live Workload API trust bundle contained **two roots during overlap** and **one new root after revocation/pruning**. The old node registration was discarded with its transient agent state; a new agent node identity was issued against the new-only bundle, and both server/client workload entries were re-parented to it while preserving their SPIFFE IDs, Unix UID selectors and 900-second X.509 TTLs (the client also retains a 900-second JWT-SVID TTL). The runner waits for both new workload snapshots before probing.
+
+After pruning, three separate real TLS tests passed:
+
+1. The old client SVID/key was presented to a server trusting only the new bundle. The server did not dispatch any HTTP request to its handler (zero requests observed); the old credential was rejected before application processing.
+2. The new client SVID/key completed mTLS, the server verified the expected client SPIFFE ID, and the protected probe returned HTTP 200.
+3. A new client, trusting only the new CA, connected to a server still presenting its old SVID. The client reported `SSLCertVerificationError` (`unable to get local issuer certificate`) and no HTTP request reached that old server.
+
+The independent Go cross-layer verifier was also run again after rotation using fresh Workload API credentials; the JWT-SVID, X.509-SVID, mTLS peer, three-hop ADAE chain and application-principal binding passed with HTTP 200. The fixed lab application principal remains `agent:c`; this is not a live OAuth exchange.
+
+Machine-readable evidence:
+- [Complete Go/SPIRE/CA-rotation run](benchmark-evidence/2026-12-02/live-spire-go-ca-rotation-v1.json)
+- [Focused CA rollover and post-prune TLS probes](benchmark-evidence/2026-12-02/live-spire-ca-rotation-v1.json)
+
+The normal runner path removed the temporary server, agent, sockets, captured SVID private keys and data directory after the run. No hosted/customer trust domain or cloud credentials were used. **Boundary:** the Workload API published zero CRLs. This validates CA trust-root rollover/pruning and rejection of old-root credentials; it does not validate SPIRE-published CRL/leaf revocation, OCSP, ADAE cascading-revocation propagation, or customer multi-node/federated operation.
