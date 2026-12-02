@@ -209,7 +209,7 @@ Do not drop these indexes in PR A. Identify the missing production workload data
 
 - [ ] **Step 5: Validate the review ledger and commit**
 
-Run: `python -c "from pathlib import Path; p=Path('docs/security/index-review.md'); s=p.read_text(); assert s.count('candidate_needs_work') + s.count('already_covered') + s.count('add_index_supported_by_plan') + s.count('not_applicable') >= 15"`
+Run: `python -c "from pathlib import Path; p=Path('docs/security/index-review.md'); rows=[line for line in p.read_text().splitlines() if line.startswith('|') and '`' in line]; assert len(rows) >= 16"` (table header plus 15 recommendation rows).
 
 Commit: `git add docs/security/index-review.md && git commit -m "docs: disposition database index advisor findings"`. If a read-only catalogue query is useful, add it to the same commit.
 
