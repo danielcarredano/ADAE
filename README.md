@@ -299,3 +299,14 @@ ADAE 0.20.0 includes the independently usable Apache-2.0 `adae_conformance` pack
 CI runs all four profiles alongside the Python/PostgreSQL tests and selected official MCP scenarios using the pinned upstream runner `@modelcontextprotocol/conformance@0.1.11`. On 2026-12-01, a fresh PostgreSQL 17.12 run passed 309 Python/PostgreSQL tests and all 103 profile vectors in each of three repetitions (309/309 measured executions). A separate MCP active-suite run had 9 fully passing scenarios and 21 failing scenarios (11 successful checks and 21 failed checks); the all-suite run had 9 fully passing scenarios and 23 failing scenarios. Most failures exercise optional/general MCP features not exposed by ADAE’s constrained authorization server. See [`docs/spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md`](docs/spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md) for full pass/fail breakdown, live SPIRE evidence, and vendor-test status. This is scoped interoperability evidence only—not full MCP certification, a commercial vendor comparison, independent security certification, or a production assessment.
 
 The conformance runner now emits report schema v1.2: per-vector elapsed time, p50/p95/p99 latency, and a SHA-256 corpus fingerprint, plus target/version/region/environment metadata. On the local 2-vCPU/8-GiB sandbox, three warmed repetitions of the in-process ADAE reference verifier passed all 309 measured vectors: SPIFFE JWT-SVID (p50 0.132 ms / p95 0.202 ms / p99 0.490 ms), delegation chain (0.352 / 0.446 / 0.660 ms), cross-layer binding (0.158 / 0.574 / 0.685 ms), and revocation freshness (0.026 / 0.163 / 0.215 ms). These are sequential in-process reference measurements, not end-to-end service latency or a comparison against AWS, Google, Microsoft, Aembit or another vendor. Use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` set to a fresh disposable PostgreSQL database to reproduce the full test and benchmark run; it writes the aggregate report under `build/verification/`.
+
+## Standards and community review
+
+ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only; no community message has been posted.
+
+- [RFCXML Internet-Draft source](ietf/draft-adae-agent-delegation-attestation-00.xml)
+- [Rendered Internet-Draft text](ietf/draft-adae-agent-delegation-attestation-00.txt)
+- [IETF preparation and submission checklist](ietf/README.md)
+- [Draft SPIFFE community review message](community/SPIFFE-SLACK-ANNOUNCEMENT.md)
+
+The RFCXML author block is a preparation placeholder. Replace it with the accountable author(s), organization, and monitored contact address, and complete the IETF rights/IPR and submission checks in `ietf/README.md` before uploading to the Datatracker.

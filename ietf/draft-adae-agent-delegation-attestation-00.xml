@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude"
+     version="3"
+     docName="draft-adae-agent-delegation-attestation-00"
+     category="info"
+     ipr="trust200902">
+  <front>
+    <title abbrev="Agent Delegation Attestation">Agent Delegation Attestation and Cascading Revocation</title>
+    <author fullname="ADAE Project Contributors">
+      <organization>ADAE Project</organization>
+    </author>
+    <date day="2" month="December" year="2026"/>
+    <area>Security</area>
+    <workgroup>Individual Submission</workgroup>
+    <keyword>agent identity</keyword>
+    <keyword>delegation</keyword>
+    <keyword>SPIFFE</keyword>
+    <keyword>revocation</keyword>
+    <keyword>provenance</keyword>
+    <abstract>
+      <t>This document specifies a composable profile for cryptographically verifiable delegation by software agents. It binds a multi-hop, monotonically attenuated application authority chain to an authenticated workload identity and a proof of possession by the terminal delegatee. It also defines scoped cascading revocation with ordered freshness acknowledgements, signed action receipts, independently witnessed transparency evidence, and an optional two-party responsibility statement for cross-organization delegation. The profile is designed to consume workload identities such as SPIFFE IDs and SVIDs without changing the SPIFFE Workload API. It describes a protocol proposal and reference profile; it does not claim IETF or SPIFFE adoption, certification, or production interoperability.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction">
+      <name>Introduction</name>
+      <t>Software agents increasingly invoke tools and services on behalf of users, organizations, and other agents. A network credential can identify the workload presenting a request, while an application credential can describe the authority delegated to that workload. Neither credential alone establishes that the requested operation is within the delegator's authority, that the presenter is the final delegatee, or that no ancestor in the delegation path has been revoked.</t>
+      <t>This document defines a composable protocol profile with two security layers:</t>
+      <ol>
+        <li><t>The network and workload layer authenticates the calling workload. A deployment can use mutually authenticated TLS and a SPIFFE ID carried by an X.509-SVID. A JWT-SVID can provide an additional workload assertion.</t></li>
+        <li><t>The application delegation layer verifies the authority chain, its scope and limits, and a short-lived proof of possession from the terminal delegatee. The resulting request binding ties the workload, application principal, exact action, resource, audience, tenant, and delegation chain together.</t></li>
+      </ol>
+      <t>The profile additionally defines how revocation is authorized and propagated through a delegation graph, how a relying party rejects stale revocation state, and how an accepted action can be independently checked after the fact. A deployment MAY implement only a subset of the profiles, but it MUST identify the exact profiles and policy it supports. A feature MUST NOT be assumed to be present merely because another component supports it.</t>
+      <t>This document does not replace SPIFFE, SPIRE, OAuth, JSON Web Signature (JWS), HTTP Message Signatures, or COSE. It specifies an application authorization protocol that can consume existing workload and token credentials. In particular, a SPIFFE ID is an input to the network/application binding; the protocol does not redefine SPIFFE ID syntax, SVID issuance, federation, or the Workload API.</t>
+      <section anchor="conventions">
+        <name>Conventions and Terminology</name>
+        <t>The key words <bcp14>MUST</bcp14>, <bcp14>MUST NOT</bcp14>, <bcp14>REQUIRED</bcp14>, <bcp14>SHOULD</bcp14>, <bcp14>SHOULD NOT</bcp14>, <bcp14>RECOMMENDED</bcp14>, <bcp14>NOT RECOMMENDED</bcp14>, <bcp14>MAY</bcp14>, and <bcp14>OPTIONAL</bcp14> are to be interpreted as described in BCP 14 <xref target="RFC2119"/> <xref target="RFC8174"/> when, and only when, they appear in all capitals.</t>
+        <dl>
+          <dt>Delegator</dt><dd><t>A principal that grants a bounded subset of its authority to another principal.</t></dd>
+          <dt>Delegatee</dt><dd><t>A principal receiving delegated authority. The terminal delegatee is the final principal in a verified chain.</t></dd>
+          <dt>Delegation envelope</dt><dd><t>A signed JSON object carrying one authority grant.</t></dd>
+          <dt>Delegation chain</dt><dd><t>An ordered list of envelopes, beginning at a trusted root and ending at the terminal delegatee.</t></dd>
+          <dt>Relying party</dt><dd><t>The service that verifies the caller and decides whether to accept the exact action.</t></dd>
+          <dt>Workload identity</dt><dd><t>An authenticated service identity, such as a SPIFFE ID proven through a validated SVID and transport connection.</t></dd>
+          <dt>Revocation epoch</dt><dd><t>A tenant-scoped monotonically increasing sequence number identifying the current durable revocation state.</t></dd>
+          <dt>Action receipt</dt><dd><t>A signed statement binding one accepted action to its tenant, chain, request, consumer, and revocation state.</t></dd>
+        </dl>
+        <t>JCS(x) denotes UTF-8 serialization of JSON value x using the JSON Canonicalization Scheme (JCS) <xref target="RFC8785"/>. b64u(x) denotes unpadded base64url encoding as specified in <xref target="RFC4648"/>. SHA256hex(x) denotes the lowercase hexadecimal SHA-256 digest of byte string x.</t>
+      </section>
+    </section>
+
+    <section anchor="architecture">
+      <name>Protocol Architecture and Trust Boundaries</name>
+      <t>A relying party evaluates one request across the following trust boundaries:</t>
+      <ol>
+        <li><t>Authenticate the network peer. Validate the TLS certificate path against configured trust anchors; enforce the expected trust domain and workload policy. When mTLS is required, obtain the peer identity from authenticated TLS state, not from caller-supplied headers.</t></li>
+        <li><t>Validate application credentials. If an OAuth access token or JWT-SVID is presented, validate its signature, issuer, audience, lifetime, and applicable claim policy against configured trust anchors.</t></li>
+        <li><t>Verify the application delegation chain from a tenant-scoped trusted root key. Recompute all envelope digests and enforce parent linkage, scope, validity, and attenuation.</t></li>
+        <li><t>Verify terminal delegatee proof of possession for the exact tenant, action, resource, audience, and ordered chain. Bind the proof to the transport certificate when certificate confirmation is required.</t></li>
+        <li><t>Check the current revocation epoch, consumer acknowledgement, revocation history integrity, and every applicable delegation and identity dependency. Reject if state is stale or unavailable.</t></li>
+        <li><t>Atomically consume the request nonce or unique identifier, enforce budgets and limits, and persist the accepted action and receipt before allowing a downstream side effect.</t></li>
+      </ol>
+      <t>The tenant identity MUST be derived from an authenticated workload-to-tenant mapping or another explicitly configured trust relationship. A tenant identifier supplied in an untrusted request body MUST NOT be treated as proof of membership. If an access token contains a tenant claim, it MUST agree with the independently derived tenant.</t>
+      <t>Failure to complete any required check MUST fail closed. A network identity alone does not grant application authority. A valid application chain alone does not prove who is presenting it, whether it is revoked, or whether an action has already been accepted.</t>
+    </section>
+
+    <section anchor="delegation-envelope">
+      <name>Application Delegation Envelope</name>
+      <section anchor="envelope-struct
