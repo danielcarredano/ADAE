@@ -6,10 +6,10 @@
   "$ref": "#/$defs/envelope",
   "$defs": {
     "chain": {
-      "description": "A delegation chain: root envelope first, each later envelope delegated by the one before it. Verifiers bound the length (reference default 16, hard maximum 64).",
+      "description": "A delegation chain: root envelope first, each later envelope delegated by the one before it. Verifiers bound the length (reference default 16, hard maximum 16).",
       "type": "array",
       "minItems": 1,
-      "maxItems": 64,
+      "maxItems": 16,
       "items": {"$ref": "#/$defs/envelope"}
     },
     "envelope": {

@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the project maintainers (see `.github/CODEOWNERS`). Until a dedicated conduct email address is published, report privately by opening a draft report at <https://github.com/shshhsdans-alt/New-project-/security/advisories/new> with a title starting "Code of Conduct:" (it is visible only to maintainers), or open an issue asking only for a private contact. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the project maintainers (see `.github/CODEOWNERS`). Until a dedicated conduct email address is published, report privately by opening a draft report at <https://github.com/shshhsdans-alt/ADAE/security/advisories/new> with a title starting "Code of Conduct:" (it is visible only to maintainers), or open an issue asking only for a private contact. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
