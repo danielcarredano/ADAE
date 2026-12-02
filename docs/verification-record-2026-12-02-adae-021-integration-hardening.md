@@ -73,7 +73,7 @@ The replay attack is enforced by the database nonce uniqueness constraint; the e
 - `cryptography==51.0.0`, `pip==26.3`, `setuptools==84.2.1` used in the verified environment.
 - CycloneDX Python SBOM generated for the full environment.
 - Built wheel `agent_delegation_attestation_ledger-0.21.0-py3-none-any.whl` and source distribution.
-- The wheel contains the PEP 561 `py.typed` marker, 21 root SQL migrations, the baseline schema, new protocol schemas, both conformance packages/vector sets, red-team harness and SQL stub, and both legacy/new conformance entrypoints.
+- The wheel contains the PEP 561 `py.typed` marker, 22 root SQL migration files (including the pending authority-binding forward migration, not yet applied to hosted Supabase), the baseline schema, new protocol schemas, both conformance packages/vector sets, red-team harness and SQL stub, and both legacy/new conformance entrypoints.
 - Installed the built wheel in a clean virtual environment from outside the source tree; package imports, `py.typed`, and entrypoint metadata were verified; `pip check` passed; the installed 0.21 conformance CLI reproduced and passed 58/58 vectors.
 
 ### Recovery exercise
