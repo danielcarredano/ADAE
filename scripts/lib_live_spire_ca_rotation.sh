@@ -7,12 +7,12 @@ run_live_spire_ca_rotation() {
 
   old_server_snapshot="$rotation_dir/old-server"
   old_client_snapshot="$rotation_dir/old-client"
-  setpriv --reuid 2201 --regid 2201 --clear-groups env PYTHONPATH="$repo_root/src" \
-    python "$repo_root/scripts/check_live_spire_ca_rotation.py" snapshot \
+  setpriv --reuid 2201 --regid 2201 --clear-groups env PYTHONPATH="$worker_root/src" \
+    python "$worker_root/scripts/check_live_spire_ca_rotation.py" snapshot \
     --socket "$agent_socket" --spiffe-id spiffe://example.org/ns/production/sa/adae-inbound-server \
     --output-dir "$old_server_snapshot" > "$lab_dir/logs/old-server-snapshot.json"
-  setpriv --reuid 2202 --regid 2202 --clear-groups env PYTHONPATH="$repo_root/src" \
-    python "$repo_root/scripts/check_live_spire_ca_rotation.py" snapshot \
+  setpriv --reuid 2202 --regid 2202 --clear-groups env PYTHONPATH="$worker_root/src" \
+    python "$worker_root/scripts/check_live_spire_ca_rotation.py" snapshot \
     --socket "$agent_socket" --spiffe-id spiffe://example.org/ns/production/sa/adae-outbound-client \
     --output-dir "$old_client_snapshot" > "$lab_dir/logs/old-client-snapshot.json"
 
@@ -147,8 +147,8 @@ run_live_spire_ca_rotation() {
     local attempt=0 last_error="$rotation_dir/${label}-snapshot-last-error.log"
     while [[ "$attempt" -lt 40 ]]; do
       attempt=$((attempt + 1))
-      if setpriv --reuid "$uid" --regid "$uid" --clear-groups env PYTHONPATH="$repo_root/src" \
-        python "$repo_root/scripts/check_live_spire_ca_rotation.py" snapshot \
+      if setpriv --reuid "$uid" --regid "$uid" --clear-groups env PYTHONPATH="$worker_root/src" \
+        python "$worker_root/scripts/check_live_spire_ca_rotation.py" snapshot \
           --socket "$agent_socket" --spiffe-id "$workload_id" --output-dir "$output_dir" \
           > "$lab_dir/logs/${label}-snapshot.json" 2> "$last_error"; then
         return 0
@@ -165,12 +165,12 @@ run_live_spire_ca_rotation() {
     "$rotation_dir/new-client" client
 
   # Freshly attested X.509-SVIDs must now complete independent mutual TLS.
-  ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" \
-    python "$repo_root/scripts/check_live_spire_outbound.py" \
+  ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" PYTHONPATH="$worker_root/src" \
+    python "$worker_root/scripts/check_live_spire_outbound.py" --project-root "$worker_root" \
       --socket "$agent_socket" --server-name localhost --timeout 35 --worker-timeout 25 \
       --result-dir "$rotation_dir/fresh-independent-workloads" \
       --report-file "$rotation_dir/fresh-mtls-report.json"
-  PYTHONPATH="$repo_root/src" python "$repo_root/scripts/check_live_spire_ca_rotation.py" probe \
+  PYTHONPATH="$worker_root/src" python "$worker_root/scripts/check_live_spire_ca_rotation.py" probe \
     --old-server-dir "$old_server_snapshot" --old-client-dir "$old_client_snapshot" \
     --new-server-dir "$rotation_dir/new-server" --new-client-dir "$rotation_dir/new-client" \
     --server-spiffe-id spiffe://example.org/ns/production/sa/adae-inbound-server \
@@ -251,7 +251,7 @@ PY
   rotation_go_client_report="$rotation_dir/go-client-report.json"
   setpriv --reuid 2201 --regid 2201 --clear-groups \
     "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
-    --repo-root "$repo_root" --port "$go_port_after" --ready-file "$rotation_go_ready" \
+    --repo-root "$worker_root" --port "$go_port_after" --ready-file "$rotation_go_ready" \
     --report-file "$rotation_go_server_report" > "$lab_dir/logs/go-server-after-rotation.log" 2>&1 &
   go_server_pid=$!
   for _ in $(seq 1 160); do
@@ -266,7 +266,7 @@ PY
   fi
   setpriv --reuid 2202 --regid 2202 --clear-groups \
     "$lab_dir/adae-spire-cross-layer" --mode client --socket "$agent_socket" \
-    --repo-root "$repo_root" --port "$go_port_after" --report-file "$rotation_go_client_report"
+    --repo-root "$worker_root" --port "$go_port_after" --report-file "$rotation_go_client_report"
   kill "$go_server_pid" 2>/dev/null || true
   wait "$go_server_pid" 2>/dev/null || true
   go_server_pid=""
