@@ -32,23 +32,37 @@ jobs:
           --health-retries 10
     env:
       ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/adae_test
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
 
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
 
+      - name: Install pinned Python bootstrap tools
+        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+
       - name: Install package and test tools
+        run: python -m pip install -e ".[test]" ruff pip-audit==2.10.1
+
+      - name: Audit the complete installed environment and generate an SBOM
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[test]" ruff
+          set -euo pipefail
+          mkdir -p build/security
+          python -m pip check
+          python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Lint
         run: ruff check src tests
@@ -58,3 +72,12 @@ jobs:
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
+
+      - name: Upload dependency audit and SBOM evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-main-security-evidence-${{ github.sha }}
+          path: build/security/
+          retention-days: 14
+          if-no-files-found: error
