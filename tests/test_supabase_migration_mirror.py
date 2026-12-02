@@ -32,11 +32,16 @@ HOSTED_MIGRATION_MIRROR = {
 }
 
 
-def test_supabase_cli_migrations_match_exact_hosted_history_and_source_sql():
+PENDING_MIGRATION_MIRROR = {
+    "20261202000400_revocation_authority_subject_binding.sql": "migrations/20261202000400_revocation_authority_subject_binding.sql",
+}
+
+
+def test_supabase_cli_migrations_match_hosted_history_plus_explicit_pending_sql():
     supabase_dir = ROOT / "supabase" / "migrations"
     actual = {path.name for path in supabase_dir.glob("*.sql")}
-    assert actual == set(HOSTED_MIGRATION_MIRROR)
-    for target_name, source_relative in HOSTED_MIGRATION_MIRROR.items():
+    assert actual == set(HOSTED_MIGRATION_MIRROR) | set(PENDING_MIGRATION_MIRROR)
+    for target_name, source_relative in (HOSTED_MIGRATION_MIRROR | PENDING_MIGRATION_MIRROR).items():
         target = supabase_dir / target_name
         source = ROOT / source_relative
         assert target.read_bytes() == source.read_bytes(), f"Supabase migration drift: {target_name}"

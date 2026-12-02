@@ -1694,11 +1694,11 @@ class PostgresLedger:
             "liability_statements": tuple(document.get("liability_statements") or ()),
         }
 
-    async def resolve_revocation_authority_keys(self, *, tenant_id: str) -> dict[str, dict[str, str]]:
-        """Active tenant ``revocation_authority`` trust-anchor keys (thumbprint re-checked)."""
+    async def resolve_revocation_authority_keys(self, *, tenant_id: str) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+        """Active tenant authority public keys and their registered subject identities."""
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
-                """SELECT key_id,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
+                """SELECT key_id,subject,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
                     WHERE tenant_id=%s::uuid AND key_type='revocation_authority' AND status='active'
                       AND (valid_from IS NULL OR valid_from<=now())
                       AND (valid_until IS NULL OR valid_until>now())""",
@@ -1706,12 +1706,14 @@ class PostgresLedger:
             )
             rows = await cursor.fetchall()
         keys: dict[str, dict[str, str]] = {}
-        for key_id, public_jwk, stored in rows:
+        subjects: dict[str, str] = {}
+        for key_id, subject, public_jwk, stored in rows:
             sanitized = {"kty": public_jwk.get("kty"), "crv": public_jwk.get("crv"), "kid": key_id, "x": public_jwk.get("x")}
             if public_jwk.get("kid") != key_id or jwk_thumbprint(sanitized) != stored:
                 raise LedgerRejected("revocation authority key record is inconsistent", reason="trust_anchor_invalid")
             keys[key_id] = sanitized
-        return keys
+            subjects[key_id] = subject
+        return keys, subjects
 
     async def append_scoped_revocation(
         self, *, tenant_id: str, signed_request: str,
@@ -1720,16 +1722,18 @@ class PostgresLedger:
         """Verify a scoped revocation request (M6) and append it atomically with its authorization."""
         from .revocation_authority import verify_revocation_request
 
-        authority_keys = await self.resolve_revocation_authority_keys(tenant_id=tenant_id)
+        authority_keys, authority_subjects = await self.resolve_revocation_authority_keys(tenant_id=tenant_id)
         root_keys = None
         if scope_chain:
             root_keys = await self.resolve_delegation_root_keys(
                 tenant_id=tenant_id, issuer=scope_chain[0]["payload"]["issuer"])
         verified = verify_revocation_request(
             signed_request, tenant_id=tenant_id, tenant_authority_keys=authority_keys,
-            scope_chain=scope_chain, trusted_root_keys=root_keys, now=now,
+            tenant_authority_subjects=authority_subjects, scope_chain=scope_chain,
+            trusted_root_keys=root_keys, now=now,
         )
         authorization = {
+            "tenant_id": tenant_id,
             "event_digest": verified.event_digest, "jti": verified.jti, "subject_type": verified.subject_type,
             "subject_digest": verified.subject_digest, "authority": verified.authority,
             "revoker": verified.revoker, "revoker_key_id": verified.revoker_key_id,

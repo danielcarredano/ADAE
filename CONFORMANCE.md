@@ -107,3 +107,7 @@ The named conformance assets and their specifications are released under Apache-
 For a full local run, including PostgreSQL integration tests and three warmed repetitions of all five profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
 
 The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OAuth/OpenID, OWASP Agentic Top 10, official MCP protocol conformance, and fair vendor adapters. The current latency numbers are measurements of ADAE's in-process reference target only. No AWS, Google, Microsoft, Aembit or other commercial platform has yet been tested head-to-head, and no superiority claim is supported by these results.
+
+## Scoped revocation request profile
+
+Run `adae-conformance --profile revocation-request` for the 22-case tenant/delegation revoker authorization suite. The same signed inputs are tested by the independent Go verifier in `interop/go/testdata/revocation_request_v1.json`. See [`docs/revocation-request-conformance-v1.md`](docs/revocation-request-conformance-v1.md).

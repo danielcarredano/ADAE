@@ -163,7 +163,12 @@ def revocation_vectors() -> list[dict]:
                                          scope_chain=scope if authority == "delegation" else None, now=now,
                                          jti=f"conformance-{stype}-{revoker}-{subject[:12]}-{signer.kid}")
 
-    base = {"tenant_id": TENANT, "trusted_root_keys": roots, "tenant_authority_keys": {admin.kid: admin.public_jwk()}}
+    base = {
+        "tenant_id": TENANT,
+        "trusted_root_keys": roots,
+        "tenant_authority_keys": {admin.kid: admin.public_jwk()},
+        "tenant_authority_subjects": {admin.kid: "tenant:admin"},
+    }
     v = [
         _vector("revocation/valid/subtree-delegation", "revocation", "agent:a revokes hop 2",
                 {**base, "request": req(SIGNERS["agent:a"], "agent:a", "delegation", delegation_digest(c[2])), "scope_chain": c}, True),

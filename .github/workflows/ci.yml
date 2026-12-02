@@ -149,6 +149,9 @@ jobs:
       - name: Run open signed revocation-event conformance suite
         run: adae-conformance --profile revocation-event --verbose --json-out build/adae-revocation-event-conformance.json --junit-out build/adae-revocation-event-conformance.xml
 
+      - name: Run open scoped revocation-request conformance suite
+        run: adae-conformance --profile revocation-request --verbose --json-out build/adae-revocation-request-conformance.json --junit-out build/adae-revocation-request-conformance.xml
+
       - name: Set up Go for the independent delegation verifier
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -177,6 +180,14 @@ jobs:
       - name: Fuzz the independent Go revocation-event parser and verifier
         working-directory: interop/go
         run: go test -run='^$' -fuzz=FuzzRevocationEventProbeNeverPanics -fuzztime=2s -parallel=2
+
+      - name: Verify all 22 independent Go scoped revocation-request probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationRequestConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go scoped revocation-request parser
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationRequestJSONNeverPanics -fuzztime=2s -parallel=2
 
       - name: Run live SPIRE Workload API, CA rollover and Go cross-layer verification
         shell: bash

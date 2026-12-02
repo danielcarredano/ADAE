@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -33,8 +35,12 @@ def request(signer, revoker, subject_type, subject, *, authority="delegation", c
 
 
 def verify(jws, chain=None, roots=None, authority_keys=None, tenant=TENANT, now=None):
-    return verify_revocation_request(jws, tenant_id=tenant, scope_chain=chain, trusted_root_keys=roots,
-                                     tenant_authority_keys=authority_keys, now=now)
+    return verify_revocation_request(
+        jws, tenant_id=tenant, scope_chain=chain, trusted_root_keys=roots,
+        tenant_authority_keys=authority_keys,
+        tenant_authority_subjects={kid: "tenant:admin" for kid in (authority_keys or {})},
+        now=now,
+    )
 
 
 def test_issuer_at_hop_can_revoke_its_own_subtree():
@@ -132,6 +138,34 @@ def test_scoped_revocation_is_recorded_with_its_authority_and_blocks_the_subtree
             add_trust_anchor(DSN, tenant, key_type="root_authority", subject="org:acme", jwk=root.public_jwk())
             admin = KeySigner("tenant-revoker")
             add_trust_anchor(DSN, tenant, key_type="revocation_authority", subject="tenant:admin", jwk=admin.public_jwk())
+            # The SQL append function independently rejects a signed issuer label
+            # that does not equal the active authority anchor's registered subject.
+            signed_request = "opaque-unverified-request-for-database-boundary-test"
+            with psycopg.connect(DSN) as conn:
+                thumbprint = conn.execute(
+                    "SELECT jwk_thumbprint FROM public.ada_trust_anchors WHERE tenant_id=%s AND key_id=%s",
+                    (tenant, admin.kid),
+                ).fetchone()[0]
+                mismatch_authorization = {
+                    "tenant_id": tenant,
+                    "event_digest": hashlib.sha256(signed_request.encode("ascii")).hexdigest(),
+                    "jti": "database-subject-mismatch-001",
+                    "subject_type": "workload",
+                    "subject_digest": "a" * 64,
+                    "authority": "tenant",
+                    "revoker": "tenant:spoof",
+                    "revoker_key_id": admin.kid,
+                    "revoker_key_thumbprint": thumbprint,
+                    "reason_code": "key_compromise",
+                    "effective_at": int(datetime.now(UTC).timestamp()),
+                    "scope_chain_digest": None,
+                    "scope_hop": None,
+                }
+                with pytest.raises(psycopg.Error):
+                    conn.execute(
+                        "SELECT public.ada_append_authorized_revocation_v1(%s::uuid,%s,%s::jsonb,%s)",
+                        (tenant, 0, json.dumps(mismatch_authorization), signed_request),
+                    )
             consumer = "spiffe://example.org/ns/prod/adae-executor"
             ack = await register_consumer(ledger, tenant, consumer)
             chain, signers = build_chain(root_signer=root)
@@ -179,3 +213,65 @@ def test_unregistered_tenant_authority_kid_is_rejected():
     jws = request(KeySigner("unknown-kid"), "tenant:admin", "workload", "2" * 64, authority="tenant")
     with pytest.raises(RevocationScopeError, match="not a registered"):
         verify(jws, authority_keys={})
+
+
+def test_revocation_request_producer_rejects_invalid_ttl_and_jti():
+    chain, signers, _ = setup()
+    subject = delegation_digest(chain[2])
+    with pytest.raises(ValueError, match="ttl_seconds"):
+        create_revocation_request(
+            signer=signers[1], tenant_id=TENANT, revoker="agent:a", authority="delegation",
+            subject_type="delegation", subject_digest=subject, reason_code="key_compromise",
+            scope_chain=chain, ttl_seconds=601,
+        )
+    with pytest.raises(ValueError, match="jti"):
+        create_revocation_request(
+            signer=signers[1], tenant_id=TENANT, revoker="agent:a", authority="delegation",
+            subject_type="delegation", subject_digest=subject, reason_code="key_compromise",
+            scope_chain=chain, jti="",
+        )
+    with pytest.raises(ValueError, match="jti"):
+        create_revocation_request(
+            signer=signers[1], tenant_id=TENANT, revoker="agent:a", authority="delegation",
+            subject_type="delegation", subject_digest=subject, reason_code="key_compromise",
+            scope_chain=chain, jti="x" * 129,
+        )
+
+
+def test_revocation_request_verifier_rejects_nonpositive_lifetime_and_nonstring_jti():
+    import base64
+    import json
+
+    from ada_ledger.canonical_json import canonicalize_json
+
+    chain, signers, roots = setup()
+    now = datetime.now(UTC).replace(microsecond=0)
+    valid = request(signers[1], "agent:a", "delegation", delegation_digest(chain[2]), chain=chain)
+    header_segment, payload_segment, _ = valid.split(".")
+    header = json.loads(base64.urlsafe_b64decode(header_segment + "=" * (-len(header_segment) % 4)))
+    payload = json.loads(base64.urlsafe_b64decode(payload_segment + "=" * (-len(payload_segment) % 4)))
+
+    for mutation in ("expiry_before_iat", "nonstring_jti"):
+        changed = dict(payload)
+        if mutation == "expiry_before_iat":
+            changed["exp"] = changed["iat"] - 1
+        else:
+            changed["jti"] = 123
+        h = base64.urlsafe_b64encode(canonicalize_json(header)).rstrip(b"=").decode()
+        p = base64.urlsafe_b64encode(canonicalize_json(changed)).rstrip(b"=").decode()
+        signing_input = f"{h}.{p}".encode("ascii")
+        compact = f"{h}.{p}." + base64.urlsafe_b64encode(signers[1].sign(signing_input)).rstrip(b"=").decode()
+        with pytest.raises(RevocationScopeError):
+            verify_revocation_request(
+                compact, tenant_id=TENANT, scope_chain=chain, trusted_root_keys=roots, now=now
+            )
+
+
+def test_tenant_authority_issuer_must_match_registered_anchor_subject():
+    authority = KeySigner("tenant-revoker")
+    jws = request(authority, "tenant:spoof", "workload", "2" * 64, authority="tenant")
+    with pytest.raises(RevocationScopeError, match="registered authority subject"):
+        verify(
+            jws,
+            authority_keys={"tenant-revoker": authority.public_jwk()},
+        )

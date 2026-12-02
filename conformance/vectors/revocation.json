@@ -122,6 +122,9 @@
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
       },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
+      },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
         "org:acme-key": {
@@ -258,6 +261,9 @@
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
       },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
+      },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
         "org:acme-key": {
@@ -287,6 +293,9 @@
           "kty": "OKP",
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
+      },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
       },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
@@ -425,6 +434,9 @@
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
       },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
+      },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
         "org:acme-key": {
@@ -561,6 +573,9 @@
           "kty": "OKP",
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
+      },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
       },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
@@ -699,6 +714,9 @@
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
       },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
+      },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {
         "org:acme-key": {
@@ -730,6 +748,9 @@
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
       },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
+      },
       "tenant_id": "00000000-0000-4000-8000-0000000000ff",
       "trusted_root_keys": {
         "org:acme-key": {
@@ -760,6 +781,9 @@
           "kty": "OKP",
           "x": "sntZElM-7WAUVrelRdw5ZGCtZzsZSeEIvImafkIpfFY"
         }
+      },
+      "tenant_authority_subjects": {
+        "tenant-revocation-authority": "tenant:admin"
       },
       "tenant_id": "00000000-0000-4000-8000-00000000c0f0",
       "trusted_root_keys": {

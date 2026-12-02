@@ -88,7 +88,7 @@
     },
     {
       "path": "conformance/vectors/revocation.json",
-      "sha256": "4763dd81b7d46eade4b7db5f00913d22ef9b7ccef4e86b2d8bf77f6a33bf9b79",
+      "sha256": "0066ba2573f7312aac5849d9f2d1b49ac9a2977696e9060193572c0796ceb21e",
       "vector_ids": [
         "revocation/valid/subtree-delegation",
         "revocation/valid/subtree-key",

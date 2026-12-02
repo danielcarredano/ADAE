@@ -1,0 +1,197 @@
+{
+  "benchmark_report_version": "1.0",
+  "suites": [
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 51,
+      "cases_per_run": 17,
+      "latency_ms_across_all_cases": {
+        "max": 0.682,
+        "mean": 0.147,
+        "min": 0.009,
+        "p50": 0.158,
+        "p95": 0.485,
+        "p99": 0.682
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 51
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b877d63a6d25e1a537e9a6e2f791089821724e7813f880a05e44d4df6d2ee7c5",
+      "suite_id": "adae.cross-layer-binding.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 2.652,
+        "p50": 2.483,
+        "p95": 3.09
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 87,
+      "cases_per_run": 29,
+      "latency_ms_across_all_cases": {
+        "max": 0.759,
+        "mean": 0.256,
+        "min": 0.003,
+        "p50": 0.33,
+        "p95": 0.409,
+        "p99": 0.759
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 87
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "2eb5ab58709fa3cce6a88bf185a018a842bdacfb1c15c8dd0094c8a8eccaacae",
+      "suite_id": "adae.delegation-chain.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 7.581,
+        "p50": 7.514,
+        "p95": 7.783
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 99,
+      "cases_per_run": 33,
+      "latency_ms_across_all_cases": {
+        "max": 0.267,
+        "mean": 0.086,
+        "min": 0.003,
+        "p50": 0.11,
+        "p95": 0.139,
+        "p99": 0.267
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 99
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "0bdb6dcbdfe5a228a3da0b76af9b196466de0bdd11c1c4db95163e291fe2dc7e",
+      "suite_id": "adae.revocation-event.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 3.01,
+        "p50": 2.982,
+        "p95": 3.072
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 105,
+      "cases_per_run": 35,
+      "latency_ms_across_all_cases": {
+        "max": 0.213,
+        "mean": 0.057,
+        "min": 0.003,
+        "p50": 0.024,
+        "p95": 0.144,
+        "p99": 0.205
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 105
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "f98c04fccaf422d248adb311e0f9ee6711e16cdaddbd651389c1312b550633d5",
+      "suite_id": "adae.revocation-freshness.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 2.159,
+        "p50": 2.177,
+        "p95": 2.217
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 66,
+      "cases_per_run": 22,
+      "latency_ms_across_all_cases": {
+        "max": 1.233,
+        "mean": 0.381,
+        "min": 0.003,
+        "p50": 0.091,
+        "p95": 1.118,
+        "p99": 1.233
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 66
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b7fded89f0c783cb3ba95226a6a3e4fe8a9f96f9560a119456b13f6f919c5600",
+      "suite_id": "adae.revocation-request.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 8.539,
+        "p50": 8.543,
+        "p95": 8.598
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "Docker Compose / PostgreSQL 17.12",
+        "label": "ADAE 0.21 reference implementation",
+        "region": "local-disposable",
+        "version": "0.21.0"
+      },
+      "cases_measured": 66,
+      "cases_per_run": 22,
+      "latency_ms_across_all_cases": {
+        "max": 0.386,
+        "mean": 0.094,
+        "min": 0.002,
+        "p50": 0.107,
+        "p95": 0.199,
+        "p99": 0.386
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 66
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b711a107ce9979202f11b2247a7a92c6c97480b33c5447798175e72e4534fd01",
+      "suite_id": "adae.spiffe-jwt-svid.v1",
+      "target": "ADAE 0.21 reference implementation",
+      "whole_run_duration_ms": {
+        "mean": 2.224,
+        "p50": 2.157,
+        "p95": 2.367
+      }
+    }
+  ]
+}

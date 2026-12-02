@@ -220,6 +220,7 @@ def _spawn_as_uid(args: argparse.Namespace, uid: int, command: list[str], log_pa
         close_fds=True,
     )
     process._adae_log_handle = log  # type: ignore[attr-defined]
+    process._adae_log_path = log_path  # type: ignore[attr-defined]
     return process
 
 
@@ -231,7 +232,14 @@ def _wait_for_file(path: Path, process: subprocess.Popen, timeout: float, label:
         if process.poll() is not None:
             break
         time.sleep(0.05)
-    raise RuntimeError(f"{label} did not become ready (exit={process.poll()})")
+    log_path = getattr(process, "_adae_log_path", None)
+    log_tail = ""
+    if log_path is not None and Path(log_path).is_file():
+        try:
+            log_tail = "\nworker log tail: " + "\n".join(Path(log_path).read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+        except OSError:
+            pass
+    raise RuntimeError(f"{label} did not become ready (exit={process.poll()}){log_tail}")
 
 
 def _run_independent_workloads(args: argparse.Namespace) -> dict[str, Any]:

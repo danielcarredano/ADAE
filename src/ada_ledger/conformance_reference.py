@@ -14,6 +14,10 @@ from ada_ledger.interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
+from ada_ledger.revocation_authority import (
+    RevocationScopeError,
+    verify_revocation_request,
+)
 from ada_ledger.revocation_delivery import (
     RevocationDeliveryError,
     RevocationFreshnessStatus,
@@ -154,7 +158,18 @@ class ReferenceRevocationTarget:
             if not isinstance(now_value, str):
                 raise TypeError("now must be an ISO-8601 timestamp")
             now = datetime.fromisoformat(now_value)
-            if operation == "verify_revocation_event":
+            if operation == "verify_revocation_request":
+                verified = verify_revocation_request(
+                    values["compact_jws"],
+                    tenant_id=values["tenant_id"],
+                    tenant_authority_keys=values.get("tenant_authority_keys"),
+                    tenant_authority_subjects=values.get("tenant_authority_subjects"),
+                    scope_chain=values.get("scope_chain"),
+                    trusted_root_keys=values.get("trusted_root_keys"),
+                    now=now,
+                )
+                return {"decision": "accept", "authority": verified.authority, "scope_hop": verified.scope_hop}
+            elif operation == "verify_revocation_event":
                 effective_at = values["effective_at"]
                 if isinstance(effective_at, bool) or not isinstance(effective_at, int):
                     raise TypeError("effective_at must be an integer Unix timestamp")
@@ -213,6 +228,7 @@ class ReferenceRevocationTarget:
                 return {"decision": "error", "reason_code": "unsupported_operation"}
         except (
             RevocationDeliveryError,
+            RevocationScopeError,
             TrustAnchorJwsError,
             TrustAnchorProofError,
             KeyError,
@@ -241,7 +257,7 @@ class ReferenceConformanceTarget:
             return self._delegation.evaluate(request)
         if operation == "verify_cross_layer_binding":
             return self._cross_layer.evaluate(request)
-        if operation in {"verify_revocation_event", "verify_revocation_ack", "assert_revocation_freshness"}:
+        if operation in {"verify_revocation_request", "verify_revocation_event", "verify_revocation_ack", "assert_revocation_freshness"}:
             return self._revocation.evaluate(request)
         return {"decision": "error", "reason_code": "unsupported_operation"}
 

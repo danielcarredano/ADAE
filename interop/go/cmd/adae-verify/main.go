@@ -11,14 +11,16 @@ import (
 )
 
 type response struct {
-	Valid       bool     `json:"valid"`
-	VerifiedIDs []string `json:"verified_delegation_ids,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
+	Valid             *bool                               `json:"valid,omitempty"`
+	VerifiedIDs       []string                            `json:"verified_delegation_ids,omitempty"`
+	Reason            string                              `json:"reason,omitempty"`
+	Decision          string                              `json:"decision,omitempty"`
+	RevocationRequest *verifier.VerifiedRevocationRequest `json:"revocation_request,omitempty"`
 }
 
 func main() {
 	inputPath := flag.String("input", "-", "request JSON file, or - for stdin")
-	profile := flag.String("profile", "delegation", "verification profile: delegation, revocation-freshness or revocation-event")
+	profile := flag.String("profile", "delegation", "verification profile: delegation, revocation-freshness, revocation-event or revocation-request")
 	flag.Parse()
 	var input io.Reader = os.Stdin
 	if *inputPath != "-" {
@@ -41,8 +43,12 @@ func main() {
 	switch *profile {
 	case "delegation":
 		ids, verifyErr := verifier.VerifyRequest(raw)
-		result := response{Valid: verifyErr == nil, VerifiedIDs: ids}
-		if verifyErr != nil {
+		valid := verifyErr == nil
+		result := response{Valid: &valid, VerifiedIDs: ids}
+		if verifyErr == nil {
+			result.Decision = "accept"
+		} else {
+			result.Decision = "reject"
 			result.Reason = verifyErr.Error()
 		}
 		if err := encoder.Encode(result); err != nil {
@@ -73,8 +79,19 @@ func main() {
 		if result.Decision != "accept" {
 			os.Exit(1)
 		}
+	case "revocation-request":
+		result, verifyErr := verifier.VerifyRevocationRequestJSON(raw)
+		if verifyErr != nil {
+			if err := encoder.Encode(response{Decision: "reject", Reason: verifyErr.Error()}); err != nil {
+				fatal(err)
+			}
+			os.Exit(2)
+		}
+		if err := encoder.Encode(response{Decision: "accept", RevocationRequest: &result}); err != nil {
+			fatal(err)
+		}
 	default:
-		fatal(fmt.Errorf("unsupported profile %q (use delegation, revocation-freshness or revocation-event)", *profile))
+		fatal(fmt.Errorf("unsupported profile %q (use delegation, revocation-freshness, revocation-event or revocation-request)", *profile))
 	}
 }
 

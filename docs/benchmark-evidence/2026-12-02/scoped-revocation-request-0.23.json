@@ -1,0 +1,94 @@
+{
+  "database_evaluator": {
+    "python_postgres_tests": "529 passed, 13 skipped, 2 warnings",
+    "red_team": {
+      "attacks": 16,
+      "blocked": 16,
+      "control_passed": true,
+      "not_blocked": 0
+    },
+    "repeated_request_conformance": {
+      "cases_per_run": 22,
+      "environment": "Docker Compose / PostgreSQL 17.12",
+      "errors": 0,
+      "failed": 0,
+      "p50_ms": 0.091,
+      "p95_ms": 1.118,
+      "p99_ms": 1.233,
+      "passed": 66,
+      "repetitions": 3,
+      "target": "ADAE 0.21 reference implementation"
+    },
+    "source_commit": "783bd60bc31b4c1cdbee02906d527175e343e5a9aa1485ccfc0531639cb48a05",
+    "stages_passed": 8,
+    "stages_total": 8,
+    "status": "passed"
+  },
+  "environment": {
+    "cloud_credentials_required": false,
+    "customer_database_used": false,
+    "database": "disposable PostgreSQL 17.12",
+    "hosted_services_used": false
+  },
+  "generated_at": "2026-12-02T20:38:59+00:00",
+  "go_toolchain": "go version go1.25.14 linux/amd64",
+  "go_validation": {
+    "cli_smoke": {
+      "delegated_ancestor_target": "reject",
+      "tenant_issuer_subject_spoof": "reject",
+      "valid_tenant_authority_request": "accept"
+    },
+    "go_test_race": "passed",
+    "go_vet": "passed",
+    "module_verification": "passed",
+    "package_statement_coverage_percent": 80.8,
+    "request_parser_fuzz": {
+      "duration_seconds": 3,
+      "executions": 997,
+      "new_interesting_inputs": 9,
+      "status": "passed"
+    },
+    "shared_revocation_request_vectors": {
+      "failed": 0,
+      "passed": 22
+    }
+  },
+  "live_spire": {
+    "ca_rollover_and_root_pruning": "passed",
+    "ca_rotation_status": "passed",
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "crl_leaf_revocation_tested": false,
+    "crls_published": 0,
+    "go_cross_layer_before_and_after_ca_rotation": "passed",
+    "old_client_certificate_rejected_before_http": true,
+    "separate_process_uids": true,
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "spire_version": "1.16.0",
+    "status": "passed",
+    "trust_domain": "example.org"
+  },
+  "python_reference": {
+    "failed": 0,
+    "request_vectors_passed": 22
+  },
+  "request_profile": {
+    "case_count": 22,
+    "expected_accept_cases": 4,
+    "expected_reject_cases": 18,
+    "manifest_sha256": "b7fded89f0c783cb3ba95226a6a3e4fe8a9f96f9560a119456b13f6f919c5600",
+    "protocol": "adae-conformance/revocation-request/1",
+    "shared_ids_match_manifest": true,
+    "suite_id": "adae.revocation-request.v1",
+    "vector_file_sha256": "3ec37f439ab518712899404d4a59d3048867f80dcf554af7adaa795d199210d5"
+  },
+  "schema_version": "adae.scoped-revocation-request-evidence.v1",
+  "scope_limitations": [
+    "This is an experimental protocol verifier and conformance result, not a security certification or IETF endorsement.",
+    "The PostgreSQL authority-subject migration is pending source; it was applied only to the disposable evaluator database and has not been applied to hosted Supabase.",
+    "The database append function repeats tenant key ID, JWK thumbprint and subject checks and relies on a unique tenant/JTI constraint. It does not re-parse delegated JWS chains; the trusted verifier service must validate those before calling the restricted function.",
+    "The local SPIRE test used a disposable trust domain; Workload API published zero CRLs, so CRL-based leaf revocation was not tested.",
+    "The benchmark latency numbers are local Python reference-target timings in Docker Compose, not production service latency or Go verifier performance."
+  ],
+  "source_commit": "783bd60bc31b4c1cdbee02906d527175e343e5a9aa1485ccfc0531639cb48a05",
+  "source_tree": "6fe497e617a58fe62480020f47760bc395b5461dbfb0a4957a1cdc96d3dab7a2"
+}

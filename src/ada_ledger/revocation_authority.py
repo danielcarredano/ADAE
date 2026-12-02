@@ -88,6 +88,18 @@ def create_revocation_request(
     jti: str | None = None,
 ) -> str:
     current = now or datetime.now(UTC)
+    if current.tzinfo is None or not tenant_id or not revoker:
+        raise ValueError("now must be timezone-aware and tenant_id/revoker must be non-empty")
+    if authority not in {"tenant", "delegation"}:
+        raise ValueError("authority must be tenant or delegation")
+    if ttl_seconds < 30 or ttl_seconds > 600:
+        raise ValueError("ttl_seconds must be 30..600")
+    if jti is not None and (not isinstance(jti, str) or not jti or len(jti) > 128):
+        raise ValueError("jti must be a non-empty string of at most 128 characters")
+    if authority == "delegation" and not scope_chain:
+        raise ValueError("delegation authority requires a scope chain")
+    if authority == "tenant" and scope_chain:
+        raise ValueError("tenant authority requests carry no scope chain")
     header = {"alg": "EdDSA", "kid": signer.kid, "typ": REQUEST_TYP}
     payload = {
         "profile": REQUEST_PROFILE, "tenant_id": tenant_id, "jti": jti or str(uuid.uuid4()), "iss": revoker,
@@ -116,6 +128,8 @@ def _decode(compact: str) -> tuple[dict[str, Any], dict[str, Any], bytes, bytes]
         raise RevocationScopeError("revocation request must be JCS-encoded")
     if set(header) != {"alg", "kid", "typ"} or header["alg"] != "EdDSA" or header["typ"] != REQUEST_TYP:
         raise RevocationScopeError("revocation request header must be exactly alg=EdDSA, kid, typ")
+    if not isinstance(header["kid"], str) or not header["kid"]:
+        raise RevocationScopeError("revocation request key ID must be a non-empty string")
     if len(signature) != 64:
         raise RevocationScopeError("Ed25519 signature must be 64 bytes")
     return header, payload, signature, f"{h}.{p}".encode("ascii")
@@ -126,6 +140,7 @@ def verify_revocation_request(
     *,
     tenant_id: str,
     tenant_authority_keys: Mapping[str, Mapping[str, Any]] | None = None,
+    tenant_authority_subjects: Mapping[str, str] | None = None,
     scope_chain: Sequence[Mapping[str, Any]] | None = None,
     trusted_root_keys: Mapping[str, Mapping[str, Any]] | None = None,
     now: datetime | None = None,
@@ -139,10 +154,21 @@ def verify_revocation_request(
     if payload["tenant_id"] != tenant_id:
         raise RevocationScopeError("revocation request belongs to another tenant")
     current = int((now or datetime.now(UTC)).timestamp())
+    if not isinstance(payload["jti"], str) or not payload["jti"] or len(payload["jti"]) > 128:
+        raise RevocationScopeError("revocation request JTI must be a non-empty string of at most 128 characters")
+    if not isinstance(payload["iss"], str) or not payload["iss"]:
+        raise RevocationScopeError("revocation request issuer must be a non-empty string")
+    if payload["authority"] not in {"tenant", "delegation"}:
+        raise RevocationScopeError("authority must be tenant or delegation")
     for name in ("iat", "exp", "effective_at"):
         if isinstance(payload[name], bool) or not isinstance(payload[name], int):
             raise RevocationScopeError(f"{name} must be an integer")
-    if payload["iat"] > current + 30 or payload["exp"] <= current or payload["exp"] - payload["iat"] > 600:
+    if (
+        payload["iat"] > current + 30
+        or payload["exp"] <= current
+        or payload["exp"] <= payload["iat"]
+        or payload["exp"] - payload["iat"] > 600
+    ):
         raise RevocationScopeError("revocation request is expired or has an invalid lifetime")
     if payload["effective_at"] > current + 30:
         raise RevocationScopeError("future-effective revocations are not accepted")
@@ -160,6 +186,9 @@ def verify_revocation_request(
         jwk = (tenant_authority_keys or {}).get(kid)
         if jwk is None:
             raise RevocationScopeError("signer is not a registered tenant revocation authority")
+        registered_subject = (tenant_authority_subjects or {}).get(kid)
+        if registered_subject is None or payload["iss"] != registered_subject:
+            raise RevocationScopeError("tenant revoker issuer does not match the registered authority subject")
         if payload["scope_chain_digest"] is not None:
             raise RevocationScopeError("tenant authority requests carry no scope chain")
     elif payload["authority"] == "delegation":

@@ -54,7 +54,8 @@ class LocalAdapter:
 
         verify_revocation_request(
             data["request"], tenant_id=data["tenant_id"], tenant_authority_keys=data["tenant_authority_keys"],
-            scope_chain=data["scope_chain"], trusted_root_keys=data["trusted_root_keys"], now=self._now(now),
+            tenant_authority_subjects=data["tenant_authority_subjects"], scope_chain=data["scope_chain"],
+            trusted_root_keys=data["trusted_root_keys"], now=self._now(now),
         )
 
     def _binding(self, data, now):
