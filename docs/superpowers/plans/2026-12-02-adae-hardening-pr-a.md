@@ -211,7 +211,7 @@ Do not drop these indexes in PR A. Identify the missing production workload data
 
 Run: `python -c "from pathlib import Path; p=Path('docs/security/index-review.md'); s=p.read_text(); assert s.count('candidate_needs_work') + s.count('already_covered') + s.count('add_index_supported_by_plan') + s.count('not_applicable') >= 15"`
 
-Commit: `git add docs/security/index-review.md scripts/audit_index_coverage.sql && git commit -m "docs: disposition database index advisor findings"` (omit the optional SQL file if it was not needed).
+Commit: `git add docs/security/index-review.md && git commit -m "docs: disposition database index advisor findings"`. If a read-only catalogue query is useful, add it to the same commit.
 
 ### Task 5: Add repeatable dependency audit and an audit findings ledger
 
@@ -248,7 +248,7 @@ Run: `python -m json.tool docs/security/audit-summary.json >/dev/null`
 
 - [ ] **Step 6: Upload CI evidence as workflow artifacts**
 
-Add an `actions/upload-artifact` step for `build/security/` with an explicit retention period. Keep reports free of credentials, environment dumps, customer data, and secret-bearing connection strings.
+Add `actions/upload-artifact@v7` for `build/security/` with `retention-days: 14` and `if-no-files-found: error`. Keep reports free of credentials, environment dumps, customer data, and secret-bearing connection strings.
 
 - [ ] **Step 7: Commit the supply-chain checks and report**
 
