@@ -1,6 +1,6 @@
-# Independent Go delegation verifier — interoperability milestone 0.23
+# Independent Go delegation and cross-layer verifier — interoperability milestone 0.23
 
-**Status:** experimental reference implementation. **Profile:** `adae-delegation/1`. **Target language:** Go 1.25. **Evidence date:** 2026-12-02.
+**Status:** experimental reference implementation. **Profiles:** `adae-delegation/1` and `adae-cross-layer-binding/1`. **Target language:** Go 1.25; SPIFFE SDK `github.com/spiffe/go-spiffe/v2` v2.9.0. **Evidence date:** 2026-12-02.
 
 ## Purpose
 
@@ -17,7 +17,13 @@ The Go implementation verifies:
 - Trusted out-of-band root issuer/key, parent digest continuity and the exact parent-delegated child signing key.
 - Contiguous hop indexes, root ID continuity, unique delegation IDs and non-cycling principals.
 - Validity windows, audience/action/resource membership, depth, and monotonic call/spend/currency ceilings.
-- I-JSON safe integer bounds and strict integer syntax.
+- I-JSON safe integer bounds and strict integer syntax; 8 MiB delegation request and 16 KiB JWT-SVID input limits.
+- Host-supplied TLS connection evidence: completed TLS 1.2+ handshake, peer certificate and non-empty server-verified client-certificate chain.
+- X.509-SVID chain validation against a host-supplied SPIFFE X.509 bundle using the official go-spiffe SDK.
+- JWT-SVID signature, SPIFFE subject, audience and expiry validation against a host-supplied SPIFFE JWT bundle using the official go-spiffe SDK.
+- Exact equality between the verified JWT-SVID SPIFFE subject and the peer SPIFFE ID in the accepted TLS connection state; the configured service audience must be present, including when the SVID has additional audiences.
+- Canonical, trust-domain-bound relay policy; relay permission for the authenticated application principal; equality between that principal and the terminal delegation delegatee.
+- Cross-layer evidence and RFC 8785/SHA-256 digests compatible with ADAE's Python `adae-cross-layer-binding/1` reference profile.
 
 The executable accepts a request envelope with `chain`, `expected_root_issuer`, `audience`, `action`, `resource`, `trusted_root_keys`, and deterministic Unix `now`. The expected verdict is not accepted as an input field. A successful result contains the ordered verified delegation IDs.
 
@@ -33,7 +39,9 @@ go vet ./...
 go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
 ```
 
-The test suite uses all 16 entries in `conformance/vectors/delegation.json` and all 9 entries in `conformance/vectors/attenuation.json`. Additional tests cover duplicate JSON members, trailing JSON, JCS canonicalization, unpaired surrogate rejection, signature tampering, padded base64url, decimal and null integer values, and rejection of caller-supplied expected verdicts.
+The delegation test suite uses all 16 entries in `conformance/vectors/delegation.json` and all 9 entries in `conformance/vectors/attenuation.json`. Additional tests cover duplicate JSON members, trailing JSON, JCS canonicalization, unpaired surrogate rejection, signature tampering, padded base64url, decimal and null integer values, and rejection of caller-supplied expected verdicts.
+
+The cross-layer test suite performs a real local mutual-TLS handshake between test client/server processes; validates an ephemeral X.509-SVID through the official SPIFFE Go SDK; validates a signed RS256 JWT-SVID through the official SDK; verifies the linked three-hop delegation chain; and compares the cross-layer result to `interop/vectors/cross-layer-binding-v1.json`. The same shared vector is checked by the Python reference test `tests/test_cross_layer_interop_vectors.py`. Negative controls reject JWT subject mismatch, bad audience/signature/expiry, untrusted X.509 CA, missing/unverified transport identity, bad relay policy, terminal principal mismatch, chain tampering, wrong root issuer, and action/resource escalation.
 
 Two parser fuzz targets are included and run in CI with bounded smoke campaigns:
 
@@ -47,20 +55,22 @@ go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=10s -parallel=2
 On 2026-12-02 in the isolated ParallelSandbox Linux development environment (Go `go1.25.14 linux/amd64`):
 
 - `go mod verify`: passed.
-- `go test -count=1 -race -cover ./...`: passed; package statement coverage reported 79.8%.
+- `go test -count=1 -race -cover ./...`: passed; package statement coverage reported 79.5%.
 - `go vet ./...`: passed.
 - CLI valid three-hop example: accepted and returned `node-0`, `node-1`, `node-2`.
-- JSON duplicate-member fuzz smoke: passed; the latest recorded run executed 2,556 inputs.
-- Request-parser fuzz smoke: passed; the latest recorded run executed 24,677 inputs.
-- Shared vectors: 25/25 passed (16 delegation and 9 attenuation).
+- JSON duplicate-member fuzz smoke: passed; most recent run executed 18,928 inputs.
+- Request-parser fuzz smoke: passed; most recent run executed 12,963 inputs.
+- Delegation shared vectors: 25/25 passed (16 delegation and 9 attenuation).
+- Cross-layer shared vector: Python and Go agree on terminal principals, 3 delegation IDs, chain digest `0718fef707843181a415108b6a391ead88283afea1b0115e626bb56f879e1aea`, and binding digest `49c9c240f52a4c43ee2aead5703c340bdf30cb78b89356e58d5056194068e09d`.
+- Cross-layer positive and negative integration tests: 21 named Go tests, including a real local mTLS handshake.
 
 These are local engineering test results, not an independent third-party review. CI will rerun the deterministic tests, static analysis and bounded fuzz smoke on the published branch.
 
 ## Explicit non-goals and relying-party obligations
 
-This verifier does **not** establish who presented the chain. It does not authenticate a TLS/mTLS peer, obtain or verify an X.509-SVID or JWT-SVID, implement WIMSE Workload Proof Tokens, bind transport identity to the application delegatee, consult the live revocation ledger, check distributed revocation freshness, consume a nonce/JTI, atomically enforce shared call/spend budgets, verify execution receipts, inspect transparency checkpoints/witness quorum, or verify cross-organization responsibility statements.
+This Go package is not a production authorization gateway and does not make an action safe to execute by itself. It does not establish the TLS connection or authenticate the application principal; those are trusted host inputs. It consumes SPIFFE bundle sources but does not create or manage a live Workload API connection itself. The in-process cross-layer tests do not prove integration with a live SPIRE agent or customer trust domain. It does not implement WIMSE Workload Proof Tokens, consult ADAE's live cascading-revocation ledger, check distributed revocation freshness/epochs, consume a nonce/JTI atomically, enforce distributed call/spend budgets, verify execution receipts, inspect transparency checkpoints/witness quorum, or verify cross-organization responsibility statements.
 
-The profile itself requires relying parties to combine chain verification with caller/holder binding, fresh authenticated revocation checks, replay prevention, atomic budget enforcement, live policy and durable evidence. ADAE's server-side transaction/execution path remains responsible for those controls. This Go module is an independent verifier for one profile layer—not an alternate production authorization gateway, a full independent ADAE implementation, or a security certification.
+The relying party must source the TLS state from the genuine server-side accepted connection; authenticate the application principal independently; provision trusted root keys and relay policy from host-controlled configuration; manage fresh X.509/JWT bundle sources; and keep the full ADAE server acceptance/execution path with its live revocation, replay, budget, receipt and evidence checks. This is an experimental independent implementation, not a full independent ADAE service, third-party review or security certification.
 
 ## Standards relationship
 

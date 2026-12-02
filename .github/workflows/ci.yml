@@ -153,7 +153,7 @@ jobs:
           cache: true
           cache-dependency-path: interop/go/go.sum
 
-      - name: Verify published delegation vectors with the independent Go implementation
+      - name: Run independent Go delegation and SPIFFE cross-layer conformance
         working-directory: interop/go
         run: |
           go mod verify

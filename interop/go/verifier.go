@@ -28,6 +28,7 @@ const (
 	maxConfiguredDepth = 64
 	maxJSONNesting     = 64
 	maxRequestBytes    = 8 << 20
+	maxJWTSVIDBytes    = 16 << 10
 )
 
 var (

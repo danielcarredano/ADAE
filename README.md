@@ -29,7 +29,7 @@ The optional dashboard remains a visual local simulation with an in-memory fixtu
 
 ### Independent Go verifier (0.23 interoperability work)
 
-The repository now includes an experimental, separately implemented Go verifier for the `adae-delegation/1` signed-chain profile. It uses Go Ed25519 and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. Run it independently:
+The repository now includes an experimental, separately implemented Go verifier for the `adae-delegation/1` signed-chain profile and `adae-cross-layer-binding/1` SPIFFE-to-application binding. It uses Go Ed25519, the official SPIFFE Go SDK for X.509-SVID/JWT-SVID verification, and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. The cross-layer tests create a real local mTLS handshake, verify JWT-SVID and X.509-SVID credentials, and compare a shared binding digest with Python. Run the package independently:
 
 ```bash
 cd interop/go
@@ -38,7 +38,7 @@ go vet ./...
 go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
 ```
 
-The Go suite checks all 16 published delegation and 9 attenuation vectors, along with parser, signature, canonicalization and tamper regressions. This is deliberately a first cross-implementation slice: it does not yet independently implement transport identity binding, live cascading revocation, atomic replay/budget state, receipts, transparency witnesses or responsibility statements. See [the Go verifier guide](interop/go/README.md) and [the 0.23 interoperability record](docs/independent-implementation-go-v1.md).
+The Go suite checks all 16 published delegation and 9 attenuation vectors, along with parser, signature, canonicalization and tamper regressions. A shared vector verifies that Go and Python produce identical cross-layer binding digests. This is still an experimental interoperability slice: the host must supply genuine TLS connection state, authenticated application principal, trusted roots and fresh SPIFFE bundle sources. It does not yet independently implement live cascading revocation, atomic replay/budget state, receipts, transparency witnesses or responsibility statements. See [the Go verifier guide](interop/go/README.md) and [the 0.23 interoperability record](docs/independent-implementation-go-v1.md).
 
 ## Open protocol, specification and governance
 

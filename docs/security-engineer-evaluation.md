@@ -104,7 +104,7 @@ go vet ./...
 go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
 ```
 
-The test suite compares the independent verifier against all 25 published delegation and attenuation probes. It also has fuzz targets for the duplicate-member parser and request decoder; a reviewer can run short local campaigns with `go test -run='^$' -fuzz=FuzzJSONDuplicateDetector -fuzztime=10s` and `go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=10s`. Go validation is separate from `scripts/evaluate_security_engineers.sh` and must be recorded separately in review evidence.
+The Go test suite compares the independent verifier against all 25 published delegation and attenuation probes and runs local mTLS/JWT-SVID cross-layer integration tests using the official SPIFFE Go SDK. The cross-layer positive test also checks `interop/vectors/cross-layer-binding-v1.json`, which is independently evaluated by the Python reference test `tests/test_cross_layer_interop_vectors.py`. The tests use ephemeral local roots and in-process trust-bundle sources; they are not a live SPIRE Workload API or customer trust-domain test. The Go code includes fuzz targets for the duplicate-member parser and request decoder; a reviewer can run short local campaigns with `go test -run='^$' -fuzz=FuzzJSONDuplicateDetector -fuzztime=10s` and `go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=10s`. Go validation is separate from `scripts/evaluate_security_engineers.sh` and must be recorded separately in review evidence.
 
 ## What a passing run establishes
 

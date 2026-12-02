@@ -1,6 +1,6 @@
 # Independent Go verifier (experimental 0.23 interoperability target)
 
-This is a separate Go implementation of the ADAE `adae-delegation/1` chain verifier. It does not call or wrap the Python reference verifier. It uses Go's standard Ed25519 implementation and the pinned Go JCS implementation from `github.com/cyberphone/json-canonicalization` for RFC 8785 serialization.
+This is a separate Go implementation of ADAE's `adae-delegation/1` signed-chain and `adae-cross-layer-binding/1` identity-binding profiles. It does not call or wrap the Python reference verifier. It uses Go's standard Ed25519 implementation, the pinned Go JCS implementation from `github.com/cyberphone/json-canonicalization` for RFC 8785 serialization, and the official `github.com/spiffe/go-spiffe/v2` SDK for X.509-SVID and JWT-SVID validation. The SPIFFE SDK is pinned to v2.9.0 to retain the repository's Go 1.25 toolchain compatibility.
 
 ## Run
 
@@ -15,10 +15,35 @@ cat request.json | go run ./cmd/adae-verify
 
 The CLI enforces an 8 MiB request limit and the parser limits JSON nesting to 64 levels. The request JSON contains `chain`, `expected_root_issuer`, `audience`, `action`, `resource`, `trusted_root_keys`, and a deterministic `now` Unix timestamp. It must not contain an expected verdict. The command emits a JSON verdict and exits 0 for valid, 2 for a rejected chain, or 1 for malformed command input/I/O.
 
-The test suite runs the Go verifier against all 16 published delegation vectors and all 9 attenuation vectors, plus parser, JCS, encoding and tamper regressions.
+The test suite runs the Go verifier against all 16 published delegation vectors and all 9 attenuation vectors, plus parser, JCS, encoding and tamper regressions. The live cross-layer tests create an ephemeral CA and SPIFFE X.509-SVID, perform an actual local mutual-TLS handshake, validate an RS256 JWT-SVID through the SPIFFE SDK, verify the three-hop delegation chain, and compare the resulting evidence digest with the shared Python/Go vector at `interop/vectors/cross-layer-binding-v1.json`. Negative tests exercise peer/SVID mismatch, bad SVID audience/signature/expiry, untrusted X.509 authority, invalid relay policy, terminal principal mismatch, action/resource escalation and missing TLS verification evidence.
+
+## Cross-layer verifier API
+
+`VerifyCrossLayerBinding` takes a `CrossLayerRequest` assembled by trusted server-side middleware. The `TLSState` must come from the accepted server-side TLS connection (for example, the server's `tls.Conn.ConnectionState()`), with a completed TLS 1.2+ handshake, peer certificates and non-empty `VerifiedChains`. It must never be constructed from HTTP headers, caller-supplied certificate bytes, or a JSON request field. `X509Bundles`, `JWTBundles`, trusted delegation roots and relay policy are host-owned configuration. The request's `ApplicationPrincipal` must be the principal already authenticated by the application's own OAuth/authentication layer—not a value copied from an untrusted token field.
+
+The SPIFFE SDK's Workload API sources are suitable host-owned bundle providers. The following is the intended source lifecycle (error handling and shutdown belong to the hosting application):
+
+```go
+ctx, cancel := context.WithCancel(context.Background())
+defer cancel()
+x509Source, err := workloadapi.NewX509Source(ctx)
+if err != nil { return err }
+defer x509Source.Close()
+jwtSource, err := workloadapi.NewJWTSource(ctx)
+if err != nil { return err }
+defer jwtSource.Close()
+
+// Pass x509Source and jwtSource as the X509Bundles and JWTBundles fields
+// when a trusted handler constructs CrossLayerRequest from its live
+// server-side TLS connection state and authenticated principal.
+```
+
+The sources block until their initial Workload API update. The hosting application must manage source lifecycle, monitor update/freshness and fail closed when the sources are stale or unavailable. This verifier delegates cryptographic SVID parsing/verification to go-spiffe; it does not itself establish a connection to a SPIRE agent or implement Workload API source refresh.
 
 ## Scope boundary
 
-This verifier currently covers signed envelope parsing, strict member sets, duplicate JSON member rejection, Ed25519 signatures, exact parent commitments, principal continuity, validity, action/audience/resource matching and monotonic attenuation. It does **not** make an action safe to execute: it does not authenticate the network peer, bind SPIFFE transport identity to the application delegatee, check live cascading revocation, consume replay identifiers, enforce atomic call/spend budgets, verify receipts/transparency witnesses, or interpret responsibility/liability statements. A relying party must keep the full ADAE server acceptance/execution path and its independent state checks.
+The Go package now independently covers signed delegation parsing, strict JSON, JCS, Ed25519 signatures, parent commitments, attenuation, and the binding between a server-supplied verified mTLS peer SPIFFE ID, a JWT-SVID verified against a trusted JWT bundle, a host-authenticated application principal, a server-owned relay policy and the terminal delegation principal. The cross-layer evidence includes a canonical chain digest and canonical binding digest. A shared vector asserts that Python and Go produce identical results for the tested binding document.
 
-This is an experimental interoperability implementation, not yet a second implementation of the full dual-layer ADAE system and not a security certification. The Go package and the Python implementation must continue to be tested independently; a shared vector pass is necessary evidence, not proof of equivalence for untested inputs.
+It does **not** make an action safe to execute by itself. It does not query ADAE's live cascading-revocation ledger, enforce revocation freshness/epochs, consume a nonce/JTI atomically, enforce distributed call/spend budgets, verify execution receipts, verify transparency checkpoint consistency/witness quorum, or cryptographically verify cross-organization responsibility/liability statements. It does not execute tools or transactions. A relying party must keep the full ADAE server acceptance/execution path and its independent state checks. The TLS connection state and authenticated application principal are security-sensitive inputs: the hosting adapter must source them from the actual accepted connection and successful authentication context.
+
+The cross-layer tests use short-lived local test certificates and in-process SPIFFE bundle sources. They are not a live SPIRE-agent integration, production trust-domain test, third-party audit, or security certification. This is an experimental interoperability implementation, not yet a second implementation of the full ADAE service. Shared vector results are necessary evidence, not proof of equivalence for untested inputs.
