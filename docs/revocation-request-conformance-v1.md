@@ -45,7 +45,7 @@ The verifier returns the SHA-256 digest of the exact compact JWS, the verified a
 
 The database does not independently parse the delegation chain or re-verify delegated JWS signatures. Those checks remain the responsibility of the trusted verifier service before it calls the restricted `service_role` function. This boundary must be retained in any alternative implementation.
 
-**Deployment status:** `20261202000400_revocation_authority_subject_binding.sql` is staged as a pending forward migration and is exercised by the disposable PostgreSQL evaluator. It has not been applied to the connected hosted Supabase project. Do not treat the hosted schema as updated until that migration is reviewed, explicitly applied and the resulting migration history is checked.
+**Deployment status:** `20261202001000_revocation_authority_subject_binding.sql` is staged as a pending forward migration and is exercised by the disposable PostgreSQL evaluator. It has not been applied to the connected hosted Supabase project. Do not treat the hosted schema as updated until that migration is reviewed, explicitly applied and the resulting migration history is checked.
 
 ## Independent implementations and tests
 
