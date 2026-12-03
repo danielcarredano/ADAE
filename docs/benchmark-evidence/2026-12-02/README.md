@@ -7,7 +7,13 @@ This pack records repeatable local engineering checks for the scoped revocation-
 ## Contents
 
 - [`scoped-revocation-request-0.23.json`](scoped-revocation-request-0.23.json) — earlier commit-bound Go/Python request-profile evidence (source commit `783bd60`).
-- [`revocation-epoch-chain-0.23.json`](revocation-epoch-chain-0.23.json) — latest commit-bound Go/Python request and epoch-chain evidence, full evaluator, benchmark, red-team and staged-root live SPIRE summary.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0ccf6765233d285fe93cb7a178c9e9adcd9852587d9f6aafff3891388aaadfde -->
+
+The `revocation-epoch-chain-0.23.json` summary referenced by this pack is missing from the repository. The individual reports listed below remain available.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - [`security-engineer-evaluation-0.23.json`](security-engineer-evaluation-0.23.json) — full isolated PostgreSQL 17.12 evaluator report and hashed artifact inventory.
 - [`security-engineer-benchmark-0.23.json`](security-engineer-benchmark-0.23.json) — seven open conformance profiles, each repeated three times.
 - [`security-engineer-redteam-0.23.json`](security-engineer-redteam-0.23.json) — database-backed attack report.
