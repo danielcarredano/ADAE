@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import ssl
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -8,19 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import (
-    dsa,
-    ec,
-    ed448,
-    ed25519,
-    padding,
-    rsa,
-)
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509 import verification
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from .interop import InteropCredentialError, SpiffeId, parse_spiffe_id
+from .x509_crl import X509CrlValidationError, X509CrlVerifier
 
 
 class SpiffeX509SvidError(InteropCredentialError):
@@ -57,6 +52,7 @@ class SpiffeX509SvidVerifier:
         crls: tuple[x509.CertificateRevocationList, ...] = (),
         require_crl: bool = False,
         clock: Callable[[], datetime] | None = None,
+        crl_verifier: X509CrlVerifier | None = None,
     ) -> None:
         configured_ids = tuple(allowed_spiffe_ids or (() if expected_spiffe_id is None else (expected_spiffe_id,)))
         if not configured_ids:
@@ -96,6 +92,7 @@ class SpiffeX509SvidVerifier:
         self._crls = crls
         self._require_crl = require_crl
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._crl_verifier = crl_verifier or X509CrlVerifier.from_environment()
         self._server_context: ssl.SSLContext | None = None
 
     def create_server_context(
@@ -110,7 +107,30 @@ class SpiffeX509SvidVerifier:
         context.verify_mode = ssl.CERT_REQUIRED
         context.check_hostname = False
         context.load_cert_chain(str(certificate_chain_file), str(private_key_file))
-        context.load_verify_locations(cadata=self._trust_bundle_pem)
+        if self._require_crl and not self._crls:
+            raise SpiffeX509SvidError(
+                "no current CRL is available for the required inbound peer-revocation policy"
+            )
+        trust_pem = self._trust_bundle_pem.encode("ascii")
+        crl_pem = b"".join(item.public_bytes(serialization.Encoding.PEM) for item in self._crls)
+        try:
+            with tempfile.TemporaryDirectory(prefix="adae-x509-svid-trust-") as directory:
+                os.chmod(directory, 0o700)
+                trust_file = Path(directory) / "peer-trust-and-crls.pem"
+                trust_file.write_bytes(trust_pem + crl_pem)
+                trust_file.chmod(0o600)
+                context.load_verify_locations(cafile=str(trust_file))
+            if self._crls or self._require_crl:
+                required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
+                if required_flag is None:
+                    raise SpiffeX509SvidError(
+                        "this OpenSSL build does not support chain-wide CRL verification"
+                    )
+                context.verify_flags |= required_flag
+        except (OSError, ssl.SSLError) as exc:
+            raise SpiffeX509SvidError(
+                "SPIFFE X.509 trust bundle or CRL could not be loaded by OpenSSL"
+            ) from exc
         self._server_context = context
         return context
 
@@ -185,46 +205,18 @@ class SpiffeX509SvidVerifier:
     def _verify_chain_revocation(
         self, chain: tuple[x509.Certificate, ...], now: datetime
     ) -> None:
-        if not self._crls and not self._require_crl:
-            return
-        now = now.astimezone(UTC)
-        issuers = (*chain[1:], *self._trust_roots)
-        for certificate in chain:
-            matching_issuers = [issuer for issuer in issuers if issuer.subject == certificate.issuer]
-            if not matching_issuers:
-                if self._require_crl:
-                    raise SpiffeX509SvidError("no trusted issuer is available for peer certificate CRL validation")
-                continue
-            unique_issuers = {issuer.fingerprint(hashes.SHA256()): issuer for issuer in matching_issuers}
-            if len(unique_issuers) != 1:
-                raise SpiffeX509SvidError("peer certificate has an ambiguous CRL issuer")
-            issuer = next(iter(unique_issuers.values()))
-            crls = [item for item in self._crls if item.issuer == issuer.subject]
-            if not crls:
-                if self._require_crl:
-                    raise SpiffeX509SvidError("no current CRL is published for a peer certificate issuer")
-                continue
-            crl = max(crls, key=lambda item: item.last_update_utc)
-            if crl.last_update_utc > now or crl.next_update_utc is None or now >= crl.next_update_utc:
-                raise SpiffeX509SvidError("peer certificate issuer CRL is stale or not yet valid")
-            key = issuer.public_key()
-            try:
-                if isinstance(key, rsa.RSAPublicKey):
-                    key.verify(crl.signature, crl.tbs_certlist_bytes, padding.PKCS1v15(), crl.signature_hash_algorithm)
-                elif isinstance(key, ec.EllipticCurvePublicKey):
-                    key.verify(crl.signature, crl.tbs_certlist_bytes, ec.ECDSA(crl.signature_hash_algorithm))
-                elif isinstance(key, dsa.DSAPublicKey):
-                    key.verify(crl.signature, crl.tbs_certlist_bytes, crl.signature_hash_algorithm)
-                elif isinstance(key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
-                    key.verify(crl.signature, crl.tbs_certlist_bytes)
-                else:
-                    raise SpiffeX509SvidError("peer certificate CRL uses an unsupported issuer key")
-            except SpiffeX509SvidError:
-                raise
-            except Exception as exc:
-                raise SpiffeX509SvidError("peer certificate CRL signature is invalid") from exc
-            if crl.get_revoked_certificate_by_serial_number(certificate.serial_number) is not None:
-                raise SpiffeX509SvidError("TLS peer certificate is revoked")
+        try:
+            revoked = self._crl_verifier.verify_chain(
+                chain,
+                trust_roots=self._trust_roots,
+                crls=self._crls,
+                now=now,
+                require_crl=self._require_crl,
+            )
+        except X509CrlValidationError as exc:
+            raise SpiffeX509SvidError(str(exc)) from exc
+        if revoked:
+            raise SpiffeX509SvidError("TLS peer certificate is revoked")
 
     def _verify_leaf_certificate(self, certificate_der: bytes) -> VerifiedSpiffeX509Svid:
         try:

@@ -112,6 +112,11 @@ def _make_crl(root_key, root_cert, revoked_cert: x509.Certificate):
         .issuer_name(root_cert.subject)
         .last_update((now - timedelta(minutes=1)).replace(tzinfo=None))
         .next_update((now + timedelta(hours=1)).replace(tzinfo=None))
+        .add_extension(x509.CRLNumber(1), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(root_key.public_key()),
+            critical=False,
+        )
         .add_revoked_certificate(revoked)
         .sign(root_key, hashes.SHA256())
     )
@@ -347,6 +352,8 @@ async def test_outbound_client_rejects_server_revoked_by_signed_crl(tmp_path):
     client = _make_client(api, require_crl=True)
     try:
         await client.start()
+        assert client.snapshot.ssl_context.cert_store_stats()["crl"] == 1
+        assert client.snapshot.ssl_context.verify_flags & ssl.VERIFY_CRL_CHECK_CHAIN
         with pytest.raises(SpiffeX509OutboundError, match="request failed"):
             await client.request("GET", f"https://localhost:{server.server_port}/revoked")
         assert _RecordingHandler.requests == 0

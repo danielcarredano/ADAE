@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-02",
+  "host_configuration": {
+    "pem_crl_distribution_fallback": {
+      "environment_variable": "ADAE_SPIFFE_X509_CRL_FILE",
+      "merged_with_workload_api_crls": true,
+      "same_issuer_signature_freshness_and_anti_rollback_validation": true,
+      "static_file_mtls_mode": "rejected",
+      "supported_mode": "SPIRE-managed X.509 rotation only"
+    },
+    "spire_rotating_mtls_required_crl": "supported",
+    "state_file_environment_variable": "ADAE_SPIFFE_X509_CRL_STATE_FILE",
+    "static_file_mtls_required_crl": "startup_rejected_without_crl_distribution_source"
+  },
+  "known_limitations": [
+    "Delta, indirect and scoped/partitioned CRLs are rejected rather than supported.",
+    "Persistent file high-water state does not protect against privileged restoration of an older filesystem snapshot.",
+    "The persistent file store assumes POSIX flock and local filesystem semantics; multi-host rollback protection requires a separately trusted monotonic state service.",
+    "The current live SPIRE 1.16.0 Workload API setup published zero CRLs; live provider-side CRL publication remains to be demonstrated."
+  ],
+  "live_spire": {
+    "native_crl_publication_or_leaf_revocation_claimed": false,
+    "note": "The live SPIRE lab published zero CRLs. This evidence proves ADAE CRL validation and TLS behavior with signed test CRLs, not native CRL publication from that live SPIRE deployment.",
+    "spire_version": "1.16.0",
+    "workload_api_crls_observed": 0
+  },
+  "persistent_state_tests": {
+    "group_or_world_writable_state_directory_rejected": true,
+    "privileged_filesystem_snapshot_rollback_protected": false,
+    "rollback_rejected_after_verifier_restart": true,
+    "same_number_equivocation_rejected_after_restart": true,
+    "symlink_and_duplicate_key_state_rejected": true
+  },
+  "schema_version": "adae.x509-crl-validation-evidence.v1",
+  "scope": {
+    "inbound_tls_chain_wide_crl_check": true,
+    "outbound_tls_chain_wide_crl_check": true,
+    "persistent_crl_number_high_water": "owner-protected local file with flock and atomic fsync/rename",
+    "signed_test_crl_validation": true,
+    "workload_api_snapshot_consistency": "complete SVID and bundle snapshots must match; mismatch fails closed"
+  },
+  "security_engineer_evaluator": {
+    "benchmark_measured_passes": 522,
+    "benchmark_profiles": 7,
+    "benchmark_repetitions": 3,
+    "fresh_supabase_layout_tests_passed": 102,
+    "postgres_version": "17.12",
+    "protocol_vectors_passed": 58,
+    "red_team_attacks": 16,
+    "red_team_blocked": 16,
+    "red_team_not_blocked": 0,
+    "stages_passed": 8,
+    "stages_total": 8,
+    "status": "passed"
+  },
+  "status": "passed",
+  "test_results": {
+    "broader_x509_suites": {
+      "failed": 0,
+      "passed": 75,
+      "suite_paths": [
+        "tests/test_x509_crl.py",
+        "tests/test_x509_svid.py",
+        "tests/test_x509_tls_rotation.py",
+        "tests/test_spiffe_x509_workload_api.py",
+        "tests/test_spiffe_x509_outbound.py",
+        "tests/test_host_app.py"
+      ]
+    },
+    "compileall": "passed for all modified Python modules and affected tests",
+    "focused_crl_spiffe_and_tls_suites": {
+      "failed": 0,
+      "passed": 36,
+      "suite_paths": [
+        "tests/test_x509_crl.py",
+        "tests/test_spiffe_x509_workload_api.py",
+        "tests/test_x509_tls_rotation.py",
+        "tests/test_spiffe_x509_outbound.py"
+      ]
+    },
+    "ruff": "passed for src/ada_ledger and affected tests"
+  },
+  "transport_tests": {
+    "inbound": {
+      "listener_crl_store_append_only_across_rotation": true,
+      "new_client_serial_with_higher_numbered_clean_crl_accepted": true,
+      "open_ssl_listener_crls_loaded": true,
+      "signed_crl_revoked_client_reaches_application": false
+    },
+    "inbound_pem_crl_fallback": {
+      "protected_pem_crl_loaded": true,
+      "required_crl_mode_startup_succeeded": true,
+      "revoked_client_rejected_before_application": true,
+      "workload_api_crls_present": false
+    },
+    "outbound": {
+      "open_ssl_client_crls_loaded": true,
+      "signed_crl_revoked_server_rejected_before_http": true
+    },
+    "standalone_svid_server_context": {
+      "chain_wide_crl_check_enabled": true,
+      "signed_crl_loaded_into_openssl_store": true
+    }
+  }
+}

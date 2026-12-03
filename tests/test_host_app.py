@@ -274,6 +274,54 @@ def test_host_factory_supports_spiRE_mtls_rotation_without_static_certificate_fi
     assert app._transport_peer_verifier is None
 
 
+def test_host_factory_accepts_absolute_pem_crl_source_for_spire_rotation(monkeypatch, tmp_path):
+    from ada_ledger.host import create_host_app_from_env
+
+    crl_file = tmp_path / "crl-bundle.pem"
+    crl_file.write_text("placeholder", encoding="ascii")
+    crl_file.chmod(0o600)
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_WORKLOAD_API_SOCKET", "/run/spire/sockets/agent.sock")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_SVID_ID", "spiffe://example.org/ns/production/sa/adae-gateway")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_NAME", "adae.example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
+    monkeypatch.setenv("ADAE_REQUIRE_SPIFFE_X509_CRL", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_CRL_FILE", str(crl_file))
+    app = create_host_app_from_env()
+    assert app._x509_crl_file == str(crl_file)
+    assert app._x509_require_crl is True
+
+
+def test_host_factory_rejects_relative_pem_crl_source_for_spire_rotation(monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_WORKLOAD_API_SOCKET", "/run/spire/sockets/agent.sock")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_SVID_ID", "spiffe://example.org/ns/production/sa/adae-gateway")
+    monkeypatch.setenv("ADAE_MTLS_SERVER_NAME", "adae.example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_TRUST_DOMAIN", "example.org")
+    monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", "spiffe://example.org/ns/production/sa/client")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_CRL_FILE", "relative/crl.pem")
+    with pytest.raises(HostStartupError, match="must be an absolute path"):
+        create_host_app_from_env()
+
+
+def test_host_factory_rejects_pem_crl_source_in_static_mtls_mode(monkeypatch):
+    from ada_ledger.host import HostStartupError, create_host_app_from_env
+
+    monkeypatch.setenv("ADAE_HOST_FACTORY", "math:sqrt")
+    monkeypatch.setenv("ADAE_REQUIRE_EDGE_AUTH", "false")
+    monkeypatch.setenv("ADAE_REQUIRE_MTLS", "true")
+    monkeypatch.setenv("ADAE_SPIFFE_X509_CRL_FILE", "/var/lib/adae/crl/bundle.pem")
+    with pytest.raises(HostStartupError, match="supported only with SPIRE-managed"):
+        create_host_app_from_env()
+
+
 def test_host_factory_rejects_spiffe_rotation_identity_from_wrong_trust_domain(monkeypatch):
     from ada_ledger.host import HostStartupError, create_host_app_from_env
 
@@ -413,3 +461,31 @@ def test_host_factory_requires_mtls_for_connection_revocation_guard(monkeypatch)
     monkeypatch.setenv("ADAE_REQUIRE_MTLS", "false")
     with pytest.raises(HostStartupError, match="requires ADAE_REQUIRE_MTLS=true"):
         create_host_app_from_env()
+
+
+
+def test_static_mtls_rejects_required_crl_without_distribution_source(tmp_path):
+    from ada_ledger.host import HostStartupError, _load_host_mtls_config
+
+    certificate = tmp_path / "server.pem"
+    private_key = tmp_path / "server-key.pem"
+    trust_bundle = tmp_path / "ca.pem"
+    certificate.write_text("unused certificate placeholder", encoding="ascii")
+    private_key.write_text("unused private key placeholder", encoding="ascii")
+    trust_bundle.write_text("unused CA placeholder", encoding="ascii")
+    for path in (certificate, trust_bundle, private_key):
+        path.chmod(0o600)
+
+    environ = {
+        "ADAE_REQUIRE_MTLS": "true",
+        "ADAE_MTLS_SERVER_CERTFILE": str(certificate),
+        "ADAE_MTLS_SERVER_KEYFILE": str(private_key),
+        "ADAE_MTLS_CA_FILE": str(trust_bundle),
+        "ADAE_TRANSPORT_TRUST_DOMAIN": "example.org",
+        "ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS": (
+            "spiffe://example.org/ns/production/sa/client"
+        ),
+        "ADAE_REQUIRE_SPIFFE_X509_CRL": "true",
+    }
+    with pytest.raises(HostStartupError, match="requires SPIRE-managed"):
+        _load_host_mtls_config(environ)

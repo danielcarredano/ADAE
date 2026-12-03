@@ -91,13 +91,18 @@ def _issue_leaf(ca_key, ca_cert, *, serial: int, spiffe_id: str, dns: str | None
     return key, cert
 
 
-def _crl(ca_key, ca_cert, revoked_serial: int | None):
+def _crl(ca_key, ca_cert, revoked_serial: int | None, crl_number: int = 1):
     now = datetime.now(UTC)
     builder = (
         x509.CertificateRevocationListBuilder()
         .issuer_name(ca_cert.subject)
         .last_update(now - timedelta(seconds=10))
         .next_update(now + timedelta(hours=1))
+        .add_extension(x509.CRLNumber(crl_number), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
+            critical=False,
+        )
     )
     if revoked_serial is not None:
         revoked = (
@@ -120,7 +125,7 @@ class FakeWorkloadClient:
         self.server_issuer = ca_cert
         self.server_key = server_key
         self.server_cert = server_cert
-        self.crls = (crl,) if crl else ()
+        self.crls = (crl,) if crl is not None else ()
         self.bundle_generation = 1
         self.svid_generation = 1
         self.denied = False
@@ -133,7 +138,7 @@ class FakeWorkloadClient:
         self.ca_certs = tuple(ca_certs or (ca_cert,))
         self.server_key = server_key
         self.server_cert = server_cert
-        self.crls = (crl,) if crl else ()
+        self.crls = (crl,) if crl is not None else ()
         self.bundle_generation += 1
         self.svid_generation += 1
 
@@ -498,8 +503,149 @@ async def test_server_svid_revocation_or_required_missing_crl_clears_tls_snapsho
     client.crls = (crl,)
     assert await rotation.refresh_once() is True
     assert rotation.snapshot is not None
-    client.crls = (_crl(ca_key, ca, 7101),)
+    client.crls = (_crl(ca_key, ca, 7101, crl_number=2),)
     with pytest.raises(SpiffeX509WorkloadApiError, match="last-known-good identity is no longer trusted"):
         await rotation.refresh_once()
     assert rotation.snapshot is None
     rotation._closed = True
+
+
+@pytest.mark.asyncio
+async def test_inbound_tls_handshake_rejects_revoked_peer_from_signed_crl():
+    ca_key, ca = _build_ca(8101)
+    server_key, server_cert = _issue_leaf(
+        ca_key, ca, serial=8102, spiffe_id=SERVER_ID, dns="localhost"
+    )
+    peer_key, peer_cert = _issue_leaf(ca_key, ca, serial=8103, spiffe_id=PEER_ID)
+    revoked_crl = _crl(ca_key, ca, peer_cert.serial_number, crl_number=1)
+    client = FakeWorkloadClient(
+        ca_key=ca_key,
+        ca_cert=ca,
+        server_key=server_key,
+        server_cert=server_cert,
+        crl=revoked_crl,
+    )
+    rotation = ReloadableSpiffeTlsContext(
+        trust_domain=TRUST_DOMAIN,
+        server_spiffe_id=SERVER_ID,
+        server_name="localhost",
+        allowed_peer_spiffe_ids=(PEER_ID,),
+        require_peer_crl=True,
+    )
+    await rotation.start(client)
+    accepted = asyncio.Event()
+
+    async def handle(reader, writer):
+        accepted.set()
+        try:
+            request = await reader.read(4096)
+            if request:
+                writer.write(b"ok\n")
+                await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(
+        handle, "127.0.0.1", 0, ssl=rotation.create_router_context()
+    )
+    port = server.sockets[0].getsockname()[1]
+    try:
+        assert rotation.snapshot.ssl_context.verify_flags & ssl.VERIFY_CRL_CHECK_CHAIN
+        peer_context = _peer_context(ca, peer_key=peer_key, peer_cert=peer_cert)
+        rejected_response = None
+        try:
+            rejected_response = await _tls_request(port, peer_context)
+        except (ssl.SSLError, OSError, ConnectionError):
+            pass
+        await asyncio.sleep(0.05)
+        assert rejected_response != b"ok\n"
+        assert not accepted.is_set(), "revoked client certificate reached the application listener"
+        assert rotation._router_context.cert_store_stats()["crl"] == 1
+
+        # A new certificate is accepted using the higher-numbered clean CRL.
+        clean_peer_key, clean_peer_cert = _issue_leaf(
+            ca_key, ca, serial=8104, spiffe_id=PEER_ID
+        )
+        current_crl = _crl(ca_key, ca, None, crl_number=2)
+        client.set_identity(
+            ca_key=ca_key,
+            ca_cert=ca,
+            server_key=server_key,
+            server_cert=server_cert,
+            crl=current_crl,
+        )
+        assert await rotation.refresh_once() is True
+        assert rotation.snapshot.ssl_context.verify_flags & ssl.VERIFY_CRL_CHECK_CHAIN
+        assert rotation.snapshot.ssl_context.cert_store_stats()["crl"] == 1
+        clean_peer_context = _peer_context(
+            ca, peer_key=clean_peer_key, peer_cert=clean_peer_cert
+        )
+        cert, response = await _tls_request(port, clean_peer_context)
+        assert cert.serial_number == server_cert.serial_number
+        assert response == b"ok\n"
+        assert accepted.is_set()
+        assert rotation._router_context.cert_store_stats()["crl"] == 2
+    finally:
+        server.close()
+        await server.wait_closed()
+        await rotation.close()
+
+
+
+@pytest.mark.asyncio
+async def test_inbound_tls_can_require_crl_from_protected_file_when_workload_api_has_none(tmp_path):
+    from ada_ledger.x509_crl import PemFileX509CrlProvider
+
+    ca_key, ca = _build_ca(8201)
+    server_key, server_cert = _issue_leaf(
+        ca_key, ca, serial=8202, spiffe_id=SERVER_ID, dns="localhost"
+    )
+    peer_key, peer_cert = _issue_leaf(ca_key, ca, serial=8203, spiffe_id=PEER_ID)
+    crl = _crl(ca_key, ca, peer_cert.serial_number, crl_number=1)
+    client = FakeWorkloadClient(
+        ca_key=ca_key,
+        ca_cert=ca,
+        server_key=server_key,
+        server_cert=server_cert,
+        crl=None,
+    )
+    crl_file = tmp_path / "trusted-crls.pem"
+    crl_file.write_bytes(crl.public_bytes(serialization.Encoding.PEM))
+    crl_file.chmod(0o600)
+
+    rotation = ReloadableSpiffeTlsContext(
+        trust_domain=TRUST_DOMAIN,
+        server_spiffe_id=SERVER_ID,
+        server_name="localhost",
+        allowed_peer_spiffe_ids=(PEER_ID,),
+        require_server_crl=True,
+        require_peer_crl=True,
+        additional_crl_provider=PemFileX509CrlProvider(crl_file),
+    )
+    await rotation.start(client)
+    reached_application = asyncio.Event()
+
+    async def handle(reader, writer):
+        reached_application.set()
+        writer.close()
+        await writer.wait_closed()
+
+    server = await asyncio.start_server(
+        handle, "127.0.0.1", 0, ssl=rotation.create_router_context()
+    )
+    port = server.sockets[0].getsockname()[1]
+    try:
+        assert rotation.snapshot.ssl_context.cert_store_stats()["crl"] == 1
+        assert rotation._router_context.cert_store_stats()["crl"] == 1
+        context = _peer_context(ca, peer_key=peer_key, peer_cert=peer_cert)
+        try:
+            await _tls_request(port, context)
+        except (ssl.SSLError, OSError, ConnectionError):
+            pass
+        await asyncio.sleep(0.05)
+        assert not reached_application.is_set()
+    finally:
+        server.close()
+        await server.wait_closed()
+        await rotation.close()

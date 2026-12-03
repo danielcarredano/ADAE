@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -92,6 +93,11 @@ def _pki(serial: int):
         .issuer_name(ca_cert.subject)
         .last_update(now - timedelta(minutes=1))
         .next_update(now + timedelta(hours=1))
+        .add_extension(x509.CRLNumber(1), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
+            critical=False,
+        )
         .add_revoked_certificate(
             x509.RevokedCertificateBuilder()
             .serial_number(serial)
@@ -130,7 +136,7 @@ class X509WorkloadApi(workloadapi_pb2_grpc.SpiffeWorkloadAPIServicer):
             crl=[pki["crl_der"]] if crls else [],
         )
 
-    def _svid_response(self, pki):
+    def _svid_response(self, pki, *, crls=True):
         return workloadapi_pb2.X509SVIDResponse(
             svids=[workloadapi_pb2.X509SVID(
                 spiffe_id=SPIFFE_ID,
@@ -139,7 +145,7 @@ class X509WorkloadApi(workloadapi_pb2_grpc.SpiffeWorkloadAPIServicer):
                 bundle=pki["bundle_der"],
                 hint="default",
             )],
-            crl=[pki["crl_der"]],
+            crl=[pki["crl_der"]] if crls else [],
         )
 
     @staticmethod
@@ -166,7 +172,7 @@ class X509WorkloadApi(workloadapi_pb2_grpc.SpiffeWorkloadAPIServicer):
         if self.redact.is_set():
             yield workloadapi_pb2.X509SVIDResponse()
         else:
-            yield self._svid_response(self.pki2)
+            yield self._svid_response(self.pki2, crls=False)
 
 
 async def _wait_for(predicate, *, message: str):
@@ -218,6 +224,13 @@ async def test_workload_api_streams_and_rotates_x509_svid_bundle_and_crl_snapsho
         assert second_bundle.generation >= 2
         assert second_svid.generation >= 2
         assert second_svid.certificate_chain[0].serial_number == 2202
+        assert client.get_crls() == ()
+        # The independent complete snapshots must agree. Never choose the
+        # newest receive timestamp to mask a conflicting stale CRL stream.
+        client._svid = replace(second_svid, crls=first_bundle.crls)
+        with pytest.raises(SpiffeX509WorkloadApiError, match="disagree"):
+            client.get_crls()
+        client._svid = second_svid
         with pytest.raises(SpiffeX509WorkloadApiError, match="no current CRL"):
             client.check_revocation(service.pki2["leaf"], issuer_chain=(service.pki2["ca"],), require_crl=True)
     finally:

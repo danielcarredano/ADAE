@@ -22,6 +22,7 @@ from .connection_guard import (
 )
 from .host_runtime import ProductionHostRuntime
 from .interop import parse_spiffe_id
+from .x509_crl import PemFileX509CrlProvider
 from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
 from .x509_tls_rotation import ReloadableSpiffeTlsContext, SpiffeTlsRouterConfigMixin
 
@@ -47,6 +48,7 @@ class HostMtlsConfig:
     trust_domain: str | None = None
     allowed_peer_spiffe_ids: tuple[str, ...] = ()
     require_crl: bool = False
+    crl_file: str | None = None
 
 
 def _read_host_identity_file(path_value: str, *, secret: bool, maximum_bytes: int = 512 * 1024) -> bytes:
@@ -122,6 +124,9 @@ def _load_host_mtls_config(environ: dict[str, str] | os._Environ[str] | None = N
         if crl_value not in {"true", "false", "1", "0", "yes", "no"}:
             raise HostStartupError("ADAE_REQUIRE_SPIFFE_X509_CRL must be true or false")
         require_crl = crl_value in {"true", "1", "yes"}
+        crl_file = env.get("ADAE_SPIFFE_X509_CRL_FILE") or None
+        if crl_file is not None and not Path(crl_file).is_absolute():
+            raise HostStartupError("ADAE_SPIFFE_X509_CRL_FILE must be an absolute path")
         return HostMtlsConfig(
             server_certfile=None,
             server_keyfile=None,
@@ -133,6 +138,19 @@ def _load_host_mtls_config(environ: dict[str, str] | os._Environ[str] | None = N
             trust_domain=trust_domain,
             allowed_peer_spiffe_ids=allowed_ids,
             require_crl=require_crl,
+            crl_file=crl_file,
+        )
+    if env.get("ADAE_SPIFFE_X509_CRL_FILE"):
+        raise HostStartupError(
+            "ADAE_SPIFFE_X509_CRL_FILE is supported only with SPIRE-managed X.509 mode"
+        )
+    static_crl_value = env.get("ADAE_REQUIRE_SPIFFE_X509_CRL", "false").lower()
+    if static_crl_value not in {"true", "false", "1", "0", "yes", "no"}:
+        raise HostStartupError("ADAE_REQUIRE_SPIFFE_X509_CRL must be true or false")
+    if static_crl_value in {"true", "1", "yes"}:
+        raise HostStartupError(
+            "ADAE_REQUIRE_SPIFFE_X509_CRL requires SPIRE-managed X.509 mode; "
+            "static certificate-file mTLS has no configured CRL distribution source"
         )
     required = (
         "ADAE_MTLS_SERVER_CERTFILE", "ADAE_MTLS_SERVER_KEYFILE",
@@ -205,6 +223,7 @@ class ManagedRuntimeASGI:
         x509_trust_domain: str | None = None,
         x509_allowed_peer_spiffe_ids: tuple[str, ...] = (),
         x509_require_crl: bool = False,
+        x509_crl_file: str | None = None,
         require_connection_revocation_guard: bool = False,
         require_revocation_epoch_header: bool = False,
     ) -> None:
@@ -223,6 +242,7 @@ class ManagedRuntimeASGI:
         self._x509_trust_domain = x509_trust_domain
         self._x509_allowed_peer_spiffe_ids = tuple(x509_allowed_peer_spiffe_ids)
         self._x509_require_crl = x509_require_crl
+        self._x509_crl_file = x509_crl_file
         if not isinstance(require_connection_revocation_guard, bool) or not isinstance(require_revocation_epoch_header, bool):
             raise TypeError("connection revocation guard settings must be booleans")
         if require_revocation_epoch_header and not require_connection_revocation_guard:
@@ -406,6 +426,10 @@ class ManagedRuntimeASGI:
                             allowed_peer_spiffe_ids=self._x509_allowed_peer_spiffe_ids,
                             require_server_crl=self._x509_require_crl,
                             require_peer_crl=self._x509_require_crl,
+                            additional_crl_provider=(
+                                PemFileX509CrlProvider(self._x509_crl_file)
+                                if self._x509_crl_file else None
+                            ),
                         )
                         await rotation.start(workload_client)
                         self._tls_rotation = rotation
@@ -542,6 +566,7 @@ def create_host_app_from_env() -> ManagedRuntimeASGI:
         x509_trust_domain=(mtls.trust_domain if mtls and mtls.rotation_enabled else None),
         x509_allowed_peer_spiffe_ids=(mtls.allowed_peer_spiffe_ids if mtls and mtls.rotation_enabled else ()),
         x509_require_crl=(mtls.require_crl if mtls and mtls.rotation_enabled else False),
+        x509_crl_file=(mtls.crl_file if mtls and mtls.rotation_enabled else None),
         require_connection_revocation_guard=connection_guard_enabled,
         require_revocation_epoch_header=epoch_header_required,
     )

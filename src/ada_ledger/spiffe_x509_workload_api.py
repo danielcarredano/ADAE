@@ -25,6 +25,7 @@ from cryptography.x509 import verification
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from .interop import parse_spiffe_id
+from .x509_crl import X509CrlValidationError, X509CrlVerifier
 
 
 class SpiffeX509WorkloadApiError(RuntimeError):
@@ -243,6 +244,7 @@ class SpiffeX509WorkloadApiClient:
         self._svid_generation = 0
         self._closed = True
         self._last_stream_errors: dict[str, str] = {}
+        self._crl_verifier = X509CrlVerifier.from_environment()
         self._bundle_stream_active = False
         self._svid_stream_active = False
         self._bundle_disconnected_at: float | None = None
@@ -501,6 +503,53 @@ class SpiffeX509WorkloadApiClient:
             raise SpiffeX509WorkloadApiError("SPIFFE X.509-SVID is outside its validity interval or the verification clock is invalid")
         return self._svid
 
+    def get_crls_for_snapshots(
+        self,
+        bundle: SpiffeX509BundleSnapshot,
+        svid: SpiffeX509SvidMaterial,
+    ) -> tuple[x509.CertificateRevocationList, ...]:
+        """Return CRLs only from one coherent pair of complete RPC snapshots.
+
+        Both RPC streams carry the global CRL set. Their independent receive
+        times are not an ordering signal; the complete content must agree.
+        The SVID response and bundle response must also identify the same
+        trust-bundle roots, preventing a CRL snapshot from being combined with
+        a different root generation.
+        """
+        trust_uri = f"spiffe://{self.trust_domain}"
+        bundle_roots = bundle.bundles.get(trust_uri)
+        if not bundle_roots:
+            raise SpiffeX509WorkloadApiError(
+                "SPIFFE bundle snapshot does not contain the configured trust domain"
+            )
+        bundle_root_fingerprints = tuple(sorted(
+            item.fingerprint(hashes.SHA256()) for item in bundle_roots
+        ))
+        svid_root_fingerprints = tuple(sorted(
+            item.fingerprint(hashes.SHA256()) for item in svid.trust_bundle
+        ))
+        if bundle_root_fingerprints != svid_root_fingerprints:
+            raise SpiffeX509WorkloadApiError(
+                "SPIFFE X.509-SVID and bundle streams disagree on the current trust-bundle roots"
+            )
+        bundle_fingerprints = tuple(sorted(
+            item.fingerprint(hashes.SHA256()) for item in bundle.crls
+        ))
+        svid_fingerprints = tuple(sorted(
+            item.fingerprint(hashes.SHA256()) for item in svid.crls
+        ))
+        if bundle_fingerprints != svid_fingerprints:
+            raise SpiffeX509WorkloadApiError(
+                "SPIFFE X.509-SVID and bundle streams disagree on the current global CRL snapshot"
+            )
+        return bundle.crls
+
+    def get_crls(self) -> tuple[x509.CertificateRevocationList, ...]:
+        """Return CRLs from the current coherent SVID and bundle snapshots."""
+        bundle = self.get_bundle(self.trust_domain)
+        svid = self.get_svid()
+        return self.get_crls_for_snapshots(bundle, svid)
+
     def check_revocation(
         self,
         certificate: x509.Certificate,
@@ -509,33 +558,27 @@ class SpiffeX509WorkloadApiClient:
         trust_domain: str | None = None,
         require_crl: bool = False,
     ) -> bool:
-        """Return True when revoked; optionally fail closed when issuer CRL is absent."""
+        """Check a certificate chain using one coherent pair of current snapshots."""
         domain = trust_domain or self.trust_domain
+        if domain != self.trust_domain:
+            raise SpiffeX509WorkloadApiError(
+                "revocation trust domain does not match this Workload API client"
+            )
         snapshot = self.get_bundle(domain)
-        roots = snapshot.bundles[parse_spiffe_id(f"spiffe://{domain}").value]
-        candidates = tuple(issuer_chain) + tuple(roots)
-        issuers = [issuer for issuer in candidates if issuer.subject == certificate.issuer]
-        if len({item.fingerprint(hashes.SHA256()) for item in issuers}) != 1:
-            if require_crl:
-                raise SpiffeX509WorkloadApiError("cannot identify one trusted issuer for CRL validation")
-            return False
-        issuer = issuers[0]
-        matching = [crl for crl in snapshot.crls if crl.issuer == issuer.subject]
-        if not matching:
-            if require_crl:
-                raise SpiffeX509WorkloadApiError("no current CRL is published for the certificate issuer")
-            return False
-        now = self._clock()
-        if now.tzinfo is None:
-            raise SpiffeX509WorkloadApiError("CRL verification clock must be timezone-aware")
-        now = now.astimezone(UTC)
-        for crl in matching:
-            if crl.last_update_utc > now or crl.next_update_utc is None or now >= crl.next_update_utc:
-                raise SpiffeX509WorkloadApiError("SPIFFE CRL is outside its validity interval")
-            _verify_crl_signature(crl, issuer)
-            if crl.get_revoked_certificate_by_serial_number(certificate.serial_number) is not None:
-                return True
-        return False
+        svid = self.get_svid()
+        trust_uri = f"spiffe://{domain}"
+        roots = tuple(snapshot.bundles[trust_uri])
+        crls = self.get_crls_for_snapshots(snapshot, svid)
+        try:
+            return self._crl_verifier.verify_chain(
+                (certificate, *issuer_chain),
+                trust_roots=roots,
+                crls=crls,
+                now=self._clock(),
+                require_crl=require_crl,
+            )
+        except X509CrlValidationError as exc:
+            raise SpiffeX509WorkloadApiError(str(exc)) from exc
 
     async def close(self) -> None:
         self._closed = True

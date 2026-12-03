@@ -29,6 +29,7 @@ from .spiffe_x509_workload_api import (
     SpiffeX509WorkloadApiClient,
     SpiffeX509WorkloadApiError,
 )
+from .x509_crl import X509CrlValidationError, X509CrlVerifier
 
 
 class SpiffeX509OutboundError(RuntimeError):
@@ -141,6 +142,7 @@ class SpiffeX509OutboundClient:
         self.allowed_server_spiffe_ids = frozenset(item.value for item in parsed_ids)
         self.require_server_crl = require_server_crl
         self.additional_crl_provider = additional_crl_provider
+        self._crl_verifier = X509CrlVerifier.from_environment()
         self.refresh_interval_seconds = refresh_interval_seconds
         self.connection_timeout_seconds = connection_timeout_seconds
         self.maximum_response_bytes = maximum_response_bytes
@@ -179,7 +181,15 @@ class SpiffeX509OutboundClient:
         return hashlib.sha256(value).hexdigest()
 
     def _current_crls(self, bundle: SpiffeX509BundleSnapshot, svid: SpiffeX509SvidMaterial) -> tuple[x509.CertificateRevocationList, ...]:
-        values = [*bundle.crls, *svid.crls]
+        current_crl_snapshot = getattr(
+            self.workload_api_client, "get_crls_for_snapshots", None
+        )
+        if callable(current_crl_snapshot):
+            values = list(current_crl_snapshot(bundle, svid))
+        else:
+            # Compatibility for test doubles and alternate Workload API clients
+            # that have not yet implemented complete-snapshot selection.
+            values = [*bundle.crls, *svid.crls]
         if self.additional_crl_provider is not None:
             extra = self.additional_crl_provider()
             if not isinstance(extra, tuple) or any(not isinstance(item, x509.CertificateRevocationList) for item in extra):
@@ -208,19 +218,6 @@ class SpiffeX509OutboundClient:
         context.check_hostname = True
         trust_data = b"".join(item.public_bytes(Encoding.PEM) for item in roots)
         crl_data = b"".join(item.public_bytes(Encoding.PEM) for item in crls)
-        try:
-            context.load_verify_locations(cadata=(trust_data + crl_data).decode("ascii"))
-        except (ssl.SSLError, UnicodeDecodeError) as exc:
-            raise SpiffeX509OutboundError("peer trust bundle or CRL could not be loaded by OpenSSL") from exc
-
-        if crls:
-            required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
-            if required_flag is None:
-                raise SpiffeX509OutboundError("this OpenSSL build does not support chain-wide CRL verification")
-            context.verify_flags |= required_flag
-        elif self.require_server_crl:
-            raise SpiffeX509OutboundError("chain-wide CRL verification is unavailable")
-
         target = self.temporary_directory
         if target is not None:
             target.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -228,12 +225,27 @@ class SpiffeX509OutboundClient:
         try:
             with tempfile.TemporaryDirectory(prefix="adae-outbound-svid-", dir=target) as directory:
                 os.chmod(directory, 0o700)
+                trust_file = Path(directory) / "peer-trust-and-crls.pem"
                 certificate_file = Path(directory) / "client-chain.pem"
                 key_file = Path(directory) / "client-key.pem"
+                trust_file.write_bytes(trust_data + crl_data)
                 certificate_file.write_bytes(svid.certificate_chain_pem())
                 key_file.write_bytes(svid.private_key_pem())
+                trust_file.chmod(0o600)
                 certificate_file.chmod(0o600)
                 key_file.chmod(0o600)
+                context.load_verify_locations(cafile=str(trust_file))
+                if crls:
+                    required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
+                    if required_flag is None:
+                        raise SpiffeX509OutboundError(
+                            "this OpenSSL build does not support chain-wide CRL verification"
+                        )
+                    context.verify_flags |= required_flag
+                elif self.require_server_crl:
+                    raise SpiffeX509OutboundError(
+                        "chain-wide CRL verification is unavailable"
+                    )
                 context.load_cert_chain(str(certificate_file), str(key_file))
         except (OSError, ssl.SSLError, ValueError) as exc:
             raise SpiffeX509OutboundError("SPIRE outbound X.509-SVID could not be loaded into the TLS context") from exc
@@ -253,6 +265,15 @@ class SpiffeX509OutboundClient:
             raise SpiffeX509OutboundError("peer trust domain is absent from the current SPIFFE bundle snapshot")
         roots = tuple(roots)
         crls = self._current_crls(bundle, svid)
+        # Validate CRLs signed directly by a CA in the pinned peer bundle
+        # before publishing a new context. OpenSSL performs full chain-wide
+        # checking at handshake time for intermediates supplied by the peer.
+        try:
+            self._crl_verifier.observe_issuers(
+                roots, crls=crls, now=datetime.now(UTC), require_crl=False
+            )
+        except X509CrlValidationError as exc:
+            raise SpiffeX509OutboundError(str(exc)) from exc
         client_fingerprint = svid.certificate_chain[0].fingerprint(hashes.SHA256()).hex()
         root_fingerprints = tuple(sorted(item.fingerprint(hashes.SHA256()).hex() for item in roots))
         crl_fingerprints = tuple(sorted(self._fingerprint(item.public_bytes(Encoding.DER)) for item in crls))

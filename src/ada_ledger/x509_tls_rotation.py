@@ -5,6 +5,7 @@ import logging
 import os
 import ssl
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,10 +24,12 @@ from .spiffe_x509_workload_api import (
     SpiffeX509WorkloadApiClient,
     SpiffeX509WorkloadApiError,
 )
+from .x509_crl import X509CrlFileError, X509CrlValidationError, X509CrlVerifier
 from .x509_svid import SpiffeX509SvidError, SpiffeX509SvidVerifier
 
 logger = logging.getLogger(__name__)
 MAX_ROUTER_TRUST_ROOTS = 64
+MAX_ROUTER_CRLS = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +39,7 @@ class _TlsSnapshot:
     peer_verifier: SpiffeX509SvidVerifier
     server_svid: SpiffeX509SvidMaterial
     trust_roots: tuple[x509.Certificate, ...]
+    crls: tuple[x509.CertificateRevocationList, ...]
     source_key: tuple[Any, ...]
     published_at: datetime
 
@@ -87,6 +91,7 @@ class ReloadableSpiffeTlsContext:
         poll_interval_seconds: float = 0.2,
         require_server_crl: bool = False,
         require_peer_crl: bool = False,
+        additional_crl_provider: Callable[[], tuple[x509.CertificateRevocationList, ...]] | None = None,
         clock: Any = lambda: datetime.now(UTC),
     ) -> None:
         identity = parse_spiffe_id(server_spiffe_id)
@@ -108,6 +113,8 @@ class ReloadableSpiffeTlsContext:
             raise ValueError("poll_interval_seconds must be between 0.05 and 5")
         if not isinstance(require_server_crl, bool) or not isinstance(require_peer_crl, bool):
             raise TypeError("CRL policy settings must be booleans")
+        if additional_crl_provider is not None and not callable(additional_crl_provider):
+            raise TypeError("additional_crl_provider must be callable or None")
         self.trust_domain = trust_domain
         self.server_spiffe_id = identity.value
         self.server_name = normalized_server_name
@@ -115,10 +122,13 @@ class ReloadableSpiffeTlsContext:
         self.poll_interval_seconds = float(poll_interval_seconds)
         self.require_server_crl = require_server_crl
         self.require_peer_crl = require_peer_crl
+        self.additional_crl_provider = additional_crl_provider
         self._clock = clock
+        self._crl_verifier = X509CrlVerifier.from_environment()
         self._snapshot: _TlsSnapshot | None = None
         self._router_context: ssl.SSLContext | None = None
         self._router_trust_fingerprints: set[str] = set()
+        self._router_crl_fingerprints: set[str] = set()
         self._generation = 0
         self._client: SpiffeX509WorkloadApiClient | Any | None = None
         self._watch_task: asyncio.Task[None] | None = None
@@ -178,10 +188,11 @@ class ReloadableSpiffeTlsContext:
         bundle: SpiffeX509BundleSnapshot,
         roots: tuple[x509.Certificate, ...],
     ) -> tuple[Any, ...]:
+        crls = self._current_crls(bundle, material)
         return (
             self._certificate_fingerprints(material.certificate_chain),
             self._certificate_fingerprints(roots),
-            tuple(sorted(crl.fingerprint(hashes.SHA256()).hex() for crl in bundle.crls)),
+            tuple(sorted(crl.fingerprint(hashes.SHA256()).hex() for crl in crls)),
         )
 
     def _validate_server_svid(
@@ -247,15 +258,51 @@ class ReloadableSpiffeTlsContext:
             os.close(descriptor)
         return str(path)
 
+    def _current_crls(
+        self,
+        bundle: SpiffeX509BundleSnapshot,
+        material: SpiffeX509SvidMaterial,
+    ) -> tuple[x509.CertificateRevocationList, ...]:
+        assert self._client is not None
+        getter = getattr(self._client, "get_crls_for_snapshots", None)
+        if callable(getter):
+            current = list(getter(bundle, material))
+        else:
+            current = list(bundle.crls)
+        if self.additional_crl_provider is not None:
+            try:
+                extra = self.additional_crl_provider()
+            except X509CrlFileError as exc:
+                raise SpiffeX509WorkloadApiError(
+                    "configured additional CRL distribution source is unavailable or invalid"
+                ) from exc
+            if not isinstance(extra, tuple) or any(
+                not isinstance(item, x509.CertificateRevocationList) for item in extra
+            ):
+                raise SpiffeX509WorkloadApiError(
+                    "additional CRL provider must return a tuple of X.509 CRLs"
+                )
+            current.extend(extra)
+        unique = {
+            item.fingerprint(hashes.SHA256()): item for item in current
+        }
+        return tuple(unique.values())
+
     def _build_ssl_context(
         self,
         material: SpiffeX509SvidMaterial,
         roots: tuple[x509.Certificate, ...],
+        crls: tuple[x509.CertificateRevocationList, ...],
         *,
         ciphers: str,
         alpn_protocols: tuple[str, ...],
     ) -> ssl.SSLContext:
+        if self.require_peer_crl and not crls:
+            raise SpiffeX509WorkloadApiError(
+                "no current CRL is available for the required inbound peer-revocation policy"
+            )
         root_pem = b"".join(cert.public_bytes(Encoding.PEM) for cert in roots)
+        crl_pem = b"".join(crl.public_bytes(Encoding.PEM) for crl in crls)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.options |= ssl.OP_NO_COMPRESSION | getattr(ssl, "OP_NO_TICKET", 0)
@@ -263,7 +310,18 @@ class ReloadableSpiffeTlsContext:
         context.set_alpn_protocols(list(alpn_protocols))
         context.verify_mode = ssl.CERT_REQUIRED
         context.check_hostname = False
-        context.load_verify_locations(cadata=root_pem.decode("ascii"))
+        with tempfile.TemporaryDirectory(prefix="adae-spiffe-trust-") as trust_directory:
+            trust_path = self._write_private_temp_file(
+                trust_directory, "peer-trust-and-crls.pem", root_pem + crl_pem
+            )
+            context.load_verify_locations(cafile=trust_path)
+        if crls or self.require_peer_crl:
+            required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
+            if required_flag is None:
+                raise SpiffeX509WorkloadApiError(
+                    "this OpenSSL build does not support chain-wide CRL verification"
+                )
+            context.verify_flags |= required_flag
         if hasattr(context, "num_tickets"):
             context.num_tickets = 0
         # The PKCS#8 key is exposed only to this short-lived, private directory.
@@ -286,25 +344,38 @@ class ReloadableSpiffeTlsContext:
     ) -> _TlsSnapshot:
         self._validate_server_svid(material, roots)
         assert self._client is not None
-        revoked = self._client.check_revocation(
-            material.certificate_chain[0],
-            issuer_chain=tuple(material.certificate_chain[1:]),
-            trust_domain=self.trust_domain,
-            require_crl=self.require_server_crl,
-        )
-        if revoked:
-            raise SpiffeX509WorkloadApiError("SPIRE marked the current TLS server X.509-SVID as revoked")
+        crls = self._current_crls(bundle, material)
+        try:
+            server_revoked = self._crl_verifier.verify_chain(
+                tuple(material.certificate_chain),
+                trust_roots=roots,
+                crls=crls,
+                now=self._clock(),
+                require_crl=self.require_server_crl,
+            )
+            self._crl_verifier.observe_issuers(
+                roots, crls=crls, now=self._clock(), require_crl=False
+            )
+        except X509CrlValidationError as exc:
+            raise SpiffeX509WorkloadApiError(
+                "current CRL set failed issuer, signature, freshness, anti-rollback, or server-SVID validation"
+            ) from exc
+        if server_revoked:
+            raise SpiffeX509WorkloadApiError(
+                "the current TLS server X.509-SVID is listed as revoked in the accepted CRL set"
+            )
         peer_bundle_pem = b"".join(cert.public_bytes(Encoding.PEM) for cert in roots)
         peer_verifier = SpiffeX509SvidVerifier(
             trust_bundle_pem=peer_bundle_pem,
             trust_domain=self.trust_domain,
             allowed_spiffe_ids=tuple(sorted(self.allowed_spiffe_ids)),
-            crls=bundle.crls,
+            crls=crls,
             require_crl=self.require_peer_crl,
             clock=self._clock,
+            crl_verifier=self._crl_verifier,
         )
         ssl_context = self._build_ssl_context(
-            material, roots, ciphers=ciphers, alpn_protocols=alpn_protocols,
+            material, roots, crls, ciphers=ciphers, alpn_protocols=alpn_protocols,
         )
         return _TlsSnapshot(
             generation=self._generation + 1,
@@ -312,11 +383,16 @@ class ReloadableSpiffeTlsContext:
             peer_verifier=peer_verifier,
             server_svid=material,
             trust_roots=roots,
+            crls=crls,
             source_key=source_key,
             published_at=self._clock().astimezone(UTC),
         )
 
-    def _extend_router_trust(self, roots: tuple[x509.Certificate, ...]) -> None:
+    def _extend_router_trust(
+        self,
+        roots: tuple[x509.Certificate, ...],
+        crls: tuple[x509.CertificateRevocationList, ...],
+    ) -> None:
         router = self._router_context
         if router is None:
             return
@@ -324,15 +400,40 @@ class ReloadableSpiffeTlsContext:
             cert for cert in roots
             if cert.fingerprint(hashes.SHA256()).hex() not in self._router_trust_fingerprints
         ]
-        if not additions:
-            return
+        crl_additions = [
+            crl for crl in crls
+            if crl.fingerprint(hashes.SHA256()).hex() not in self._router_crl_fingerprints
+        ]
         if len(self._router_trust_fingerprints) + len(additions) > MAX_ROUTER_TRUST_ROOTS:
             raise SpiffeX509WorkloadApiError(
                 "SNI listener trust-hint set reached its 64-root limit; perform a controlled listener restart"
             )
+        if len(self._router_crl_fingerprints) + len(crl_additions) > MAX_ROUTER_CRLS:
+            raise SpiffeX509WorkloadApiError(
+                "SNI listener CRL set reached its 128-list limit; perform a controlled listener restart"
+            )
+        if not additions and not crl_additions:
+            return
         pem = b"".join(cert.public_bytes(Encoding.PEM) for cert in additions)
-        router.load_verify_locations(cadata=pem.decode("ascii"))
-        self._router_trust_fingerprints.update(cert.fingerprint(hashes.SHA256()).hex() for cert in additions)
+        pem += b"".join(crl.public_bytes(Encoding.PEM) for crl in crl_additions)
+        with tempfile.TemporaryDirectory(prefix="adae-spiffe-router-trust-") as trust_directory:
+            trust_path = self._write_private_temp_file(
+                trust_directory, "additional-trust-and-crls.pem", pem
+            )
+            router.load_verify_locations(cafile=trust_path)
+        if crl_additions or self.require_peer_crl:
+            required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
+            if required_flag is None:
+                raise SpiffeX509WorkloadApiError(
+                    "this OpenSSL build does not support chain-wide CRL verification"
+                )
+            router.verify_flags |= required_flag
+        self._router_trust_fingerprints.update(
+            cert.fingerprint(hashes.SHA256()).hex() for cert in additions
+        )
+        self._router_crl_fingerprints.update(
+            crl.fingerprint(hashes.SHA256()).hex() for crl in crl_additions
+        )
 
     async def refresh_once(self, *, ciphers: str = "ECDHE+AESGCM", alpn_protocols: tuple[str, ...] = ("h2", "http/1.1")) -> bool:
         client = self._client
@@ -378,7 +479,7 @@ class ReloadableSpiffeTlsContext:
                     self._snapshot = None
                     raise SpiffeX509WorkloadApiError("new SPIRE TLS identity failed and the last-known-good identity is no longer trusted") from exc
                 try:
-                    self._extend_router_trust(rollback.trust_roots)
+                    self._extend_router_trust(rollback.trust_roots, rollback.crls)
                 except SpiffeX509WorkloadApiError as trust_exc:
                     self._snapshot = None
                     self._last_error = type(trust_exc).__name__
@@ -389,7 +490,7 @@ class ReloadableSpiffeTlsContext:
             self._snapshot = None
             raise SpiffeX509WorkloadApiError("SPIRE TLS identity could not be loaded") from exc
         try:
-            self._extend_router_trust(candidate.trust_roots)
+            self._extend_router_trust(candidate.trust_roots, candidate.crls)
         except SpiffeX509WorkloadApiError as exc:
             self._snapshot = None
             self._last_error = type(exc).__name__
@@ -421,8 +522,25 @@ class ReloadableSpiffeTlsContext:
         router.set_alpn_protocols(list(alpn_protocols))
         initial_roots = self._snapshot.trust_roots
         root_pem = b"".join(cert.public_bytes(Encoding.PEM) for cert in initial_roots)
-        router.load_verify_locations(cadata=root_pem.decode("ascii"))
-        self._router_trust_fingerprints = {cert.fingerprint(hashes.SHA256()).hex() for cert in initial_roots}
+        crl_pem = b"".join(crl.public_bytes(Encoding.PEM) for crl in self._snapshot.crls)
+        with tempfile.TemporaryDirectory(prefix="adae-spiffe-router-initial-") as trust_directory:
+            trust_path = self._write_private_temp_file(
+                trust_directory, "initial-trust-and-crls.pem", root_pem + crl_pem
+            )
+            router.load_verify_locations(cafile=trust_path)
+        if self._snapshot.crls or self.require_peer_crl:
+            required_flag = getattr(ssl, "VERIFY_CRL_CHECK_CHAIN", None)
+            if required_flag is None:
+                raise SpiffeX509WorkloadApiError(
+                    "this OpenSSL build does not support chain-wide CRL verification"
+                )
+            router.verify_flags |= required_flag
+        self._router_trust_fingerprints = {
+            cert.fingerprint(hashes.SHA256()).hex() for cert in initial_roots
+        }
+        self._router_crl_fingerprints = {
+            crl.fingerprint(hashes.SHA256()).hex() for crl in self._snapshot.crls
+        }
         self._router_context = router
         if hasattr(router, "num_tickets"):
             router.num_tickets = 0

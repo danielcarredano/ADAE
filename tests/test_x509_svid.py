@@ -567,3 +567,35 @@ def test_host_factory_rejects_group_world_accessible_mtls_private_key(tmp_path: 
     monkeypatch.setenv("ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS", SPIFFE_ID)
     with pytest.raises(HostStartupError, match="private key"):
         create_host_app_from_env()
+
+
+
+def test_standalone_server_context_loads_signed_crls_and_enables_chain_checks(tmp_path):
+    pki = Pki(tmp_path / "pki")
+    now = datetime.now(UTC)
+    crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(pki.root.subject)
+        .last_update((now - timedelta(minutes=1)).replace(tzinfo=None))
+        .next_update((now + timedelta(hours=1)).replace(tzinfo=None))
+        .add_extension(x509.CRLNumber(1), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(pki.root_key.public_key()),
+            critical=False,
+        )
+        .sign(pki.root_key, hashes.SHA256())
+    )
+    verifier = SpiffeX509SvidVerifier(
+        trust_bundle_pem=pki.root_pem,
+        trust_domain=TRUST_DOMAIN,
+        allowed_spiffe_ids=(SPIFFE_ID,),
+        crls=(crl,),
+        require_crl=True,
+    )
+    context = verifier.create_server_context(
+        certificate_chain_file=pki.server_cert,
+        private_key_file=pki.server_key,
+    )
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.verify_flags & ssl.VERIFY_CRL_CHECK_CHAIN
+    assert context.cert_store_stats()["crl"] == 1
