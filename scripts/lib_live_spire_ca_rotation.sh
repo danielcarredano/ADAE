@@ -22,13 +22,17 @@ run_live_spire_ca_rotation() {
 
   control="$lab_dir/rotation-control"
   mkdir -m 0700 "$control"
-  PYTHONPATH="$worker_root/src" timeout 165 python "$worker_root/scripts/check_live_spire_durable_revocation.py" \
+  local jwt_snapshot="$rotation_dir/jwt-snapshot.json"
+  (umask 077
+   setpriv --reuid 2202 --regid 2202 --clear-groups env PYTHONPATH="$worker_root/src" \
+     python "$worker_root/scripts/live_spire_signed_soak.py" "$agent_socket" > "$jwt_snapshot")
+  PYTHONPATH="$worker_root/src:$worker_root/tests" timeout 180 python "$worker_root/scripts/check_live_spire_durable_revocation.py" \
     --server-snapshot "$old_server_snapshot" --client-snapshot "$old_client_snapshot" \
-    --rotation-control "$control" --json-out "$rotation_dir/traffic.json" > "$lab_dir/logs/traffic.log" &
+    --rotation-control "$control" --jwt-snapshot "$jwt_snapshot" --json-out "$rotation_dir/traffic.json" > "$lab_dir/logs/traffic.log" &
   traffic_pid=$!
   for _ in $(seq 1 200); do
     [[ -f "$control/running" ]] && break
-    kill -0 "$traffic_pid" || return 1
+    kill -0 "$traffic_pid" || { cat "$lab_dir/logs/traffic.log" >&2; return 1; }
     sleep 0.1
   done
   test -f "$control/running" || return 1
@@ -85,7 +89,7 @@ run_live_spire_ca_rotation() {
     return 1
   fi
   touch "$control/activated"
-  wait "$traffic_pid" || return 1
+  wait "$traffic_pid" || { cat "$lab_dir/logs/traffic.log" >&2; return 1; }
   traffic_pid=""
   "$spire_dir/bin/spire-server" upstreamauthority revoke \
     -socketPath "$server_socket" -subjectKeyID "$old_upstream_skid" -output json \

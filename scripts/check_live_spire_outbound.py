@@ -360,7 +360,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--client-uid", type=int, default=2202)
     project_root = Path(__file__).resolve().parents[1]
     venv_python = project_root / ".venv" / "bin" / "python"
-    parser.add_argument("--python", default=str(venv_python if venv_python.exists() else Path(sys.executable).resolve()))
+    parser.add_argument("--python", default=str(venv_python if venv_python.exists() else Path(sys.executable).absolute()))
     parser.add_argument("--project-root", default=str(project_root))
     parser.add_argument("--result-dir", default="/tmp/adae-spire-lab/independent-workloads")
     parser.add_argument("--ready-file", default="/tmp/adae-spire-lab/independent-workloads/server-ready.json")

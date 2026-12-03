@@ -115,6 +115,11 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
     from adae_testkit import new_tenant, revoke
 
+    if args.rotation_control:
+        from live_spire_signed_soak import run_soak
+
+        return await run_soak(dsn, server_context, client_context, args, _read_response)
+
     tenant_id = new_tenant(dsn)
     ledger = PostgresLedger(dsn, min_size=1, max_size=3)
     await ledger.open()
@@ -251,9 +256,8 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
     server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=server_context)
     port = int(server.sockets[0].getsockname()[1])
     subject_digest = certificate_subject_digest(client_thumbprint)
-    count = 6000 if args.rotation_control else 2
+    count = 2
     latency_ms = []
-    overlap_count = 0
     records: list[dict[str, Any]] = []
     client_writer: asyncio.StreamWriter | None = None
     try:
@@ -263,12 +267,6 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
         local_port = int(client_writer.get_extra_info("sockname")[1])
         started = time.monotonic()
         for index in range(count):
-            if args.rotation_control:
-                await asyncio.sleep(max(0, started + index / 50 - time.monotonic()))
-                if index == 100:
-                    (args.rotation_control / "running").touch()
-                if (args.rotation_control / "activated").exists():
-                    overlap_count += 1
             before = time.monotonic()
             client_writer.write((
                 f"GET /protected HTTP/1.1\r\nHost: {args.server_name}\r\n"
@@ -285,8 +283,6 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
             raise RuntimeError("pre-revocation requests did not reuse the same client socket")
 
         elapsed = time.monotonic() - started
-        if args.rotation_control and not (0 < overlap_count < count):
-            raise RuntimeError("no verified requests on both sides of CA activation")
         revoked_epoch = await revoke(
             ledger, tenant_id, subject_digest, reason="security_test_certificate_revocation"
         )
@@ -351,7 +347,7 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
                 "protected_application_calls": app_calls,
             },
             "requests": records,
-            "traffic": {"accepted": count, "during_new_root_overlap": overlap_count,
+            "traffic": {"accepted": count,
                         "rate_per_second": count / elapsed,
                         "latency_ms": {f"p{p}": sorted(latency_ms)[(count*p+99)//100-1]
                                        for p in (50, 95, 99)}},
@@ -382,8 +378,11 @@ def main() -> int:
     parser.add_argument("--client-snapshot", required=True)
     parser.add_argument("--server-name", default="localhost")
     parser.add_argument("--rotation-control", type=Path)
+    parser.add_argument("--jwt-snapshot", type=Path)
     parser.add_argument("--json-out", required=True)
     args = parser.parse_args()
+    if bool(args.rotation_control) != bool(args.jwt_snapshot):
+        parser.error("--rotation-control and --jwt-snapshot must be provided together")
     report = asyncio.run(_run(args))
     output = Path(args.json_out)
     output.parent.mkdir(parents=True, exist_ok=True)
