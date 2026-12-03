@@ -42,6 +42,18 @@ Each measurement uses 100 sequential samples per depth after a warmup, rotating 
 
 **What passed.** Go and Python agreed on the ordered IDs of all three signed chains. The [six-step portable trace](../proof/edge/state-trace.json) matched PostgreSQL and a separate file-backed SQLite model: accept, deny replay, deny excess spend without consuming the nonce, accept its affordable retry, revoke the parent, and deny its descendant. The test checks durable counts and per-hop spend after each step. SQLite models the sequential transitions *after verification* for one tenant; it is not a second complete ADAE service.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a8d7552da00ef5ed1478a16b16ee26a39dc53b258fa2b1f717def78e01f1450e -->
+
 The reference ledger denied requests when issuer and verifier clocks agreed with each other but were an hour ahead of or behind the ledger. The verifier also rejected the reverse case, with only its clock offset. Epoch observations displaced by ±8 s were rejected. A 100 ms lock hold allowed acceptance; a 6.1 s hold made the observation stale. Killing a blocked database session before commit left no partial acceptance. With all lab runtime sessions closed and reconnects refused, even a cached epoch and a previously accepted receipt produced no new acceptance, spend or execution attempt. The receipt could be claimed after recovery. These tests inject timestamps and database unavailability; live NTP corrections, a drifting database clock, multi-region consensus and post-commit response loss were not exercised here.
+
+### Losing the response after commit
+
+Run `bash proof/failover/run.sh` from the checkout on Linux with a local Docker daemon and the Python test dependencies above (set `PYTHON` to your virtual environment's interpreter). This separate test creates a primary and a physical streaming standby using the pinned PostgreSQL 17.12 image. It requires synchronous replay (`remote_apply`). After the ledger commits a seven-unit action, the test server kills the primary before writing any receipt bytes to its loopback client. It promotes the standby only after the old primary has stopped.
+
+The [recorded run](verification/edge/postgres-17.12-failover.json) recovered the original signature and action digest by tenant and action ID. Retrying the same nonce and action ID was rejected. The promoted ledger contained one accepted action, one nonce and one seven-unit charge against each of the three hop budgets. Two competing execution claims yielded one successful simulated adapter call and one replay denial. This covers a fenced primary and loss of the acceptance reply; it does not cover asynchronous replication, automatic leader election, split brain or a crash after an external payment has taken effect.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
