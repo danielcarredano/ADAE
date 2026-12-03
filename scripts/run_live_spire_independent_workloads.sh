@@ -12,6 +12,7 @@ for bin in curl sha256sum tar openssl setpriv awk sed python; do
 done
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "${1:-}" == "--walkthrough" ]]; then walkthrough=1; shift; else walkthrough=0; fi
 if [[ "$#" -ge 1 ]]; then report_path="$1"; else report_path="$repo_root/build/verification/live-spire-independent-workloads.json"; fi
 mkdir -p "$(dirname "$report_path")"
 
@@ -41,9 +42,13 @@ trap cleanup EXIT INT TERM
 
 spire_dir="$lab_dir/spire"
 mkdir -p "$spire_dir" "$lab_dir/server-data" "$lab_dir/agent-data" "$lab_dir/conf/server" "$lab_dir/conf/agent" "$lab_dir/logs"
-curl --fail --silent --show-error --location --retry 2 \
-  "https://github.com/spiffe/spire/releases/download/v$spire_version/$archive" \
-  --output "$lab_dir/$archive"
+if [[ -n "${ADAE_SPIRE_ARCHIVE:-}" ]]; then
+  cp "$ADAE_SPIRE_ARCHIVE" "$lab_dir/$archive"
+else
+  curl --fail --silent --show-error --location --retry 2 \
+    "https://github.com/spiffe/spire/releases/download/v$spire_version/$archive" \
+    --output "$lab_dir/$archive"
+fi
 echo "$archive_sha256  $lab_dir/$archive" | sha256sum --check -
 tar -xzf "$lab_dir/$archive" --directory "$spire_dir" --strip-components=1
 test -x "$spire_dir/bin/spire-server"
@@ -172,6 +177,27 @@ wait_for_workload_credential() {
 wait_for_workload_credential 2201 x509 adae-inbound-server
 wait_for_workload_credential 2202 x509 adae-outbound-client
 wait_for_workload_credential 2202 jwt adae-outbound-client
+
+if [[ "$walkthrough" == 1 ]]; then
+  worker_root="$lab_dir/worker"
+  mkdir -p "$worker_root/scripts" "$worker_root/tests" "$worker_root/src" "$worker_root/examples"
+  cp "$repo_root/scripts/check_live_spire_ca_rotation.py" "$worker_root/scripts/"
+  cp "$repo_root/tests/adae_testkit.py" "$worker_root/tests/"
+  cp "$repo_root"/examples/delegation_walkthrough/*.py "$worker_root/examples/"
+  cp -a "$repo_root/src/." "$worker_root/src/"
+  chmod -R a+rX "$worker_root"
+  for role in server client; do
+    if [[ "$role" == server ]]; then uid=2201; spiffe=spiffe://example.org/ns/production/sa/adae-inbound-server; else uid=2202; spiffe=spiffe://example.org/ns/production/sa/adae-outbound-client; fi
+    install -d -m 0700 -o "$uid" -g "$uid" "$lab_dir/$role"
+    setpriv --reuid "$uid" --regid "$uid" --clear-groups env PYTHONPATH="$worker_root/src:$worker_root/tests" \
+      python "$worker_root/scripts/check_live_spire_ca_rotation.py" snapshot --socket "$agent_socket" --spiffe-id "$spiffe" --output-dir "$lab_dir/$role" >/dev/null
+  done
+  setpriv --reuid 2202 --regid 2202 --clear-groups env PYTHONPATH="$worker_root/src:$worker_root/tests" \
+    python "$worker_root/examples/walkthrough.py" jwt-snapshot --socket "$agent_socket" --output "$lab_dir/client/jwt.json"
+  PYTHONPATH="$worker_root/src:$worker_root/tests" python "$worker_root/examples/walkthrough.py" run \
+    --server-snapshot "$lab_dir/server" --client-snapshot "$lab_dir/client" --jwt-snapshot "$lab_dir/client/jwt.json" --agent-socket "$agent_socket" --output "$report_path"
+  exit 0
+fi
 
 mkdir -p "$lab_dir/results"
 # GitHub-hosted runners keep /home/runner private from the unprivileged
