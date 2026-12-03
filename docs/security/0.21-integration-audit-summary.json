@@ -92,7 +92,7 @@
     "intentional_gap_seconds": 2.0282,
     "expected_pre_target_events_restored": 2,
     "post_target_event_excluded": true,
-    "report_sha256": "ccf01b20edc9de2c7af75a5088ae4859d6346a87d3ca910dbd862ec3dae0dae1,
+    "report_sha256": "ccf01b20edc9de2c7af75a5088ae4859d6346a87d3ca910dbd862ec3dae0dae1",
     "production_sla": false
   },
   "static_security": {
