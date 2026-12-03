@@ -1,0 +1,97 @@
+"""Run bounded evidence checks inside the network-disabled proof container."""
+import asyncio
+import json
+import math
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+import time
+from importlib.metadata import distributions
+from pathlib import Path
+
+import psycopg
+from hypothesis import given, settings, strategies as st
+from test_transparency import witnesses
+
+from ada_ledger.canonical_json import canonicalize_json, parse_json_strict
+from ada_ledger.demo import EnterpriseDemo
+from ada_ledger.evidence import verify_witnessed_evidence
+from ada_ledger.transparency import create_witness_checkpoint
+
+
+def command(*args):
+    subprocess.run(args, stdout=sys.stderr, check=True, timeout=150)
+
+
+def offline():
+    demo = EnterpriseDemo()
+    asyncio.run(demo.execute(demo.payment_jti))
+    bundle = demo.ledger.export_bundle()
+    signers, keys = witnesses()
+    policy = dict(trusted_witness_keys=keys, min_quorum=2, expected_log_id="proof")
+    package = dict(profile="adae-witnessed-evidence/1", bundle=bundle, leaf_index=0, proof=[],
+                   checkpoint=create_witness_checkpoint(log_id="proof", records=[bundle], witness_signers=signers))
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, data in [('bundle', bundle), ('export', package), ('policy', policy)]:
+            Path(tmp, name).write_text(json.dumps(data))
+        for args, authenticated in [(['--consistency-only', 'bundle'], False), (['--trust', 'policy', 'export'], True)]:
+            result = json.loads(subprocess.check_output(['adae-verify-evidence', *args], cwd=tmp, timeout=15))
+            assert result['valid'] and result['authenticated'] is authenticated and result['receipt_count'] > 0
+    samples = []
+    for _ in range(100):
+        start = time.perf_counter_ns()
+        assert verify_witnessed_evidence(package, **policy)['authenticated']
+        samples.append((time.perf_counter_ns()-start)/1e6)
+    return {f'p{p}_ms': sorted(samples)[math.ceil(p)-1] for p in (50, 95, 99)}
+
+
+def generated():
+    count = 0
+
+    @settings(max_examples=10000, derandomize=True, deadline=500)
+    @given(st.tuples(st.integers(-(2**53-1), 2**53-1), st.text(max_size=100)))
+    def check(pair):
+        nonlocal count
+        value = list(pair)
+        assert parse_json_strict(canonicalize_json(value)) == value
+        count += 1
+    check()
+    assert count == 10000
+    return count
+
+
+def main():
+    start = time.monotonic()
+    report = dict(commit=os.environ['ADAE_SHA'], python=platform.python_version(),
+                  packages={d.metadata['Name']: d.version for d in distributions()},
+                  setup_seconds=int(os.environ['SETUP_SECONDS']), checks={},
+                  untested=['combined SPIRE/CA rollover, PostgreSQL and revocation soak',
+                            'socket/FD leak counts', 'CRL faults and SPIRE agent loss',
+                            'malformed-input fuzz coverage of all five requested parser families'])
+    for name, call in [
+        ('postgres_version', lambda: pg_version()),
+        ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
+        ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py')),
+        ('offline_verification_latency', offline), ('jcs_valid_round_trips', generated),
+    ]:
+        try:
+            result = call()
+            report['checks'][name] = dict(status='pass', result=result)
+        except Exception as exc:
+            report['checks'][name] = dict(status='fail', error=f'{type(exc).__name__}: {exc}')
+    report['measurement_seconds'] = time.monotonic()-start
+    print(json.dumps(report, indent=2))
+    return int(any(v['status'] == 'fail' for v in report['checks'].values()))
+
+
+def pg_version():
+    with psycopg.connect(os.environ['ADA_TEST_DATABASE_URL']) as db:
+        version = db.execute('show server_version').fetchone()[0]
+        assert version.startswith('17.')
+        return version
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -233,3 +233,19 @@ async def test_delegation_deadline_enforced_before_side_effect():
     outcome = await demo.execute(demo.payment_jti)
     assert outcome["status"] == "failed"
     assert demo.ledger.payment_executor.operation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_executor_timeout_after_call_is_indeterminate_and_blocks_replay(monkeypatch):
+    demo = EnterpriseDemo()
+    calls = []
+
+    async def timeout(**kwargs):
+        calls.append(kwargs["idempotency_key"])
+        raise TimeoutError("missing downstream acknowledgement")
+
+    monkeypatch.setattr(demo.ledger.payment_executor, "execute", timeout)
+    assert (await demo.execute(demo.payment_jti))["status"] == "indeterminate"
+    with pytest.raises(ReplayDetected):
+        await demo.execute(demo.payment_jti)
+    assert len(calls) == 1
