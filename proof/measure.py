@@ -22,7 +22,6 @@ from ada_ledger.http_signatures import verify_http_message, HttpSignatureError
 from ada_ledger.interop import verify_jwt_svid, InteropCredentialError
 from hypothesis import given, settings, strategies as st
 from test_transparency import witnesses
-import soak
 
 from ada_ledger.canonical_json import canonicalize_json, parse_json_strict
 from ada_ledger.demo import EnterpriseDemo
@@ -89,6 +88,7 @@ def generated():
 
 
 def main():
+    import soak
     start = time.monotonic()
     report = dict(commit=os.environ['ADAE_SHA'], python=platform.python_version(),
                   packages={d.metadata['Name']: d.version for d in distributions()},
@@ -101,7 +101,7 @@ def main():
         ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
         ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py','tests/test_attested_authorization.py','tests/test_interop.py','tests/test_canonical_json.py')),
         ('postgres_soak', lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
-        ('offline_verification_latency', offline), ('generated_parser_checks', generated),
+        ('offline_verification_latency', lambda: json.loads(os.environ['OFFLINE_RESULT'])), ('generated_parser_checks', generated),
     ]:
         try:
             result = call()
@@ -121,4 +121,7 @@ def pg_version():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if sys.argv[1:] == ["--offline"]:
+        print(json.dumps(offline()))
+    else:
+        sys.exit(main())
