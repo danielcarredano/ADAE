@@ -1,0 +1,34 @@
+{
+  "client_result": {
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "expected_detail": "outbound SPIFFE mTLS request failed",
+    "expected_tls_rejection": "SpiffeX509OutboundError",
+    "revocation_enforced": true,
+    "revoked_peer_rejected_during_tls": true,
+    "role": "client",
+    "status": "passed"
+  },
+  "crl_issuer_matches_leaf_issuer": true,
+  "crl_number": 2,
+  "crl_sha256": "832d5fd41bc9b06726975944b374d22eb5d7630c4ee36de0d225f11694e757c5",
+  "crl_signature_verified": true,
+  "crls_in_workload_api_response": 0,
+  "provider": "SPIRE v1.16.0 local X.509 CA in disposable lab",
+  "revocation_delivery": "PemFileX509CrlProvider",
+  "revoked_svid_serial": "53424494471973545175657507051598368507",
+  "schema_version": "adae.live-spire-crl-revocation-evidence.v1",
+  "security_assertion": "the outbound TLS handshake failed before any HTTP request was delivered to the server",
+  "server_result": {
+    "crls_published_by_workload_api": 0,
+    "expected_reason": "client rejected the server certificate during TLS handshake",
+    "no_http_request_reached_server": true,
+    "role": "server",
+    "server_certificate_serial": "53424494471973545175657507051598368507",
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "status": "passed",
+    "trust_bundle_generation": 1,
+    "trust_bundle_root_count": 1
+  },
+  "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+  "status": "passed"
+}

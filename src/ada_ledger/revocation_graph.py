@@ -116,15 +116,19 @@ def compute_revocation_cascade(
             "passport", "delegation", "agent_key", "issuer_key", "executor_key",
             "organization_key", "principal_approval_key", "authority_source_key",
             "workload_identity_issuer_key", "trust_anchor_key",
+            "key", "principal", "issuer", "workload", "executor", "certificate",
         }:
             raise RevocationGraphError("revocation subject_type is invalid")
         if not isinstance(reason, str) or not reason:
             raise RevocationGraphError("revocation reason_code is invalid")
         if isinstance(effective, bool) or not isinstance(effective, int) or effective < 0:
             raise RevocationGraphError("revocation effective_at must be a non-negative integer")
-        if effective > now_epoch:
-            raise RevocationGraphError("future-effective revocation must not be evaluated as active")
         seen_jtis.add(jti)
+        if effective > now_epoch:
+            # L8: a signed future-effective revocation is not yet active. It must
+            # not take down evaluation of the whole graph; it is simply ignored
+            # until its effective time.
+            continue
         target = _digest(event["subject_digest"], "revocation subject_digest")
         if subject_type == "delegation":
             directly_affected = {target} if target in parents else set()

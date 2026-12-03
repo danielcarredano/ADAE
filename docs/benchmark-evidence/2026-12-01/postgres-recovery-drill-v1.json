@@ -1,0 +1,102 @@
+{
+  "backup_bytes": 202136,
+  "backup_seconds": 0.293,
+  "backup_sha256": "7317c45d0a29a38ab3e2d6d8c589015ab42d0aba96a104b3123f51a2c0b52b5e",
+  "clean_bootstrap": {
+    "functions": 37,
+    "result": "passed",
+    "rls_policies": 32,
+    "tables": 32
+  },
+  "drill": "postgres-logical-backup-restore",
+  "evidence_version": "1.0",
+  "full_suite": {
+    "failed": 0,
+    "passed": 354,
+    "skipped": 0
+  },
+  "inventory_match": true,
+  "limitations": [
+    "single-node logical backup/restore only",
+    "not PITR or WAL replay",
+    "not a multi-region failover test",
+    "backup stored temporarily and removed after verification"
+  ],
+  "restore_seconds": 0.3157,
+  "restore_target_database": "adae_restore",
+  "restored_inventory": {
+    "function_count": 61,
+    "postgres_version_num": 170012,
+    "rls_policy_count": 15,
+    "row_counts": {
+      "auth.users": 26,
+      "public.ada_accepted_actions": 7,
+      "public.ada_action_execution_attempts": 1,
+      "public.ada_action_execution_events": 2,
+      "public.ada_action_receipt_context": 4,
+      "public.ada_attestation_objects": 0,
+      "public.ada_delegation_edges": 5,
+      "public.ada_delegation_usage": 7,
+      "public.ada_hop_receipts": 1,
+      "public.ada_merkle_leaves": 6,
+      "public.ada_request_nonces": 7,
+      "public.ada_responsibility_bindings": 1,
+      "public.ada_revocation_consumer_keys": 15,
+      "public.ada_revocation_consumers": 15,
+      "public.ada_revocation_delivery_acks": 14,
+      "public.ada_revocation_delivery_attempts": 40,
+      "public.ada_revocation_delivery_outbox": 18,
+      "public.ada_revocation_epochs": 21,
+      "public.ada_revocation_events": 21,
+      "public.ada_revocations": 1,
+      "public.ada_tenant_memberships": 1,
+      "public.ada_tenants": 25,
+      "public.ada_test_consumer_effects": 1,
+      "public.ada_verification_results": 7,
+      "public.ada_witness_checkpoints": 3
+    },
+    "table_count": 25
+  },
+  "result": "passed",
+  "source_and_target_distinct": true,
+  "source_database": "adae_source",
+  "source_inventory": {
+    "function_count": 61,
+    "postgres_version_num": 170012,
+    "rls_policy_count": 15,
+    "row_counts": {
+      "auth.users": 26,
+      "public.ada_accepted_actions": 7,
+      "public.ada_action_execution_attempts": 1,
+      "public.ada_action_execution_events": 2,
+      "public.ada_action_receipt_context": 4,
+      "public.ada_attestation_objects": 0,
+      "public.ada_delegation_edges": 5,
+      "public.ada_delegation_usage": 7,
+      "public.ada_hop_receipts": 1,
+      "public.ada_merkle_leaves": 6,
+      "public.ada_request_nonces": 7,
+      "public.ada_responsibility_bindings": 1,
+      "public.ada_revocation_consumer_keys": 15,
+      "public.ada_revocation_consumers": 15,
+      "public.ada_revocation_delivery_acks": 14,
+      "public.ada_revocation_delivery_attempts": 40,
+      "public.ada_revocation_delivery_outbox": 18,
+      "public.ada_revocation_epochs": 21,
+      "public.ada_revocation_events": 21,
+      "public.ada_revocations": 1,
+      "public.ada_tenant_memberships": 1,
+      "public.ada_tenants": 25,
+      "public.ada_test_consumer_effects": 1,
+      "public.ada_verification_results": 7,
+      "public.ada_witness_checkpoints": 3
+    },
+    "table_count": 25
+  },
+  "static_checks": {
+    "compileall": "passed",
+    "git_diff_check": "passed",
+    "ruff": "passed"
+  },
+  "target_was_empty": true
+}

@@ -14,7 +14,7 @@ def main(wheel):
             ("schemas", ".json"),
         ):
             sources = sorted((root / directory).glob(f"*{suffix}"))
-            prefix = f"ada_ledger/resources/{directory}/"
+            prefix = f"ada_ledger/sql/{directory}/"
             expected = [prefix + path.name for path in sources]
             actual = sorted(
                 name for name in archive.namelist()

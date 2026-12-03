@@ -1,0 +1,26 @@
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPYCACHEPREFIX=/tmp/pycache \
+    PYTEST_ADDOPTS="-p no:cacheprovider" \
+    HYPOTHESIS_STORAGE_DIRECTORY=/tmp/hypothesis \
+    RUFF_CACHE_DIR=/tmp/ruff-cache \
+    TMPDIR=/tmp \
+    HOME=/tmp \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/src
+
+WORKDIR /app
+COPY . /app
+
+RUN python -m pip install --upgrade pip==26.3 setuptools==84.2.1 \
+    && python -m pip install --no-cache-dir -e '.[test,host,spire]' ruff==0.17.6 \
+    && groupadd --gid 10001 adae-eval \
+    && useradd --uid 10001 --gid adae-eval --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin adae-eval \
+    && mkdir -p /tmp/pycache /tmp/hypothesis /tmp/ruff-cache \
+    && chown -R 10001:10001 /tmp/pycache /tmp/hypothesis /tmp/ruff-cache
+
+USER 10001:10001
+ENTRYPOINT ["python", "tools/security_engineer_eval.py"]

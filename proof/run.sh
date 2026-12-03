@@ -28,7 +28,7 @@ for ((i=0;i<60;i++)); do
   sleep 1
 done
 docker run --rm --network none --mount "source=$vol,target=/var/run/postgresql" \
-  -e ADA_TEST_DATABASE_URL='postgresql:///postgres?user=postgres&host=/var/run/postgresql' \
+  -e ADA_TEST_DATABASE_URL='postgresql://postgres@localhost/postgres?user=postgres&host=/var/run/postgresql' \
   -e "OFFLINE_RESULT=$offline_result" -e "ADAE_SHA=$sha" -e "SETUP_SECONDS=$((SECONDS-start))" \
   -i "$img" python proof/measure.py > "$scratch/result.json" || status=$?
 if [[ -s "$scratch/result.json" ]]; then

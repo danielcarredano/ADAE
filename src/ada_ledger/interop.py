@@ -164,7 +164,10 @@ def verify_jwt_svid(
     algorithm = header.get("alg")
     if not isinstance(algorithm, str) or algorithm not in _SPIFFE_JWT_ALGORITHMS:
         raise InteropCredentialError("JWT-SVID uses an unsupported signing algorithm")
-    if "typ" in header and header["typ"] not in ("JWT", "JOSE"):
+    token_type = header.get("typ")
+    if "typ" in header and (
+        not isinstance(token_type, str) or token_type not in {"JWT", "JOSE"}
+    ):
         raise InteropCredentialError("JWT-SVID typ must be JWT or JOSE")
     kid = header.get("kid")
     if kid is not None and (not isinstance(kid, str) or not kid):

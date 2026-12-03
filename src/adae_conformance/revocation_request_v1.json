@@ -1,0 +1,206 @@
+{
+  "suite_id": "adae.revocation-request.v1",
+  "protocol": "adae-conformance/revocation-request/1",
+  "version": 1,
+  "description": "Signed revocation request verification: tenant-wide authority, delegated subtree scope, key binding, freshness and malformed-input rejection.",
+  "cases": [
+    {
+      "id": "REQ-001",
+      "title": "Registered tenant authority request accepted",
+      "category": "positive",
+      "severity": "info",
+      "expected_decision": "accept",
+      "requirement": "A registered tenant revocation authority may sign a tenant-scoped request.",
+      "mutation": "tenant_valid"
+    },
+    {
+      "id": "REQ-002",
+      "title": "Unregistered tenant authority key rejected",
+      "category": "authority",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A tenant-wide request must verify under a currently trusted tenant authority key.",
+      "mutation": "tenant_unregistered_key"
+    },
+    {
+      "id": "REQ-003",
+      "title": "Tenant authority cannot attach a delegation scope chain",
+      "category": "scope",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Tenant authority requests carry a null scope-chain digest and no delegation chain.",
+      "mutation": "tenant_scope_digest"
+    },
+    {
+      "id": "REQ-004",
+      "title": "Delegated revoker may revoke a child delegation",
+      "category": "positive",
+      "severity": "info",
+      "expected_decision": "accept",
+      "requirement": "A delegation issuer may revoke a signed delegation in its delegated subtree.",
+      "mutation": "delegation_child"
+    },
+    {
+      "id": "REQ-005",
+      "title": "Delegated revoker may revoke a descendant principal",
+      "category": "positive",
+      "severity": "info",
+      "expected_decision": "accept",
+      "requirement": "A delegation issuer may revoke a descendant delegatee principal.",
+      "mutation": "delegation_descendant_principal"
+    },
+    {
+      "id": "REQ-006",
+      "title": "Delegated revoker may revoke a descendant signing key",
+      "category": "positive",
+      "severity": "info",
+      "expected_decision": "accept",
+      "requirement": "A delegation issuer may revoke a descendant delegatee signing key.",
+      "mutation": "delegation_descendant_key"
+    },
+    {
+      "id": "REQ-007",
+      "title": "Delegated revoker cannot revoke an ancestor delegation",
+      "category": "scope",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Delegated revocation authority cannot move upward beyond its own hop.",
+      "mutation": "delegation_ancestor"
+    },
+    {
+      "id": "REQ-008",
+      "title": "Delegated revoker cannot revoke its own principal",
+      "category": "scope",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A delegated revoker cannot revoke its own issuer principal.",
+      "mutation": "delegation_self_principal"
+    },
+    {
+      "id": "REQ-009",
+      "title": "Wrong hop signing key rejected",
+      "category": "authority",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A revocation request must be signed by the key delegated to the revoker at its exact chain hop.",
+      "mutation": "delegation_wrong_key"
+    },
+    {
+      "id": "REQ-010",
+      "title": "Tampered scope-chain digest rejected",
+      "category": "integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The request must bind the complete ordered signed delegation chain.",
+      "mutation": "delegation_scope_mismatch"
+    },
+    {
+      "id": "REQ-011",
+      "title": "Cross-tenant request rejected",
+      "category": "tenant-isolation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A request signed for one tenant cannot be evaluated in another tenant context.",
+      "mutation": "cross_tenant"
+    },
+    {
+      "id": "REQ-012",
+      "title": "Delegated authority cannot revoke tenant-only subject types",
+      "category": "scope",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Workloads, executors, certificates and tenant trust anchors require tenant authority.",
+      "mutation": "delegation_tenant_only_subject"
+    },
+    {
+      "id": "REQ-013",
+      "title": "Expired revocation request rejected",
+      "category": "freshness",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Expired signed requests are rejected before authorization is accepted.",
+      "mutation": "expired_request"
+    },
+    {
+      "id": "REQ-014",
+      "title": "Future-effective revocation request rejected",
+      "category": "freshness",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Future effective times beyond the configured 30-second skew are rejected.",
+      "mutation": "future_effective"
+    },
+    {
+      "id": "REQ-015",
+      "title": "Malformed subject digest rejected",
+      "category": "parser",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Subject digests must be lowercase 64-character SHA-256 hex.",
+      "mutation": "invalid_subject_digest"
+    },
+    {
+      "id": "REQ-016",
+      "title": "Malformed reason code rejected",
+      "category": "parser",
+      "severity": "medium",
+      "expected_decision": "reject",
+      "requirement": "Reason codes must be lowercase bounded identifiers.",
+      "mutation": "invalid_reason"
+    },
+    {
+      "id": "REQ-017",
+      "title": "Empty request JTI rejected",
+      "category": "parser",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Every signed revocation request requires a non-empty JTI.",
+      "mutation": "empty_jti"
+    },
+    {
+      "id": "REQ-018",
+      "title": "Expiry before issuance rejected",
+      "category": "freshness",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The signed request lifetime must be positive and no longer than 600 seconds.",
+      "mutation": "expiry_before_iat"
+    },
+    {
+      "id": "REQ-019",
+      "title": "Malformed compact JWS rejected",
+      "category": "parser",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "A revocation request must be a canonical three-segment compact JWS.",
+      "mutation": "malformed_jws"
+    },
+    {
+      "id": "REQ-020",
+      "title": "Tampered delegation chain rejected",
+      "category": "integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Every scope-chain envelope signature and parent binding must verify independently.",
+      "mutation": "tampered_chain"
+    },
+    {
+      "id": "REQ-021",
+      "title": "Tenant issuer must match registered authority subject",
+      "category": "authority",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The signed issuer claim must equal the subject stored on the active tenant revocation-authority anchor.",
+      "mutation": "tenant_issuer_mismatch"
+    },
+    {
+      "id": "REQ-022",
+      "title": "Oversized request JTI rejected",
+      "category": "parser",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Request JTI must fit the durable authorization table's 128-character limit.",
+      "mutation": "oversized_jti"
+    }
+  ]
+}

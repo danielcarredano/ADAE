@@ -174,4 +174,3 @@ GRANT EXECUTE ON FUNCTION public.ada_consume_action_bundle_v2(uuid,text,timestam
 REVOKE EXECUTE ON FUNCTION public.ada_consume_action_bundle(uuid,jsonb,jsonb,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 COMMENT ON FUNCTION public.ada_consume_action_bundle_v2(uuid,text,timestamptz,jsonb,jsonb,jsonb,jsonb)
 IS 'Atomic shared ledger commit after cryptographic verification; consumes one-time nonce, enforces persisted delegation ceilings, advances action chains and stores verification/audit evidence.';
-

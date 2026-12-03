@@ -203,6 +203,120 @@ async def test_execution_gateway_rejects_changed_spiiffe_identity_before_receipt
     assert demo.ledger.payment_executor.operation_count == 0
 
 
+@pytest.mark.asyncio
+async def test_workload_identity_change_after_claim_fails_before_adapter_side_effect():
+    demo = EnterpriseDemo()
+
+    class IdentityChangesOnSecondCheck:
+        def __init__(self):
+            self.calls = 0
+
+        async def get_verified_svid(self):
+            self.calls += 1
+            current = demo.gateway.executor_svid
+            if self.calls == 1:
+                return current
+            return replace(
+                current,
+                spiffe_id=replace(current.spiffe_id, path="/ns/untrusted/sa/attacker"),
+            )
+
+    provider = IdentityChangesOnSecondCheck()
+    demo.gateway.executor_svid_provider = provider
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "executor_identity_revalidation_failed"
+    assert provider.calls == 2
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_execution_gateway_with_cross_layer_enforcement_fails_before_adapter_without_identity():
+    demo = EnterpriseDemo()
+    demo.gateway.require_cross_layer_binding = True
+    outcome = await demo.execute(demo.payment_jti)
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "receipt_verification_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_distributed_replay_guard_receives_exact_delegation_binding_before_adapter():
+    demo = EnterpriseDemo()
+
+    class RecordingReplayGuard:
+        def __init__(self):
+            self.calls = []
+
+        async def claim_execution(self, **kwargs):
+            self.calls.append(kwargs)
+            return {"claim_id": "cloudflare-claim-test"}
+
+    guard = RecordingReplayGuard()
+    demo.gateway.replay_guard = guard
+
+    result = await demo.execute(demo.payment_jti)
+
+    action = demo.ledger.receipts[demo.payment_jti]["receipt_context"]["action_record_json"]
+    assert result["status"] == "succeeded"
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert len(guard.calls) == 1
+    assert guard.calls[0]["tenant_id"] == demo.principal.tenant_id
+    assert guard.calls[0]["action_jti"] == demo.payment_jti
+    assert guard.calls[0]["action_digest"] == action["action_digest"]
+    assert guard.calls[0]["delegation_digest"] == action["delegation_digest"]
+    assert guard.calls[0]["delegation_digests"] == demo.ledger.receipts[demo.payment_jti]["receipt_context"]["delegation_digests"]
+    assert guard.calls[0]["attempt_id"] == result["attempt_id"]
+    assert guard.calls[0]["principal_subject"] == demo.principal.subject
+    assert guard.calls[0]["oauth_client_id"] == demo.principal.client_id
+    assert guard.calls[0]["executor_id"] == demo.gateway.executor_id
+
+
+@pytest.mark.asyncio
+async def test_distributed_replay_guard_unavailable_fails_closed_before_adapter():
+    from ada_ledger.cloudflare_trust import CloudflareTrustUnavailable
+
+    demo = EnterpriseDemo()
+
+    class UnavailableReplayGuard:
+        async def claim_execution(self, **kwargs):
+            raise CloudflareTrustUnavailable("test-only unavailable")
+
+    demo.gateway.replay_guard = UnavailableReplayGuard()
+    outcome = await demo.gateway.execute(
+        principal=demo.principal,
+        action_jti=demo.payment_jti,
+        action_digest=demo.ledger.receipts[demo.payment_jti]["receipt_context"]["action_digest"],
+    )
+
+    assert outcome.status == "failed"
+    assert outcome.result["reason_code"] == "distributed_replay_claim_rejected"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_distributed_replay_conflict_fails_closed_before_adapter():
+    from ada_ledger.cloudflare_trust import CloudflareTrustReplayDetected
+
+    demo = EnterpriseDemo()
+
+    class ConflictingReplayGuard:
+        async def claim_execution(self, **kwargs):
+            raise CloudflareTrustReplayDetected("test-only conflict")
+
+    demo.gateway.replay_guard = ConflictingReplayGuard()
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "distributed_replay_claim_rejected"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
 def test_verified_witness_inclusion_authenticates_exact_export():
     from test_transparency import witnesses
 

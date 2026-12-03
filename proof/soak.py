@@ -1,145 +1,72 @@
-"""Paced synthetic ledger traffic. This measures database authorization, not mTLS."""
-
-import asyncio
-import math
-import os
-import time
+"""Run from the release checkout with PYTHONPATH=tests:src and a disposable migrated PostgreSQL database."""
+import asyncio, json, math, os, subprocess, time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
-
 import psycopg
-from test_postgres_concurrency import DSN, new_tenant
-
-from ada_ledger.canonical_json import sha256_json
+from test_request_path_postgres import Env, CONSUMER
+from adae_testkit import new_tenant, KeySigner, add_trust_anchor, register_consumer, RECEIPT_SIGNER, revoke, ack_all
+from ada_ledger.delegation import delegation_digest
 from ada_ledger.postgres import LedgerRejected, PostgresLedger
-
+from ada_ledger.request_path import RequestDenied
 
 async def run():
-    tenants = [new_tenant(), new_tenant()]
-    root, child = "a" * 64, "b" * 64
-    ledger = PostgresLedger(DSN)
-    before = len(os.listdir("/proc/self/fd"))
-    await ledger.open()
-    counts = Counter()
-    latency = []
-    cutoff = False
-    until = datetime.now(UTC) + timedelta(minutes=5)
-    consumer = "spiffe://example.org/ns/prod/adae-executor"
-
-    async def submit(i):
-        group = i % 2
-        jti = f"proof-{i}"
-        started_after = cutoff
-        start = time.perf_counter_ns()
+    dsn=os.environ['ADA_TEST_DATABASE_URL']
+    fds=lambda:len(os.listdir('/proc/self/fd'))
+    before=fds()
+    admin=PostgresLedger(dsn,receipt_signer=RECEIPT_SIGNER)
+    runtime=PostgresLedger(psycopg.conninfo.make_conninfo(dsn,options='-c role=service_role'),receipt_signer=RECEIPT_SIGNER,max_size=12)
+    await admin.open()
+    await runtime.open()
+    groups=[]
+    latency=[]
+    counts=Counter()
+    cut=False
+    async def submit(i,epoch):
+        group=i%2
+        env,chain=groups[group]
+        after=cut
+        start=time.perf_counter()
         try:
-            await ledger.consume_authorized_action(
-                tenant_id=tenants[group],
-                nonce=f"proof-nonce-{i:08}",
-                nonce_expires_at=until,
-                action={
-                    "expires_at": int(until.timestamp()),
-                    "dependency_digests": [root, child],
-                    "jti": jti,
-                    "agent_id": "agent:payments",
-                    "delegation_digest": child,
-                    "amount_minor": 1,
-                    "currency": "USD",
-                    "action": "payment:create",
-                    "resource": "proof",
-                },
-                delegations=[
-                    {
-                        "delegation_digest": root,
-                        "max_spend_minor": 20 if group else 6000,
-                        "currency": "USD",
-                    },
-                    {
-                        "delegation_digest": child,
-                        "max_spend_minor": 6000,
-                        "currency": "USD",
-                    },
-                ],
-                consumer_id=consumer,
-                revoked_digests=[root, child],
-                verification={
-                    "bundle_digest": sha256_json(jti),
-                    "profile_version": "proof",
-                    "trust_policy_version": "proof",
-                    "result_digest": sha256_json({}),
-                    "result_json": {},
-                    "spiffe_identity": {
-                        "spiffe_id": consumer,
-                        "svid_expires_at": int(until.timestamp()),
-                        "svid_audience": ["adae-mcp-executor"],
-                    },
-                },
-            )
-        except LedgerRejected as exc:
-            if group and "max_spend_minor ceiling exceeded" in str(exc.__cause__):
-                counts["budget_denied"] += 1
-            elif not group and "delegation nodes are revoked" in str(exc):
-                counts["revoked_denied"] += 1
-            else:
+            await env.accept(chain,amount=1,currency='USD',epoch=epoch)
+        except (LedgerRejected, RequestDenied) as exc:
+            if exc.reason != ('spend_ceiling_exceeded' if group else 'revoked'):
                 raise
+            counts[exc.reason]+=1
         else:
-            counts[["active_accepted", "budget_accepted"][group]] += 1
-            if not group and started_after:
-                raise AssertionError("accepted after revocation committed")
-        latency.append((time.perf_counter_ns() - start) / 1e6)
-
+            assert group or not after, 'accepted after ancestor revocation'
+            counts[('active','limited')[group]]+=1
+        latency.append((time.perf_counter()-start)*1000)
     try:
-        begin = time.monotonic()
+        for limit in [6000,20]:
+            tenant=new_tenant(dsn)
+            root=KeySigner('root-key')
+            add_trust_anchor(dsn,tenant,key_type='root_authority',subject='org:acme',jwk=root.public_jwk())
+            signer=await register_consumer(admin,tenant,CONSUMER)
+            env=Env(runtime,tenant,root,signer)
+            chain,_=env.chain(ceilings=[(6000,limit)]*3)
+            groups.append((env,chain))
+        start=time.monotonic()
         for batch in range(1200):
-            await asyncio.sleep(max(0, begin + batch / 10 - time.monotonic()))
-            work = [submit(batch * 5 + j) for j in range(5)]
-            if batch == 600:
-
-                async def revoke():
-                    nonlocal cutoff
-                    await ledger.append_revocation_event(
-                        tenant_id=tenants[0],
-                        expected_epoch=0,
-                        revoked_digest=root,
-                        reason_code="security_test",
-                        effective_at=datetime.now(UTC),
-                        event_digest=sha256_json(tenants[0]),
-                        signed_event="test-signed-revocation-event",
-                    )
-                    cutoff = True
-
-                work.append(revoke())
-            await asyncio.gather(*work)
-        await asyncio.sleep(max(0, begin + 120 - time.monotonic()))
-        elapsed = time.monotonic() - begin
+            await asyncio.sleep(max(0,start+batch/10-time.monotonic()))
+            if batch==600:
+                env,chain=groups[0]
+                await revoke(admin,env.tenant,delegation_digest(chain[0]))
+                await ack_all(admin,env.tenant,CONSUMER,env.ack)
+                cut=True
+            epochs=await asyncio.gather(*(runtime.get_revocation_epoch(tenant_id=env.tenant) for env,_ in groups))
+            await asyncio.gather(*(submit(i,epochs[i%2]) for i in range(batch*5,batch*5+5)))
+        await asyncio.sleep(max(0,start+120-time.monotonic()))
+        elapsed=time.monotonic()-start
+        assert counts==dict(active=1500,limited=20,revoked=1500,spend_ceiling_exceeded=2980),counts
+        with psycopg.connect(dsn) as db:
+            for (env,chain),accepted in zip(groups,[1500,20],strict=True):
+                assert db.execute('select count(*) from public.ada_accepted_actions where tenant_id=%s',(env.tenant,)).fetchone()==(accepted,)
+                assert db.execute('select calls,spend_minor from public.ada_delegation_usage where tenant_id=%s',(env.tenant,)).fetchall()==[(accepted,accepted)]*len(chain)
+            version=db.execute('show server_version').fetchone()[0]
     finally:
-        await ledger.close()
-    assert counts["budget_accepted"] == 20 and counts["budget_denied"] == 2980
-    assert counts["active_accepted"] >= 1500 and counts["revoked_denied"] >= 1497
-    with psycopg.connect(DSN) as db:
-        for tenant, key in zip(
-            tenants, ("active_accepted", "budget_accepted"), strict=True
-        ):
-            assert db.execute(
-                "SELECT calls,spend_minor FROM public.ada_delegation_usage WHERE tenant_id=%s AND delegation_digest=%s",
-                (tenant, root),
-            ).fetchone() == (counts[key], counts[key])
-            assert (
-                db.execute(
-                    "SELECT count(*) FROM public.ada_accepted_actions WHERE tenant_id=%s",
-                    (tenant,),
-                ).fetchone()[0]
-                == counts[key]
-            )
-    delta = len(os.listdir("/proc/self/fd")) - before
-    assert delta == 0, f"client FD delta: {delta}"
-    return {
-        "counts": counts,
-        "completed": len(latency),
-        "elapsed_s": elapsed,
-        "rate": len(latency) / elapsed,
-        "client_fd_delta": delta,
-        "latency_ms": {
-            f"p{p}": sorted(latency)[math.ceil(len(latency) * p / 100) - 1]
-            for p in (50, 95, 99)
-        },
-    }
+        await runtime.close()
+        await admin.close()
+    delta=fds()-before
+    assert delta==0,delta
+    latency.sort()
+    return dict(revision=os.environ["ADAE_SHA"],role='service_role',postgres=version,requests=len(latency),duration_s=elapsed,rate=len(latency)/elapsed,counts=counts,client_fd_delta=delta,latency_ms={f'p{p}':latency[math.ceil(len(latency)*p/100)-1] for p in [50,95,99]},scope='signed v4 acceptance; synthetic workload identity; no mTLS or CA rollover')
+

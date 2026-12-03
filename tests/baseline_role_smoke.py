@@ -144,7 +144,7 @@ def main():
     tenant = new_tenant()
     legacy = seed_legacy_receipt(tenant)
     with psycopg.connect(DSN, autocommit=True) as db:
-        db.execute((root / "migrations/202612030001_receipt_authority.sql").read_text())
+        db.execute((root / "database/legacy/0.18/202612030001_receipt_authority.sql").read_text())
     runtime_dsn = make_conninfo(DSN, options="-c role=service_role")
     asyncio.run(verify_legacy_receipt(runtime_dsn, tenant, legacy))
     exercise_execution_role(runtime_dsn)

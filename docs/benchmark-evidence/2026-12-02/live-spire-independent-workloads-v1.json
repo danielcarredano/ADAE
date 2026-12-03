@@ -1,0 +1,62 @@
+{
+  "environment": {
+    "client_process_uid": 2202,
+    "customer_or_hosted_systems_used": false,
+    "server_process_uid": 2201,
+    "temporary_lab_removed_after_run": true,
+    "trust_domain": "example.org",
+    "type": "disposable local SPIRE server and agent"
+  },
+  "generated_at": "2026-12-02T14:43:31+00:00",
+  "limitations": {
+    "ca_rollover_in_this_run": false,
+    "live_spire_crl_publication_or_revocation_tested": false,
+    "workload_api_crls_published": 0
+  },
+  "release_archive": {
+    "name": "spire-1.16.0-linux-amd64-musl.tar.gz",
+    "sha256": "7bcf5e167151a1fc58293768462b44e155ba8784214582aefa6adf18c633d1d5",
+    "sha256_verified_before_execution": true
+  },
+  "run": {
+    "client": {
+      "body": "ADAE-LIVE-SPIRE-INDEPENDENT-WORKLOADS-OK",
+      "client_certificate_fingerprint": "14f9f037ecd5d7a6cbb9aa941e0c739c6706cdb8a48b462b7c71519f07f6342c",
+      "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "http_status": 200,
+      "identity_generation": 1,
+      "peer_certificate_sha256": "83c004fc4345abdd3e2ae986ce433e32425e592fa5c2fea41b931d297a9d1ec2",
+      "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "role": "client",
+      "status": "passed"
+    },
+    "client_exit_code": 0,
+    "client_process_uid": 2202,
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "crl_file": null,
+    "expected_revocation_test": false,
+    "identity_provider": "official SPIRE Workload API",
+    "same_identity_used_for_both_roles": false,
+    "schema_version": "adae.live-spire-outbound.v1",
+    "server": {
+      "crls_published_by_workload_api": 0,
+      "http_request_received_after_peer_verification": true,
+      "role": "server",
+      "server_certificate_serial": "302307069513987000025583187293218971563",
+      "server_certificate_sha256": "83c004fc4345abdd3e2ae986ce433e32425e592fa5c2fea41b931d297a9d1ec2",
+      "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "status": "passed",
+      "trust_bundle_generation": 1,
+      "trust_bundle_root_count": 1,
+      "verified_client_certificate_serial": "312058925906160750162259283642883696650",
+      "verified_client_certificate_sha256": "14f9f037ecd5d7a6cbb9aa941e0c739c6706cdb8a48b462b7c71519f07f6342c",
+      "verified_client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+    },
+    "server_exit_code": 0,
+    "server_process_uid": 2201,
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "status": "passed"
+  },
+  "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
+  "spire_version": "1.16.0"
+}

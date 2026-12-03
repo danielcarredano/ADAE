@@ -1,0 +1,27 @@
+{
+  "archive_sha256_check": "passed against official published checksum file",
+  "date": "2026-12-01",
+  "implementation": "SPIRE v1.16.0 official release archive",
+  "jwt_svid": {
+    "audience": [
+      "adae-live-integration"
+    ],
+    "key_id": "gyBFll99nf2bPBcLf5YrzY7qqvFyx8zh",
+    "status": "passed"
+  },
+  "limits": [
+    "No CRL was published in the SPIRE test configuration.",
+    "No production/customer trust domain was used.",
+    "No live CA redaction, renewal, or certificate revocation event was performed."
+  ],
+  "server_and_agent": "disposable local SPIRE server and agent; join-token bootstrap for test only",
+  "workload_spiffe_id": "spiffe://example.org/ns/production/sa/adae-gateway",
+  "x509_svid": {
+    "bundle_generation": 1,
+    "chain_length": 1,
+    "crl_count": 0,
+    "status": "passed",
+    "svid_generation": 1,
+    "trust_anchor_count": 1
+  }
+}

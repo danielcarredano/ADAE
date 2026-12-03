@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude"
+     version="3"
+     docName="draft-adae-agent-delegation-attestation-00"
+     category="info"
+     ipr="trust200902"
+     submissionType="independent">
+  <front>
+    <title abbrev="Agent Delegation Attestation">Agent Delegation Attestation and Cascading Revocation</title>
+    <author fullname="ADAE Project Contributors">
+      <organization>ADAE Project</organization>
+    </author>
+    <date day="2" month="December" year="2026"/>
+    <area>Security</area>
+    <workgroup>Individual Submission</workgroup>
+    <keyword>agent identity</keyword>
+    <keyword>delegation</keyword>
+    <keyword>SPIFFE</keyword>
+    <keyword>revocation</keyword>
+    <keyword>provenance</keyword>
+    <abstract>
+      <t>This document specifies a composable profile for cryptographically verifiable delegation by software agents. It binds a multi-hop, monotonically attenuated application authority chain to an authenticated workload identity and a proof of possession by the terminal delegatee. It also defines scoped cascading revocation with ordered freshness acknowledgements, signed action receipts, independently witnessed transparency evidence, and an optional two-party responsibility statement for cross-organization delegation. The profile is designed to consume workload identities such as SPIFFE IDs and SVIDs without changing the SPIFFE Workload API <xref target="SPIFFE"/>. It describes a protocol proposal and reference profile; it does not claim IETF or SPIFFE adoption, certification, or production interoperability.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction">
+      <name>Introduction</name>
+      <t>Software agents increasingly invoke tools and services on behalf of users, organizations, and other agents. A network credential can identify the workload presenting a request, while an application credential can describe the authority delegated to that workload. Neither credential alone establishes that the requested operation is within the delegator's authority, that the presenter is the final delegatee, or that no ancestor in the delegation path has been revoked.</t>
+      <t>This document defines a composable protocol profile with two security layers:</t>
+      <ol>
+        <li><t>The network and workload layer authenticates the calling workload. A deployment can use mutually authenticated TLS and a SPIFFE ID carried by an X.509-SVID. A JWT-SVID can provide an additional workload assertion.</t></li>
+        <li><t>The application delegation layer verifies the authority chain, its scope and limits, and a short-lived proof of possession from the terminal delegatee. The resulting request binding ties the workload, application principal, exact action, resource, audience, tenant, and delegation chain together.</t></li>
+      </ol>
+      <t>The profile additionally defines how revocation is authorized and propagated through a delegation graph, how a relying party rejects stale revocation state, and how an accepted action can be independently checked after the fact. A deployment MAY implement only a subset of the profiles, but it MUST identify the exact profiles and policy it supports. A feature MUST NOT be assumed to be present merely because another component supports it.</t>
+      <t>This document does not replace SPIFFE, SPIRE, OAuth, JSON Web Signature (JWS), HTTP Message Signatures, or COSE. It specifies an application authorization protocol that can consume existing workload and token credentials. In particular, a SPIFFE ID is an input to the network/application binding; the protocol does not redefine SPIFFE ID syntax, SVID issuance, federation, or the Workload API.</t>
+      <section anchor="conventions">
+        <name>Conventions and Terminology</name>
+        <t>The key words <bcp14>MUST</bcp14>, <bcp14>MUST NOT</bcp14>, <bcp14>REQUIRED</bcp14>, <bcp14>SHOULD</bcp14>, <bcp14>SHOULD NOT</bcp14>, <bcp14>RECOMMENDED</bcp14>, <bcp14>NOT RECOMMENDED</bcp14>, <bcp14>MAY</bcp14>, and <bcp14>OPTIONAL</bcp14> are to be interpreted as described in BCP 14 <xref target="RFC2119"/> <xref target="RFC8174"/> when, and only when, they appear in all capitals.</t>
+        <dl>
+          <dt>Delegator</dt><dd><t>A principal that grants a bounded subset of its authority to another principal.</t></dd>
+          <dt>Delegatee</dt><dd><t>A principal receiving delegated authority. The terminal delegatee is the final principal in a verified chain.</t></dd>
+          <dt>Delegation envelope</dt><dd><t>A signed JSON object carrying one authority grant.</t></dd>
+          <dt>Delegation chain</dt><dd><t>An ordered list of envelopes, beginning at a trusted root and ending at the terminal delegatee.</t></dd>
+          <dt>Relying party</dt><dd><t>The service that verifies the caller and decides whether to accept the exact action.</t></dd>
+          <dt>Workload identity</dt><dd><t>An authenticated service identity, such as a SPIFFE ID proven through a validated SVID and transport connection.</t></dd>
+          <dt>Revocation epoch</dt><dd><t>A tenant-scoped monotonically increasing sequence number identifying the current durable revocation state.</t></dd>
+          <dt>Action receipt</dt><dd><t>A signed statement binding one accepted action to its tenant, chain, request, consumer, and revocation state.</t></dd>
+        </dl>
+        <t>JCS(x) denotes UTF-8 serialization of JSON value x using the JSON Canonicalization Scheme (JCS) <xref target="RFC8785"/>. b64u(x) denotes unpadded base64url encoding as specified in <xref target="RFC4648"/>. SHA256hex(x) denotes the lowercase hexadecimal SHA-256 digest of byte string x.</t>
+      </section>
+    </section>
+
+    <section anchor="architecture">
+      <name>Protocol Architecture and Trust Boundaries</name>
+      <t>A relying party evaluates one request across the following trust boundaries:</t>
+      <ol>
+        <li><t>Authenticate the network peer. Validate the TLS certificate path against configured trust anchors; enforce the expected trust domain and workload policy. When mTLS is required, obtain the peer identity from authenticated TLS state, not from caller-supplied headers.</t></li>
+        <li><t>Validate application credentials. If an OAuth access token or JWT-SVID is presented, validate its signature, issuer, audience, lifetime, and applicable claim policy against configured trust anchors.</t></li>
+        <li><t>Verify the application delegation chain from a tenant-scoped trusted root key. Recompute all envelope digests and enforce parent linkage, scope, validity, and attenuation.</t></li>
+        <li><t>Verify terminal delegatee proof of possession for the exact tenant, action, resource, audience, and ordered chain. Bind the proof to the transport certificate when certificate confirmation is required.</t></li>
+        <li><t>Check the current revocation epoch, consumer acknowledgement, revocation history integrity, and every applicable delegation and identity dependency. Reject if state is stale or unavailable.</t></li>
+        <li><t>Atomically consume the request nonce or unique identifier, enforce budgets and limits, and persist the accepted action and receipt before allowing a downstream side effect.</t></li>
+      </ol>
+      <t>The tenant identity MUST be derived from an authenticated workload-to-tenant mapping or another explicitly configured trust relationship. A tenant identifier supplied in an untrusted request body MUST NOT be treated as proof of membership. If an access token contains a tenant claim, it MUST agree with the independently derived tenant.</t>
+      <t>Failure to complete any required check MUST fail closed. A network identity alone does not grant application authority. A valid application chain alone does not prove who is presenting it, whether it is revoked, or whether an action has already been accepted.</t>
+    </section>
+
+    <section anchor="delegation-envelope">
+      <name>Application Delegation Envelope</name>
+      <section anchor="envelope-structure">
+        <name>Envelope and Payload</name>
+        <t>A version 1 delegation envelope is a JSON object with exactly two members: payload and signature. Unknown or missing members MUST cause rejection. The signature member is the unpadded base64url encoding of a 64-octet Ed25519 signature over JCS(payload). The signature algorithm is fixed by the profile version; an envelope has no caller-selectable algorithm header.</t>
+        <t>The payload is a JSON object with exactly the following 18 members:</t>
+        <table anchor="delegation-payload-fields">
+          <name>Delegation payload members</name>
+          <thead><tr><th>Member</th><th>Type</th><th>Meaning and constraint</th></tr></thead>
+          <tbody>
+            <tr><td><tt>version</tt></td><td>string</td><td><t>Exactly adae-delegation/1.</t></td></tr>
+            <tr><td><tt>id</tt></td><td>string</td><td><t>Non-empty delegation identifier, unique within the chain.</t></td></tr>
+            <tr><td><tt>root_id</tt></td><td>string</td><td><t>Non-empty root delegation-tree identifier, identical at every hop.</t></td></tr>
+            <tr><td><tt>parent_digest</tt></td><td>string or null</td><td><t>Null at the root; otherwise the SHA-256 digest of the complete immediately preceding envelope.</t></td></tr>
+            <tr><td><tt>hop</tt></td><td>integer</td><td><t>Zero-based position in the ordered chain.</t></td></tr>
+            <tr><td><tt>issuer</tt></td><td>string</td><td><t>Non-empty delegating principal.</t></td></tr>
+            <tr><td><tt>issuer_key_id</tt></td><td>string</td><td><t>Key identifier of the signing key.</t></td></tr>
+            <tr><td><tt>delegatee</tt></td><td>string</td><td><t>Non-empty receiving principal; MUST differ from issuer.</t></td></tr>
+            <tr><td><tt>audience</tt></td><td>array of strings</td><td><t>Non-empty set of exact, case-sensitive service identifiers; no duplicates.</t></td></tr>
+            <tr><td><tt>actions</tt></td><td>array of strings</td><td><t>Non-empty set of exact, case-sensitive action identifiers; no duplicates.</t></td></tr>
+            <tr><td><tt>resources</tt></td><td>array of strings</td><td><t>Non-empty set of exact, case-sensitive resource identifiers; no duplicates.</t></td></tr>
+            <tr><td><tt>not_before</tt></td><td>integer</td><td><t>Inclusive Unix time in seconds.</t></td></tr>
+            <tr><td><tt>expires_at</tt></td><td>integer</td><td><t>Exclusive Unix time in seconds; greater than not_before.</t></td></tr>
+            <tr><td><tt>max_hops</tt></td><td>integer</td><td><t>Largest hop index at which the authority can be exercised.</t></td></tr>
+            <tr><td><tt>max_calls</tt></td><td>integer</td><td><t>Maximum number of accepted actions under this delegation.</t></td></tr>
+            <tr><td><tt>max_spend_minor</tt></td><td>integer</td><td><t>Maximum cumulative spend in minor units of currency.</t></td></tr>
+            <tr><td><tt>currency</tt></td><td>string</td><td><t>Three uppercase ASCII letters.</t></td></tr>
+            <tr><td><tt>delegatee_signing_key</tt></td><td>object</td><td><t>Ed25519 public JWK authorized to sign any child delegation.</t></td></tr>
+          </tbody>
+        </table>
+        <t>Integer fields MUST be non-negative JSON integers no greater than 2^53 - 1. Boolean, fractional, exponent-form, string, or out-of-range values MUST be rejected. A relying party enforcing budgets MUST interpret amount values as integer minor units and MUST NOT silently round or truncate them.</t>
+      </section>
+      <section anchor="delegation-keys">
+        <name>Delegation Keys and Signature Input</name>
+        <t>Every delegation signing key MUST be an Ed25519 public JWK using exactly the members kty, crv, kid, and x, with values OKP, Ed25519, a non-empty key identifier, and the unpadded base64url encoding of the 32-octet public key. Private key material or unrecognized members MUST cause rejection. JWK key identifiers SHOULD be opaque and SHOULD NOT disclose account identifiers or key storage locations.</t>
+        <t>The signature input is the UTF-8 byte sequence JCS(payload). The signature MUST use pure Ed25519 as specified in <xref target="RFC8032"/>. Ed25519ph and Ed25519ctx are not interchangeable with this profile. Implementations MUST reject non-canonical base64url encodings and signatures that do not decode to exactly 64 octets.</t>
+      </section>
+      <section anchor="delegation-digest">
+        <name>Parent Binding and Digests</name>
+        <t>The delegation digest is SHA256hex(JCS(envelope)), where envelope includes both payload and signature. Each non-root payload MUST set parent_digest to the digest of the immediately preceding complete envelope. This prevents a child envelope from being transplanted into a different chain or from being bound only to an unsigned payload.</t>
+        <t>The first envelope MUST have hop equal to zero and a null parent digest. Every subsequent envelope MUST increment hop by one, use the previous envelope's delegatee as its issuer, use the key delegated by that parent as its signing key, and retain the same root identifier.</t>
+      </section>
+      <section anchor="attenuation">
+        <name>Monotonic Attenuation and Depth</name>
+        <t>For every child C and its direct parent P, the following MUST hold:</t>
+        <ul>
+          <li><t>set(C.audience) is a subset of set(P.audience);</t></li>
+          <li><t>set(C.actions) is a subset of set(P.actions);</t></li>
+          <li><t>set(C.resources) is a subset of set(P.resources);</t></li>
+          <li><t>C.not_before is greater than or equal to P.not_before, and C.expires_at is less than or equal to P.expires_at;</t></li>
+          <li><t>C.max_hops is less than or equal to P.max_hops;</t></li>
+          <li><t>C.max_calls is less than or equal to P.max_calls;</t></li>
+          <li><t>C.max_spend_minor is less than or equal to P.max_spend_minor; and</t></li>
+          <li><t>C.currency equals P.currency.</t></li>
+        </ul>
+        <t>At every hop, including the root, the current hop index MUST be no greater than that envelope's max_hops, and the requested audience, action, and resource MUST be authorized by that envelope. Thus effective authority is the intersection of the authority at every hop. A relying party MUST count every accepted call and amount against every delegation in the chain so that sibling delegations cannot collectively exceed an ancestor's limit.</t>
+        <t>The hardened request profile defined by this document permits between one and sixteen envelopes, inclusive. A relying party implementing that profile MUST enforce the same bound at every acceptance layer, including any database acceptance function. A standalone chain verifier MAY expose a lower configured maximum, but it MUST NOT cause the request path to exceed sixteen envelopes.</t>
+      </section>
+      <section anchor="chain-verification">
+        <name>Chain Verification</name>
+        <t>The relying party MUST obtain trusted root keys and the expected root issuer out of band, scoped to the authenticated tenant. It MUST NOT trust a root key supplied only by the request or chain. It MUST verify every envelope signature before using that envelope's authority, check the root and parent bindings, reject duplicate delegation identifiers and principal cycles, validate each validity interval, and enforce every attenuation rule. A prefix of a chain authorizes only the prefix's final delegatee; it MUST NOT be used to authorize a different principal.</t>
+        <t>After chain verification, the relying party MUST evaluate the requested audience, action, and resource against every envelope. The terminal delegatee is the delegatee in the final verified payload, and its public key is the final payload's delegatee signing key.</t>
+      </section>
+    </section>
+
+    <section anchor="workload-binding">
+      <name>Network Identity and Application Request Binding</name>
+      <section anchor="workload-authentication">
+        <name>Workload Authentication</name>
+        <t>When the workload-authentication profile is enabled, the relying party MUST authenticate the transport peer using mutually authenticated TLS and validate the certificate chain against configured trust anchors. The resulting peer SPIFFE ID MUST be read from authenticated TLS state, not from a forwarded header. The relying party MUST enforce an allowlist or equivalent trust-domain policy for the peer. A SPIFFE JWT-SVID, when used, MUST be cryptographically verified and its subject MUST equal the authenticated peer identity.</t>
+        <t>This document does not prescribe SPIRE registration entries, SVID issuance policy, trust-bundle distribution, certificate revocation distribution, or federation operations. Those remain the responsibility of the workload identity system and deployment.</t>
+      </section>
+      <section anchor="token-binding">
+        <name>Application Credential Binding</name>
+        <t>An OAuth access token, when presented, MUST be validated for signature, issuer, audience, expiration, and applicable client/subject policy. If the relying party requires certificate-bound tokens, the token's cnf.x5t#S256 value MUST equal the SHA-256 thumbprint of the certificate authenticated on the current TLS connection, as in <xref target="RFC8705"/>. A tenant claim in the token, if present, MUST match the tenant derived from the authenticated workload mapping.</t>
+        <t>The terminal delegatee MUST equal the transport peer SPIFFE ID or a workload identity explicitly registered for that principal. If an access-token subject is present, it MUST identify the terminal delegatee or the authenticated peer workload according to local policy. A deployment MUST NOT treat an unverified token payload as identity evidence.</t>
+      </section>
+      <section anchor="delegatee-pop">
+        <name>Terminal Delegatee Proof of Possession</name>
+        <t>The terminal delegatee proves possession of the Ed25519 key named by the terminal delegation using a compact JWS with the exact protected header members alg=EdDSA, kid equal to the terminal key identifier, and typ=adae-delegatee-pop+jws. The payload profile is adae-delegatee-pop/1 and has exactly the members profile, aud, tenant_id, request_digest, cnf, jti, iat, and exp.</t>
+        <t>The JWS protected header and payload MUST use JCS before base64url encoding and signing. The request digest is SHA-256 over JCS of the tenant, action, resource, audience, amount in minor units, currency, digest of the canonicalized action parameters, and ordered delegation digests. The proof's audience and tenant MUST match independently derived values. The proof JTI MUST be unique and MUST be consumed atomically with request acceptance. The proof MUST expire within the configured lifetime; the reference profile defaults to sixty seconds and allows no more than five seconds of future issue-time skew. When certificate binding is required, cnf.x5t#S256 MUST match the authenticated transport certificate.</t>
+        <t>The resulting verified request-binding evidence has profile adae-request-binding/1 and binds the tenant, transport SPIFFE ID, certificate thumbprint, application principal, delegatee-key thumbprint, proof method and nonce, token subject, and binding digest. A proof copied to another tenant, action, resource, audience, chain, or transport certificate MUST be rejected.</t>
+      </section>
+      <section anchor="http-signatures">
+        <name>HTTP Message Signatures</name>
+        <t>A deployment using HTTP message signatures MUST verify the exact transmitted message components required by its policy, including the request target and body digest. A message body MUST NOT be parsed and reserialized before verifying a signature over the transmitted bytes. Replay prevention still requires a one-time request identifier or nonce and a bounded validity interval; a valid signature alone is not a replay defense. See <xref target="RFC9421"/>.</t>
+      </section>
+    </section>
+
+    <section anchor="request-acceptance">
+      <name>Atomic Request Acceptance and Execution</name>
+      <t>All request adapters MUST converge on one tenant-scoped acceptance operation. The acceptance operation MUST re-derive, rather than trust from caller input, delegation digests, ceilings, action/resource/audience authorization, and the revocation dependency set. It MUST check the current durable revocation epoch and complete consumer acknowledgements, validate the one-time nonce and its expiry, and enforce call and spend ceilings across every ancestor under a serialization boundary that prevents concurrent overrun.</t>
+      <t>For the hardened request profile, the caller's observed epoch MUST equal the current durable epoch. The default maximum observation age is five seconds; a deployment MAY configure a stricter bound. The reference SQL acceptance boundary permits a configured maximum no greater than sixty seconds. A relying party MUST reject missing, stale, future-dated beyond allowed skew, or inconsistent revocation history.</t>
+      <t>Acceptance MUST atomically consume the replay identifier and persist the action, relevant delegation digests, revocation epoch, execution deadline, and receipt. The downstream operation MUST NOT be invoked before a durable acceptance claim exists. Execution MUST re-check the stored validity deadline and revocation dependencies immediately before a side effect. A lost acknowledgement MUST be reconciled against the durable action identifier and MUST NOT cause a duplicate downstream effect. Exactly-once execution across an arbitrary external API is not guaranteed by this protocol; downstream systems MUST support idempotency or reconciliation.</t>
+    </section>
+
+    <section anchor="revocation">
+      <name>Scoped Cascading Revocation</name>
+      <section anchor="revocation-request">
+        <name>Authorized Revocation Request</name>
+        <t>A revocation request is a compact JWS with protected header exactly alg=EdDSA, kid, and typ=adae-revocation-request+jws. Its payload profile is adae-revocation-request/1 and contains exactly profile, tenant_id, jti, iss, authority, subject_type, subject_digest, reason_code, effective_at, scope_chain_digest, iat, and exp. The JWS protected header and payload MUST be JCS canonicalized. The subject digest MUST be lowercase hexadecimal SHA-256.</t>
+        <t>A tenant revocation authority is a key registered as active for the tenant and may revoke any supported subject in that tenant. A delegation revocation authority MUST be an issuer in a verified delegation scope chain, MUST sign with the key authorized for that issuer, and MUST be limited to its own delegation subtree. A delegation authority MUST NOT revoke an ancestor, an unrelated sibling, a workload, an executor, a certificate, or a subject in another tenant. Workload, executor, certificate, organization-key, workload-issuer-key, and trust-anchor-key revocations are reserved to tenant authority.</t>
+        <t>A revocation request MUST be tenant-bound, signed by an active authorized key, unexpired, and protected against replay. Future-effective events beyond the allowed clock skew MUST be rejected. The event digest is SHA-256 of the compact signed JWS representation.</t>
+      </section>
+      <section anchor="revocation-subjects">
+        <name>Typed Subjects and Cascade Semantics</name>
+        <t>Revocation subjects are typed, including delegations, principals, agent/issuer/executor/organization keys, workload identity issuer keys, trust-anchor keys, certificates, workloads, and executors. The subject digest MUST be derived from the canonical subject representation or authenticated key thumbprint according to the declared type. A caller MUST NOT be permitted to label an arbitrary digest as a different subject type.</t>
+        <t>Revoking a delegation MUST invalidate that delegation and every descendant that derives authority from it. Revoking a principal or key MUST invalidate each delegation hop that depends on that identity and its descendants. Revoking an executor, workload, transport certificate, or relevant trust anchor MUST prevent an affected request from being accepted even if the application delegation chain is otherwise valid. A later event MUST NOT silently restore authority removed by an earlier effective event.</t>
+      </section>
+      <section anchor="epoch-delivery">
+        <name>Epoch Ordering and Consumer Acknowledgements</name>
+        <t>The ledger maintains a tenant-scoped ordered event history. Each event is assigned a strictly increasing epoch and is linked to the previous event digest. Events MUST be delivered to each registered consumer in epoch order. Consumers MUST apply events durably and idempotently before acknowledging them. A consumer acknowledgement is a compact JWS with protected header alg=EdDSA, kid, and typ=adae-revocation-ack+jws. Its payload profile is adae-revocation-ack/1 and has exactly profile, tenant_id, consumer_id, event_digest, consumer_epoch, issued_at, and jti.</t>
+        <t>The acknowledgement MUST bind the exact event digest, tenant, consumer, and epoch. A consumer MUST NOT acknowledge an event it has not durably applied. Duplicate delivery MAY be idempotent only for the same event digest and epoch. Gaps, conflicting reuse, rollback, and incomplete acknowledgement history MUST fail closed.</t>
+        <t>Before accepting an action, the relying party MUST establish that the consumer's acknowledged epoch equals the current durable epoch, that the epoch history is complete and internally consistent, and that the freshness observation is within policy. If revocation state cannot be established, authorization MUST fail closed. A connection-level guard MAY additionally terminate active sessions after revocation, but per-request acceptance checks remain mandatory.</t>
+      </section>
+    </section>
+
+    <section anchor="receipts-evidence">
+      <name>Signed Receipts and Independently Verifiable Evidence</name>
+      <section anchor="action-receipt">
+        <name>Action Receipt</name>
+        <t>An accepted action SHOULD produce a compact JWS <xref target="RFC7515"/> with protected header exactly alg=EdDSA, a trusted receipt-key kid, and typ=adae-receipt+jws. The EdDSA algorithm identifier for JOSE signatures is defined in <xref target="RFC8037"/>. The payload profile is adae-action-receipt/1. It binds the tenant, action JTI and digest, previous action digest when present, ordered delegation digests, terminal delegatee, consumer identity, verification digest, request-binding digest when present, accepted revocation epoch, issue time, and transparency-log origin. The receipt signer MUST be selected by trusted deployment configuration and its public key MUST be independently provisioned to verifiers.</t>
+        <t>The receipt transparency leaf is JCS of an object with exactly the action digest, leaf kind adae-action-receipt, receipt digest, and tenant identifier. The leaf MUST be appended in the same transaction as action acceptance and receipt persistence when transparency is enabled.</t>
+      </section>
+      <section anchor="transparency">
+        <name>Transparency Log and Witnesses</name>
+        <t>The transparency log uses the Merkle tree leaf and node hashing conventions described in <xref target="RFC6962"/>. The log produces signed checkpoints. A verifier MUST check the checkpoint's exact origin and the log signature, verify the Merkle inclusion proof for the receipt leaf, and verify a consistency proof when comparing tree heads. A signed checkpoint without a valid inclusion proof does not establish that a particular receipt is in the log.</t>
+        <t>Independent witnesses cosign checkpoints using the C2SP tlog-witness format <xref target="C2SP-WITNESS"/>. The witness quorum is an explicit verifier policy. The log signing key MUST NOT count as a witness, and duplicate witness public keys MUST count only once even if they have multiple names. Each witness MUST retain a monotonic tree head for each log origin and MUST reject a checkpoint inconsistent with its witnessed history. Production deployments SHOULD require at least two independently administered witnesses and SHOULD operate checkpoint gossip or monitoring to detect equivocation. Cryptographic key distinction alone does not prove organizational independence.</t>
+      </section>
+      <section anchor="evidence-bundle">
+        <name>Offline Evidence Verification</name>
+        <t>An exported evidence bundle uses profile adae-provenance-evidence/1 and carries a signature using JWS type adae-evidence+jws. It includes the receipt, the receipt public key identifier, the transparency leaf, checkpoint, inclusion proof, and the public-key material or identifiers needed to select independently trusted receipt, log, and witness keys. A verifier MUST recompute all content digests and independently check the evidence signature, receipt signature, receipt-to-bundle binding, leaf-to-receipt binding, checkpoint signature, witness quorum, and Merkle inclusion proof. When a previously trusted checkpoint is supplied, the verifier MUST also validate consistency from that checkpoint.</t>
+        <t>The evidence bundle MUST be verifiable without contacting the ADAE operator. A verification failure caused by changed bytes, an untrusted key, an invalid inclusion or consistency proof, or an insufficient witness quorum MUST be reported as invalid. A valid bundle proves only the statements and log inclusion it verifies; it is not proof that an external tool performed a real-world side effect or that witness operators were independent in fact.</t>
+      </section>
+    </section>
+
+    <section anchor="responsibility">
+      <name>Cross-Organization Responsibility Statement</name>
+      <t>When deployment policy requires a responsibility statement for a cross-organization hop, the statement uses a deterministic CBOR COSE_Sign structure <xref target="RFC9052"/> with exactly two signatures. The payload is JCS JSON using profile adae-liability-statement/1. It binds the tenant, exact hop index, exact delegation digest, delegator and delegatee principal/organization/key thumbprints, registered terms identifier/version/digest, liability cap in minor units, currency, jurisdiction, effective time, and expiry.</t>
+      <t>The delegator organization's active Ed25519 key MUST sign the statement, and the delegatee organization's active Ed25519 key MUST separately sign the same payload. Each COSE signature uses algorithm identifier EdDSA (-8) and a key identifier in a protected header. The verifier MUST validate the signatures against the active key registries for the respective organizations. The organizations and public keys MUST be distinct. The terms digest MUST match the exact registered version. A statement for another tenant, hop, delegation digest, principal, organization, or terms version MUST be rejected.</t>
+      <t>This cryptographic binding proves that the identified keys signed the statement. It does not determine the signatories' legal authority, the enforceability of terms, jurisdictional choice, or whether a contract is adequate. Those matters require separate legal review.</t>
+    </section>
+
+    <section anchor="conformance">
+      <name>Conformance and Interoperability</name>
+      <t>An implementation MUST identify the individual profiles it supports, including delegation envelope, delegatee proof, cross-layer request binding, revocation request/acknowledgement, signed receipt, transparency checkpoint, evidence bundle, and responsibility statement. It MUST NOT claim support for an optional profile that is not enabled and tested in the deployed request path.</t>
+      <t>The reference implementation publishes a deterministic corpus with 58 vectors across delegation, attenuation, binding, revocation, receipt, checkpoint, and liability suites. It also includes 16 registered adversarial scenarios. The corpus is intended as a reproducible baseline for independent implementations. Passing the reference corpus is necessary evidence for interoperability but is not formal verification, security certification, or proof of independent interoperability. Implementations SHOULD publish their test report and identify the exact corpus version and implementation commit.</t>
+      <t>The HTTP conformance adapter receives one vector as JSON and returns a JSON object containing a Boolean valid result and, where available, a stable non-sensitive reason code. A transport failure, timeout, malformed response, or missing Boolean result MUST be treated as an adapter error, not as a passing negative test. A conformance endpoint MUST be isolated from production action execution and MUST NOT expose signing keys or customer data.</t>
+    </section>
+
+    <section anchor="security-considerations">
+      <name>Security Considerations</name>
+      <t>A delegation chain is not a bearer secret. Without terminal delegatee proof of possession and a binding to the authenticated workload, an observer who obtains a chain may replay it. Root public keys and tenant membership mappings MUST be distributed through trusted configuration, never accepted from an untrusted request. Compromise of a root key allows an attacker to create new authority until the key is revoked. Compromise of a delegatee key permits sub-delegation within that key's authority until a relevant key, principal, or ancestor delegation is revoked.</t>
+      <t>Canonicalization and strict parsing are security-critical. Implementations MUST reject duplicate JSON member names before canonicalization, unknown security-relevant fields, non-canonical base64url values, malformed JWKs, invalid signature lengths, and algorithm substitution. Implementations MUST bound message size, chain depth, array lengths, proof lifetime, and revocation request lifetime to limit denial-of-service risks.</t>
+      <t>Revocation has a bounded freshness objective, not instantaneous global propagation. A deployment's actual revocation delay depends on event delivery, consumer acknowledgement, cache TTL, and the configured epoch observation window. If the durable ledger or consumer state is unavailable, a relying party MUST reject new protected actions. This trades availability for revocation safety.</t>
+      <t>A transparency log and its witnesses provide tamper evidence, not protection against all compromise. A malicious database administrator or host can alter local state; independent witnesses may detect inconsistent checkpoints but cannot prevent a compromised signing key or a colluding quorum. Receipt keys and witness keys SHOULD be isolated and independently administered. Evidence verifiers MUST pin trusted public keys out of band.</t>
+      <t>Delegation paths and resource scopes can reveal sensitive organizational relationships. Deployments SHOULD use opaque identifiers where feasible, restrict access to stored envelopes and evidence, and avoid leaking detailed rejection reasons to unauthenticated callers. Cross-organization responsibility signatures do not substitute for legal review.</t>
+      <t>This profile does not claim formal verification, complete cryptographic analysis, a completed independent penetration test, a FIPS validation, a FedRAMP authorization, or production-scale performance. Deployers remain responsible for TLS configuration, trust-bundle management, key custody, database privilege controls, operational monitoring, backup/recovery, rate limiting, and incident response.</t>
+    </section>
+
+    <section anchor="iana-considerations">
+      <name>IANA Considerations</name>
+      <t>This document makes no request of IANA and creates no IANA registry. The profile identifiers beginning with adae- are defined within this specification and its versioned companion profiles; they are not registered in a global namespace by this document.</t>
+    </section>
+
+    <section anchor="implementation-status">
+      <name>Implementation Status and Limitations</name>
+      <t>The protocol is accompanied by a reference implementation, database adapter, workload identity integrations, transparency verifier, and conformance harness. The current reference release provides the profiles and test corpus described above. The implementation is an engineering candidate and is not a production service or certification. Independent implementation and interoperability testing remain necessary.</t>
+      <t>The protocol does not define a universal agent identity naming authority, organizational legal registry, action vocabulary, tool transport, billing model, or mechanism for deciding whether a downstream side effect succeeded. Those remain deployment-specific. The workload identity profile consumes SPIFFE identities and SVIDs but does not change the SPIFFE specifications.</t>
+    </section>
+    <section anchor="relationship-to-existing-specifications">
+      <name>Relationship to Existing Specifications</name>
+      <t>OAuth 2.0 Token Exchange <xref target="RFC8693"/> defines a mechanism for exchanging tokens that represent delegated authorization. ADAE is complementary: it specifies a verifiable delegation chain and attenuation rules, proof-of-possession and binding across network and application identity layers, cascading-revocation freshness, and independently verifiable action evidence. A deployment MAY use token exchange for access-token issuance alongside ADAE; neither mechanism automatically provides all guarantees of the other.</t>
+      <t>ADAE consumes SPIFFE IDs and SVIDs <xref target="SPIFFE"/> through deployment-defined workload authentication and tenant mapping. It does not redefine trust-domain syntax, identity issuance, federation, or the Workload API. A request-body tenant value is never a substitute for an authenticated workload-to-tenant mapping.</t>
+      <t>The transparency profile uses Merkle tree conventions from Certificate Transparency <xref target="RFC6962"/>. The C2SP tlog and tlog-witness artifacts <xref target="C2SP-TLOG"/> <xref target="C2SP-WITNESS"/> describe related log and witness formats. An implementation MUST identify the exact encoding and profile it implements; it MUST NOT claim C2SP compatibility merely because it uses a Merkle tree or signed checkpoints.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references">
+      <name>Normative References</name>
+      <reference anchor="RFC2119" target="https://www.rfc-editor.org/rfc/rfc2119">
+        <front><title>Key words for use in RFCs to Indicate Requirement Levels</title><author fullname="S. Bradner" initials="S." surname="Bradner"/><date month="March" year="1997"/></front>
+        <seriesInfo name="BCP" value="14"/><seriesInfo name="RFC" value="2119"/><seriesInfo name="DOI" value="10.17487/RFC2119"/>
+      </reference>
+      <reference anchor="RFC8174" target="https://www.rfc-editor.org/rfc/rfc8174">
+        <front><title>Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</title><author fullname="B. Leiba" initials="B." surname="Leiba"/><date month="May" year="2017"/></front>
+        <seriesInfo name="BCP" value="14"/><seriesInfo name="RFC" value="8174"/><seriesInfo name="DOI" value="10.17487/RFC8174"/>
+      </reference>
+      <reference anchor="RFC4648" target="https://www.rfc-editor.org/rfc/rfc4648">
+        <front><title>The Base16, Base32, and Base64 Data Encodings</title><author fullname="S. Josefsson" initials="S." surname="Josefsson"/><date month="October" year="2006"/></front>
+        <seriesInfo name="RFC" value="4648"/><seriesInfo name="DOI" value="10.17487/RFC4648"/>
+      </reference>
+      <reference anchor="RFC6962" target="https://www.rfc-editor.org/rfc/rfc6962">
+        <front><title>Certificate Transparency</title><author fullname="B. Laurie" initials="B." surname="Laurie"/><author fullname="A. Langley" initials="A." surname="Langley"/><author fullname="E. Kasper" initials="E." surname="Kasper"/><date month="June" year="2013"/></front>
+        <seriesInfo name="RFC" value="6962"/><seriesInfo name="DOI" value="10.17487/RFC6962"/>
+      </reference>
+      <reference anchor="RFC7515" target="https://www.rfc-editor.org/rfc/rfc7515">
+        <front><title>JSON Web Signature (JWS)</title><author fullname="M. Jones" initials="M." surname="Jones"/><author fullname="J. Bradley" initials="J." surname="Bradley"/><author fullname="N. Sakimura" initials="N." surname="Sakimura"/><date month="May" year="2015"/></front>
+        <seriesInfo name="RFC" value="7515"/><seriesInfo name="DOI" value="10.17487/RFC7515"/>
+      </reference>
+      <reference anchor="RFC8032" target="https://www.rfc-editor.org/rfc/rfc8032">
+        <front><title>Edwards-Curve Digital Signature Algorithm (EdDSA)</title><author fullname="S. Josefsson" initials="S." surname="Josefsson"/><author fullname="I. Liusvaara" initials="I." surname="Liusvaara"/><date month="January" year="2017"/></front>
+        <seriesInfo name="RFC" value="8032"/><seriesInfo name="DOI" value="10.17487/RFC8032"/>
+      </reference>
+      <reference anchor="RFC8037" target="https://www.rfc-editor.org/rfc/rfc8037">
+        <front><title>CFRG Elliptic Curve Diffie-Hellman (ECDH) and Signatures in JSON Object Signing and Encryption (JOSE)</title><author fullname="I. Liusvaara" initials="I." surname="Liusvaara"/><date month="January" year="2017"/></front>
+        <seriesInfo name="RFC" value="8037"/><seriesInfo name="DOI" value="10.17487/RFC8037"/>
+      </reference>
+      <reference anchor="RFC8705" target="https://www.rfc-editor.org/rfc/rfc8705">
+        <front><title>OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens</title><author fullname="B. Campbell" initials="B." surname="Campbell"/><author fullname="J. Bradley" initials="J." surname="Bradley"/><author fullname="N. Sakimura" initials="N." surname="Sakimura"/><author fullname="T. Lodderstedt" initials="T." surname="Lodderstedt"/><date month="February" year="2020"/></front>
+        <seriesInfo name="RFC" value="8705"/><seriesInfo name="DOI" value="10.17487/RFC8705"/>
+      </reference>
+      <reference anchor="RFC8785" target="https://www.rfc-editor.org/rfc/rfc8785">
+        <front><title>JSON Canonicalization Scheme (JCS)</title><author fullname="A. Rundgren" initials="A." surname="Rundgren"/><author fullname="B. Jordan" initials="B." surname="Jordan"/><author fullname="S. Erdtman" initials="S." surname="Erdtman"/><date month="June" year="2020"/></front>
+        <seriesInfo name="RFC" value="8785"/><seriesInfo name="DOI" value="10.17487/RFC8785"/>
+      </reference>
+      <reference anchor="RFC9052" target="https://www.rfc-editor.org/rfc/rfc9052">
+        <front><title>CBOR Object Signing and Encryption (COSE): Structures and Process</title><author fullname="J. Schaad" initials="J." surname="Schaad"/><date month="August" year="2022"/></front>
+        <seriesInfo name="RFC" value="9052"/><seriesInfo name="DOI" value="10.17487/RFC9052"/>
+      </reference>
+      <reference anchor="RFC9421" target="https://www.rfc-editor.org/rfc/rfc9421">
+        <front><title>HTTP Message Signatures</title><author fullname="J. Backman" initials="J." surname="Backman"/><author fullname="M. Richer" initials="M." surname="Richer"/><author fullname="M. Sporny" initials="M." surname="Sporny"/><date month="February" year="2024"/></front>
+        <seriesInfo name="RFC" value="9421"/><seriesInfo name="DOI" value="10.17487/RFC9421"/>
+      </reference>
+    </references>
+    <references anchor="informative-references">
+      <name>Informative References</name>
+      <reference anchor="RFC8693" target="https://www.rfc-editor.org/rfc/rfc8693">
+        <front><title>OAuth 2.0 Token Exchange</title><author fullname="T. Lodderstedt" initials="T." surname="Lodderstedt"/><author fullname="J. Bradley" initials="J." surname="Bradley"/><author fullname="A. Labunets" initials="A." surname="Labunets"/><author fullname="D. Fett" initials="D." surname="Fett"/><date month="January" year="2020"/></front>
+        <seriesInfo name="RFC" value="8693"/><seriesInfo name="DOI" value="10.17487/RFC8693"/>
+      </reference>
+      <reference anchor="SPIFFE" target="https://github.com/spiffe/spiffe">
+        <front><title>The SPIFFE Project: Workload Identity Specifications</title><author><organization>SPIFFE Project</organization></author><date year="2026"/></front>
+      </reference>
+      <reference anchor="C2SP-TLOG" target="https://github.com/C2SP/C2SP/blob/main/tlog.md">
+        <front><title>Certificate Transparency Log Format (tlog)</title><author><organization>C2SP</organization></author><date year="2026"/></front>
+      </reference>
+      <reference anchor="C2SP-WITNESS" target="https://github.com/C2SP/C2SP/blob/main/tlog-witness.md">
+        <front><title>Transparency Log Witness Format (tlog-witness)</title><author><organization>C2SP</organization></author><date year="2026"/></front>
+      </reference>
+    </references>
+  </back>
+</rfc>

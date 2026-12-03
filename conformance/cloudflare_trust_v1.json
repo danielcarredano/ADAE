@@ -1,0 +1,24 @@
+{
+  "body": {
+    "created_at": "2026-12-02T00:00:01Z",
+    "effective_at": "2026-12-02T00:00:00Z",
+    "epoch": 7,
+    "event_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "previous_epoch_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "reason_code": "operator_action",
+    "revoked_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "signed_event": "signed-event-test-vector-v1",
+    "tenant_id": "5ce1df49-e783-48ed-8fbb-d8d2113cf1ac"
+  },
+  "body_sha256": "105cfac3f8cc8e74876aca8c137ebc009f8938c177f25ab13d6fb393853ed186",
+  "canonical_body": "{\"created_at\":\"2026-12-02T00:00:01Z\",\"effective_at\":\"2026-12-02T00:00:00Z\",\"epoch\":7,\"event_digest\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_epoch_digest\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"reason_code\":\"operator_action\",\"revoked_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"signed_event\":\"signed-event-test-vector-v1\",\"tenant_id\":\"5ce1df49-e783-48ed-8fbb-d8d2113cf1ac\"}",
+  "method": "POST",
+  "note": "All secret material in this fixture is public test data and must never be used outside conformance tests.",
+  "path": "/internal/v1/tenants/5ce1df49-e783-48ed-8fbb-d8d2113cf1ac/revocations",
+  "profile": "adae-cloudflare-service-auth/1",
+  "secret_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "signature_hex": "68c54add5ff80457ec8cd94e5302d6a06ad5e174418c0c95ad196b23867ee508",
+  "signing_input": "1796169600\nPOST\n/internal/v1/tenants/5ce1df49-e783-48ed-8fbb-d8d2113cf1ac/revocations\n105cfac3f8cc8e74876aca8c137ebc009f8938c177f25ab13d6fb393853ed186",
+  "test_only": true,
+  "timestamp": "1796169600"
+}

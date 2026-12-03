@@ -1,0 +1,55 @@
+{
+  "client_identity": {
+    "leaf_serial": "276433675947706622413374175646468922196",
+    "sha256": "8515272fe26e214c56b1d561c0dfa4b2298e31c8154ad5bafe0360b6573767f1",
+    "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+  },
+  "identity_provider": "SPIRE Workload API",
+  "limitations": [
+    "Proves ADAE durable certificate-fingerprint revocation and push teardown with real SPIRE-issued SVIDs.",
+    "Does not prove native SPIRE Workload API CRL publication or TLS-layer CRL rejection; this SPIRE 1.16.0 lab published zero CRLs.",
+    "A fresh TLS handshake succeeds after revocation but ADAE denies the request before protected application code runs."
+  ],
+  "mutual_tls": true,
+  "requests": [
+    {
+      "body": "{\"authorized\":true}",
+      "request": 1,
+      "status": 200
+    },
+    {
+      "body": "{\"authorized\":true}",
+      "request": 2,
+      "status": 200
+    },
+    {
+      "connection": "close",
+      "reason": "connection_revoked",
+      "request": 3,
+      "status": 403
+    }
+  ],
+  "revocation": {
+    "active_connection_closed_immediately": true,
+    "committed_epoch": 1,
+    "fresh_application_request_denied_before_handler": true,
+    "fresh_tls_handshake_after_revocation": true,
+    "protected_application_calls": 2,
+    "subject_digest": "066f0fc9cd8b4aefdf117fd6888d3a91740537b9750682227dd59b9d068c6eb0",
+    "subject_type": "x509_certificate_sha256_thumbprint"
+  },
+  "same_keepalive_socket_before_revocation": true,
+  "schema_version": "adae.live-spire-durable-certificate-revocation.v1",
+  "server_identity": {
+    "leaf_serial": "202618186588116932635603479658536938489",
+    "sha256": "dc1a3120d9a59a39eb590ca9fc92e03991824560e62d8c56498083cc1a44ba25",
+    "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server"
+  },
+  "status": "passed",
+  "trust_domain": "example.org",
+  "workload_api": {
+    "client_crls_published": 0,
+    "native_crl_publication_or_leaf_revocation_tested": false,
+    "server_crls_published": 0
+  }
+}

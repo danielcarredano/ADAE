@@ -1,0 +1,56 @@
+{
+  "backup_start_wal": "000000010000000000000003",
+  "drill": "postgres-physical-backup-encrypted-wal-pitr",
+  "encrypted_artifact_bytes": 54404330,
+  "encrypted_artifact_count": 4,
+  "evidence_version": "1.0",
+  "excluded_post_target_event": "after_basebackup_two",
+  "executed_at": "2026-12-01T20:08:45.792672+00:00",
+  "expected_recovered_events": [
+    "after_basebackup_one",
+    "before_basebackup"
+  ],
+  "intentional_recovery_gap_seconds": 2.006,
+  "limitations": [
+    "single disposable PostgreSQL 17.12 container and one timeline",
+    "ephemeral local AES-256 key; no external KMS or durable key custody",
+    "WAL and physical backup exist only in temporary memory-backed storage",
+    "no object-lock, retention, multi-region replication, or independent restore host",
+    "measured restore duration is a lab observation, not a production RTO",
+    "the trust anchor is supplied out of band for this run; production trust distribution is not implemented"
+  ],
+  "manifest_sha256": "116950e56c4121cc6c1abea8639434f176e381ae40c6a1e34f4e33e05b7608a6",
+  "measured_restore_seconds": 1.0783,
+  "pitr_end_wal": "000000010000000000000005",
+  "plaintext_staging": "temporary /dev/shm workspace, removed at drill exit",
+  "postgres_image": "postgres:17.12",
+  "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "recovered_events": [
+    "after_basebackup_one",
+    "before_basebackup"
+  ],
+  "recovery_promoted": true,
+  "recovery_target_time": "2026-12-01T20:08:47.157968+00:00",
+  "required_wal_segment_count": 3,
+  "result": "passed",
+  "system_identifier": "7714430101889241126",
+  "timeline": 1,
+  "validation": {
+    "compileall_src_tests_scripts": "passed",
+    "full_adae_suite": {
+      "duration_seconds": 44.84,
+      "failed": 0,
+      "passed": 367,
+      "postgres_version": "17.12",
+      "skipped": 0
+    },
+    "git_diff_check": "passed",
+    "pitr_bundle_unit_tests": {
+      "failed": 0,
+      "passed": 13,
+      "skipped": 0
+    },
+    "ruff_check_repository": "passed"
+  },
+  "wal_segment_size": 16777216
+}

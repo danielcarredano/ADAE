@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    profiles: [evaluate]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${ADAE_EVAL_POSTGRES_PASSWORD:-local-demo-only}"
+      POSTGRES_DB: adae_eval
+    tmpfs:
+      - /var/lib/postgresql/data:rw,nosuid,nodev,noexec,size=1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d adae_eval"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [evaluation]
+    restart: "no"
+
+  evaluator:
+    build:
+      context: .
+      dockerfile: Dockerfile.security-eval
+    profiles: [evaluate]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADA_TEST_DATABASE_URL: "postgresql://postgres:${ADAE_EVAL_POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/adae_eval"
+      ADA_TEST_BASE_DATABASE_URL: "postgresql://postgres:${ADAE_EVAL_POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/postgres"
+      ADAE_SECURITY_EVAL_REPORT_DIR: /reports
+      ADAE_GIT_COMMIT: "${ADAE_GIT_COMMIT:-unknown}"
+      ADAE_EVAL_MODE: compose
+    user: "${ADAE_EVAL_UID:-10001}:${ADAE_EVAL_GID:-10001}"
+    volumes:
+      - ./build/security-engineer-eval:/reports
+    networks: [evaluation]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=1g
+    init: true
+    restart: "no"
+
+  demo:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    profiles: [demo]
+    entrypoint: ["adae-demo"]
+    command: ["--host", "0.0.0.0", "--port", "8765"]
+    environment:
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "127.0.0.1:8765:8765"
+    networks: [demo]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: "no"
+
+networks:
+  evaluation:
+    internal: true
+  demo: {}

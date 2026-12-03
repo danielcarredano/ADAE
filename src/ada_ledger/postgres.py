@@ -17,12 +17,34 @@ from .http_signatures import (
     verify_http_message,
 )
 from .interop import VerifiedSpiffeJwtSvid
+from .receipts import (
+    EVIDENCE_TYP,
+    RECEIPT_TYP,
+    receipt_digest,
+    receipt_leaf_text,
+    receipt_payload,
+    sign_jws,
+)
+from .request_path import (
+    REQUEST_PROFILE,
+    AcceptanceRequest,
+    RequestDenied,
+    RevocationEpochClaim,
+    reason_from_database_error,
+    validate_amount,
+    verify_chain_for_request,
+)
 from .revocation_delivery import (
     RevocationDeliveryClaim,
     RevocationDeliveryHealth,
+    RevocationEpochChainSnapshot,
     RevocationEvent,
-    RevocationFreshnessError,
     RevocationFreshnessStatus,
+)
+from .revocation_subjects import (
+    RevocationSubject,
+    cascade_for_chain,
+    principal_subject_digest,
 )
 from .trust import ed25519_public_key_from_jwk, jwk_thumbprint
 
@@ -37,6 +59,23 @@ class ReplayDetected(LedgerConflict):
 
 class LedgerRejected(LedgerConflict):
     """The database rejected the action chain or a durable policy ceiling."""
+
+    def __init__(self, message: str = "", *, reason: str = "ledger_rejected") -> None:
+        super().__init__(message or reason)
+        self.reason = reason
+
+
+_BARE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _ledger_verification_record(verification: dict[str, Any]) -> dict[str, Any]:
+    """Normalize verification-result digests to the deployed sha256: format."""
+    record = dict(verification)
+    for field in ("bundle_digest", "result_digest"):
+        value = record.get(field)
+        if isinstance(value, str) and _BARE_SHA256.fullmatch(value):
+            record[field] = "sha256:" + value
+    return record
 
 
 class PostgresLedger:
@@ -55,7 +94,13 @@ class PostgresLedger:
         max_size: int = 10,
         pool_factory: Callable[..., Any] | None = None,
         password_provider: Callable[[], Any] | None = None,
+        receipt_signer: Any | None = None,
+        log_origin_prefix: str = "adae.local/tlog",
     ) -> None:
+        self.receipt_signer = receipt_signer
+        if not isinstance(log_origin_prefix, str) or not log_origin_prefix or "\n" in log_origin_prefix:
+            raise ValueError("log_origin_prefix must be a single-line string")
+        self.log_origin_prefix = log_origin_prefix
         if not conninfo or not conninfo.strip():
             raise ValueError("PostgreSQL connection string is required")
         if min_size < 1 or max_size < min_size:
@@ -106,8 +151,21 @@ class PostgresLedger:
     async def close(self) -> None:
         await self._pool.close()
 
+    async def health_check(self) -> bool:
+        """Return a boolean readiness signal without exposing database errors."""
+        from psycopg import Error as PsycopgError
+        from psycopg_pool import PoolTimeout
+
+        try:
+            async with self._pool.connection() as conn:
+                cursor = await conn.execute("SELECT 1")
+                row = await cursor.fetchone()
+            return row == (1,)
+        except (PsycopgError, PoolTimeout, TimeoutError, OSError):
+            return False
+
     async def assert_runtime_schema_ready(self, *, require_tls: bool = True) -> dict[str, Any]:
-        """Fail startup unless the PostgreSQL version, TLS, schema and RPCs are ready."""
+        """Fail startup unless the PostgreSQL v4 schema, signer, TLS and RPC ACLs are ready."""
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
                 """SELECT current_setting('server_version_num')::integer,
@@ -131,6 +189,15 @@ class PostgresLedger:
                 "ada_action_receipt_context",
                 "ada_action_execution_attempts",
                 "ada_action_execution_events",
+                "ada_action_receipt_bindings",
+                "ada_liability_statements",
+                "ada_liability_terms",
+                "ada_log_checkpoints",
+                "ada_merkle_leaf_texts",
+                "ada_principal_workload_bindings",
+                "ada_revocation_authorizations",
+                "ada_signed_receipts",
+                "ada_tenant_trust_domains",
             )
             missing_relations: list[str] = []
             for relation in required_relations:
@@ -142,11 +209,11 @@ class PostgresLedger:
                     missing_relations.append(relation)
 
             required_functions = (
-                "ada_consume_action_bundle_v3",
+                "ada_accept_action_v4",
+                "ada_append_authorized_revocation_v1",
                 "ada_claim_action_execution_v1",
                 "ada_complete_action_execution_v1",
-                "ada_guard_receipt_authority_v1",
-                "ada_store_action_receipt_context_v1",
+                "ada_store_log_checkpoint_v1",
             )
             missing_functions: list[str] = []
             for function in required_functions:
@@ -161,6 +228,16 @@ class PostgresLedger:
                 exists, = await cursor.fetchone()
                 if not exists:
                     missing_functions.append(function)
+            cursor = await conn.execute(
+                """SELECT
+                       has_function_privilege('service_role','public.ada_accept_action_v4(jsonb)','EXECUTE'),
+                       has_function_privilege('service_role','public.ada_consume_action_bundle_v3(uuid,text,timestamptz,jsonb,jsonb,text,jsonb,jsonb)','EXECUTE')"""
+            )
+            v4_service_role_exec, legacy_service_role_exec = await cursor.fetchone()
+            if not v4_service_role_exec:
+                missing_functions.append("service_role_execute:ada_accept_action_v4")
+            if legacy_service_role_exec:
+                missing_functions.append("legacy_v3_still_executable:ada_consume_action_bundle_v3")
         if missing_relations or missing_functions:
             missing = [*(f"table:{item}" for item in missing_relations),
                        *(f"function:{item}" for item in missing_functions)]
@@ -253,7 +330,8 @@ class PostgresLedger:
                    UNION
                    SELECT subject_digest AS revoked_digest
                      FROM public.ada_revocations
-                    WHERE tenant_id=%s::uuid AND regexp_replace(subject_digest,'^sha256:', '')=ANY(%s::text[])
+                    WHERE tenant_id=%s::uuid AND subject_type='delegation'
+                      AND subject_digest=ANY(%s::text[])
                       AND effective_at<=clock_timestamp()""",
                 (tenant_id, delegation_digests, tenant_id, delegation_digests),
             )
@@ -261,148 +339,39 @@ class PostgresLedger:
         return {str(row[0]) for row in rows}
 
     async def consume_authorized_action(
-        self,
-        *,
-        tenant_id: str,
-        nonce: str,
-        nonce_expires_at: datetime,
-        action: dict[str, Any],
-        delegations: list[dict[str, Any]],
-        consumer_id: str,
-        revoked_digests: list[str],
-        verification: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Atomically check delegation revocation and consume a single authorized action.
+            self,
+            *,
+            tenant_id: str,
+            nonce: str,
+            nonce_expires_at: datetime,
+            action: dict[str, Any],
+            delegation_chain: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+            consumer_id: str,
+            verification: dict[str, Any],
+            epoch_claim: RevocationEpochClaim | None,
+            extra_subjects: tuple[str, ...] | list[str] = (),
+            now: datetime | None = None,
+            liability_statements: list[str] | tuple[str, ...] = (),
+        ) -> dict[str, Any]:
+            """Adapter for the MCP/enterprise backend; delegates to :meth:`accept_request`.
 
-        The method holds the exact tenant advisory lock used by revocation append and
-        `ada_consume_action_bundle_v3` from the revoked-digest query through commit.
-        The inner function then re-checks history integrity and the consumer's exact
-        acknowledgement prefix under that same transaction lock.
-        """
-        if not tenant_id or not nonce or not 16 <= len(nonce) <= 256 or not consumer_id:
-            raise ValueError("tenant_id, a 16..256 character nonce, and consumer identity are required")
-        if nonce_expires_at.tzinfo is None:
-            raise ValueError("nonce_expires_at must be timezone-aware")
-        if not action or not delegations or not verification:
-            raise ValueError("action, delegations and verification evidence are required")
-        if not revoked_digests or any(
-            not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value)
-            for value in revoked_digests
-        ):
-            raise ValueError("complete delegation digest list is required")
-        supplied_chain_digests = [
-            item.get("delegation_digest") for item in delegations if isinstance(item, dict)
-        ]
-        if (
-            len(supplied_chain_digests) != len(delegations)
-            or len(supplied_chain_digests) != len(set(supplied_chain_digests))
-            or set(supplied_chain_digests) != set(revoked_digests)
-        ):
-            raise ValueError("revocation check must cover every delegation record exactly once")
-
-        async with self._pool.connection() as conn:
-            try:
-                async with conn.transaction():
-                    await conn.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended(%s::text || ':ada-revocation-epoch',0))",
-                        (tenant_id,),
-                    )
-                    cursor = await conn.execute(
-                        """SELECT revoked_digest
-                             FROM public.ada_revocation_events
-                            WHERE tenant_id=%s::uuid AND revoked_digest=ANY(%s::text[])
-                              AND effective_at<=clock_timestamp()
-                           UNION
-                           SELECT subject_digest AS revoked_digest
-                             FROM public.ada_revocations
-                            WHERE tenant_id=%s::uuid AND subject_type='delegation'
-                              AND subject_digest=ANY(%s::text[])
-                              AND effective_at<=clock_timestamp()""",
-                        (tenant_id, revoked_digests, tenant_id, revoked_digests),
-                    )
-                    hits = await cursor.fetchall()
-                    if hits:
-                        raise LedgerRejected("one or more delegation nodes are revoked")
-
-                    agent_id = action.get("agent_id")
-                    terminal_digest = action.get("delegation_digest")
-                    if not isinstance(agent_id, str) or not agent_id or not isinstance(terminal_digest, str):
-                        raise ValueError("action agent and terminal delegation digest are required")
-                    head_cursor = await conn.execute(
-                        """SELECT action_digest FROM public.ada_accepted_actions
-                           WHERE tenant_id=%s::uuid AND agent_id=%s AND delegation_digest=%s
-                           ORDER BY sequence_id DESC LIMIT 1""",
-                        (tenant_id, agent_id, terminal_digest),
-                    )
-                    head_row = await head_cursor.fetchone()
-                    action_record = dict(action)
-                    parameters = action_record.get("parameters", {})
-                    if not isinstance(parameters, dict):
-                        raise TypeError("action parameters must be a JSON object")
-                    parameters_digest = sha256_json(parameters)
-                    supplied_parameters_digest = action_record.get("parameters_digest")
-                    if supplied_parameters_digest not in {None, parameters_digest}:
-                        raise ValueError("action parameters digest does not match the payload")
-                    action_record["parameters"] = parameters
-                    action_record["parameters_digest"] = parameters_digest
-                    action_record["previous_action_digest"] = head_row[0] if head_row else None
-                    action_record["action_digest"] = sha256_json(action_record)
-                    result_cursor = await conn.execute(
-                        """SELECT public.ada_consume_action_bundle_v3(
-                               %s::uuid,%s::text,%s::timestamptz,%s::jsonb,
-                               %s::jsonb,%s::text,%s::jsonb,%s::jsonb
-                           ) AS result""",
-                        (
-                            tenant_id,
-                            nonce,
-                            nonce_expires_at,
-                            json.dumps([action_record], separators=(",", ":"), ensure_ascii=False),
-                            json.dumps(delegations, separators=(",", ":"), ensure_ascii=False),
-                            consumer_id,
-                            "[]",
-                            json.dumps(verification, separators=(",", ":"), ensure_ascii=False),
-                        ),
-                    )
-                    row = await result_cursor.fetchone()
-                    if not row or row[0] is None:
-                        raise RuntimeError("PostgreSQL ledger returned no authorization receipt")
-                    # The receipt context is committed in the same transaction as the
-                    # accepted action, so no accepted JTI can exist without its bound
-                    # action payload, ancestor chain and verification evidence.
-                    parameters = action_record["parameters"]
-                    parameters_digest = action_record["parameters_digest"]
-                    if not isinstance(verification.get("result_digest"), str):
-                        raise TypeError("verification evidence is missing its result digest")
-                    await conn.execute(
-                        """SELECT public.ada_store_action_receipt_context_v1(
-                               %s::uuid,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s::jsonb,%s,%s)""",
-                        (
-                            tenant_id,
-                            action_record["jti"],
-                            action_record["action_digest"],
-                            json.dumps(action_record, separators=(",", ":"), ensure_ascii=False),
-                            json.dumps(parameters, separators=(",", ":"), ensure_ascii=False),
-                            parameters_digest,
-                            json.dumps(revoked_digests, separators=(",", ":")),
-                            json.dumps(verification, separators=(",", ":"), ensure_ascii=False),
-                            sha256_json(verification),
-                            verification["result_digest"],
-                        ),
-                    )
-            except LedgerRejected:
-                raise
-            except Exception as exc:
-                sqlstate = getattr(exc, "sqlstate", None)
-                if sqlstate == "23505":
-                    raise ReplayDetected("nonce or action receipt was already consumed") from exc
-                if sqlstate in {"P0001", "22023", "23514", "22003", "40001"}:
-                    raise LedgerRejected("PostgreSQL rejected the authorization against durable policy") from exc
-                raise
-        result = json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
-        result["action_jti"] = action_record["jti"]
-        result["action_digest"] = action_record["action_digest"]
-        result["previous_action_digest"] = action_record["previous_action_digest"]
-        return result
+            The 0.17 signature accepted caller-built ``delegations`` (digest +
+            ceilings) and ``revoked_digests``; both were trusted as data (H2). The
+            signed envelopes are now required and everything is derived from them.
+            """
+            return await self.accept_request(
+                tenant_id=tenant_id,
+                consumer_id=consumer_id,
+                delegation_chain=delegation_chain,
+                action=action,
+                verification=verification,
+                nonce=nonce,
+                nonce_expires_at=nonce_expires_at,
+                epoch_claim=epoch_claim,
+                extra_subjects=extra_subjects,
+                now=now,
+                liability_statements=liability_statements,
+            )
 
     async def claim_action_execution(
         self,
@@ -499,6 +468,12 @@ class PostgresLedger:
         result_digest = sha256_json(result)
         completed_at = datetime.now(UTC)
         async with self._pool.connection() as conn, conn.transaction():
+            # Serialize event construction without granting table UPDATE. The
+            # completion RPC also locks and rechecks the attempt before writing.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s::uuid::text || ':ada-complete:' || %s::text,0))",
+                (tenant_id, action_jti),
+            )
             attempt_cursor = await conn.execute(
                 """SELECT id,status FROM public.ada_action_execution_attempts
                    WHERE tenant_id=%s::uuid AND action_jti=%s""",
@@ -551,7 +526,6 @@ class PostgresLedger:
     async def get_execution_evidence_bundle(self, *, tenant_id: str, action_jti: str) -> dict[str, Any]:
         """Export the immutable authorization context and execution event chain."""
         async with self._pool.connection() as conn:
-            await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             receipt_cursor = await conn.execute(
                 """SELECT to_jsonb(c) FROM public.ada_action_receipt_context c
                    WHERE tenant_id=%s::uuid AND action_jti=%s""",
@@ -621,49 +595,70 @@ class PostgresLedger:
         *,
         message: Any,
         body: bytes,
+        transport: Any,
         verified_svid: VerifiedSpiffeJwtSvid,
-        tenant_id: str,
-        actions: list[dict[str, Any]],
-        delegations: list[dict[str, Any]],
-        evidence: list[dict[str, Any]] | None = None,
-        verification: dict[str, Any] | None = None,
+        access_token_claims: dict[str, Any] | None = None,
+        require_certificate_bound_token: bool = True,
         svid_audience: str = "adae-action-api",
         max_age_seconds: int = 300,
+        now: datetime | None = None,
     ) -> dict[str, Any]:
-        """Verify SVID identity, resolve its bound executor key, then consume nonce.
+        """Verify an RFC 9421-signed HTTP action bundle with dual-layer binding, then accept it.
 
-        verified_svid must be produced by verify_jwt_svid() using a bundle
-        authenticated for this tenant. The executor key must be an active,
-        independently approved trust anchor whose subject equals the SVID's
-        SPIFFE ID. Its RFC 9421 nonce is consumed atomically with action acceptance.
+        * ``transport`` is the :class:`~ada_ledger.connection_guard.TransportIdentity`
+          of the live mTLS connection (SPIFFE ID + RFC 8705 ``x5t#S256``);
+        * the tenant is the one registered for the peer's SPIFFE trust domain;
+        * the JWT-SVID must name the mTLS peer; an access token, if presented,
+          must be certificate-bound to the peer certificate;
+        * the RFC 9421 signature must verify under the **terminal delegatee's
+          delegated signing key** (proof of possession), and the final delegatee
+          must be the peer SPIFFE ID or a workload registered for that principal;
+        * the signed JSON body is exactly ``{"tenant_id", "action",
+          "delegation_chain", "verification", "revocation_epoch"}`` and is accepted
+          through :meth:`accept_request`.
         """
+        from .binding import CrossLayerBindingError, verify_request_binding
+        from .connection_guard import TransportIdentity
+
+        if not isinstance(transport, TransportIdentity):
+            raise TypeError("transport must be the verified TransportIdentity of the mTLS connection")
         if not isinstance(verified_svid, VerifiedSpiffeJwtSvid):
             raise TypeError("verified_svid must be produced by verify_jwt_svid()")
         if verified_svid.audience != (svid_audience,):
-            raise LedgerRejected("SPIFFE JWT-SVID must have only the ADAE action API audience")
-        if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= datetime.now(UTC):
-            raise LedgerRejected("SPIFFE JWT-SVID is expired")
+            raise LedgerRejected("SPIFFE JWT-SVID must have only the ADAE action API audience", reason="svid_audience")
+        current = now or datetime.now(UTC)
+        if verified_svid.expires_at.tzinfo is None or verified_svid.expires_at <= current:
+            raise LedgerRejected("SPIFFE JWT-SVID is expired", reason="svid_expired")
+        tenant_id = await self.resolve_tenant_for_trust_domain(trust_domain=transport.trust_domain)
         try:
-            await self.require_revocation_freshness(
-                tenant_id=tenant_id,
-                consumer_id=verified_svid.spiffe_id.value,
-                max_cache_age_seconds=5,
-            )
-        except RevocationFreshnessError as exc:
-            raise LedgerRejected(
-                "executor revocation state is incomplete or stale; action acceptance is blocked"
-            ) from exc
-        public_keys = await self.resolve_executor_public_keys(
-            tenant_id=tenant_id,
-            spiffe_id=verified_svid.spiffe_id.value,
-        )
+            unverified = json.loads(body.decode("utf-8"))
+            terminal_key = unverified["delegation_chain"][-1]["payload"]["delegatee_signing_key"]
+            public_keys = {terminal_key["kid"]: ed25519_public_key_from_jwk(terminal_key)}
+        except Exception as exc:
+            raise RequestDenied("invalid_delegation_chain", "signed body has no terminal delegatee key") from exc
         verified_signature = verify_http_message(
-            message,
-            body=body,
-            public_keys=public_keys,
-            max_age_seconds=max_age_seconds,
-            expected_tag=ADAE_HTTP_SIGNATURE_TAG,
+            message, body=body, public_keys=public_keys,
+            max_age_seconds=max_age_seconds, expected_tag=ADAE_HTTP_SIGNATURE_TAG,
         )
+        bundle = self._parse_signed_http_bundle(body, verified_signature, tenant_id=tenant_id)
+        terminal = bundle["delegation_chain"][-1]["payload"]
+        try:
+            binding = verify_request_binding(
+                tenant_id=tenant_id,
+                transport_spiffe_id=transport.spiffe_id,
+                transport_cert_thumbprint=transport.cert_thumbprint,
+                terminal_payload=terminal,
+                pop_method="rfc9421",
+                pop_nonce=verified_signature.nonce,
+                svid=verified_svid,
+                access_token_claims=access_token_claims,
+                require_certificate_bound_token=require_certificate_bound_token,
+                principal_workloads=await self.get_principal_workloads(
+                    tenant_id=tenant_id, principal=str(terminal.get("delegatee"))),
+                now=current,
+            )
+        except CrossLayerBindingError as exc:
+            raise RequestDenied("binding_mismatch", str(exc)) from exc
         principal_identity = {
             "spiffe_id": verified_svid.spiffe_id.value,
             "trust_domain": verified_svid.spiffe_id.trust_domain,
@@ -672,15 +667,31 @@ class PostgresLedger:
             "svid_key_id": verified_svid.key_id,
             "svid_jti": verified_svid.jwt_id,
         }
-        return await self._consume_signed_bundle(
+        verification_record = dict(bundle["verification"])
+        verification_record["spiffe_identity"] = principal_identity
+        verification_record["request_binding"] = binding.evidence()
+        verification_record["http_signature"] = {
+            "profile": ADAE_HTTP_SIGNATURE_TAG,
+            "key_id": verified_signature.key_id,
+            "nonce": verified_signature.nonce,
+            "created": verified_signature.created,
+            "expires": verified_signature.expires,
+            "body_sha256": verified_signature.body_sha256,
+            "covered_components": list(verified_signature.covered_components),
+        }
+        return await self.accept_request(
             tenant_id=tenant_id,
-            verified_signature=verified_signature,
-            body=body,
-            actions=actions,
-            delegations=delegations,
-            evidence=evidence,
-            verification=verification,
-            principal_identity=principal_identity,
+            consumer_id=verified_svid.spiffe_id.value,
+            delegation_chain=bundle["delegation_chain"],
+            action=bundle["action"],
+            verification=verification_record,
+            nonce=verified_signature.nonce,
+            nonce_expires_at=datetime.fromtimestamp(verified_signature.expires, tz=UTC),
+            epoch_claim=bundle["epoch_claim"],
+            extra_subjects=tuple(transport.subject_digests()),
+            request_profile="adae-http-bundle/2",
+            now=current,
+            liability_statements=bundle["liability_statements"],
         )
 
     async def _consume_signed_bundle(
@@ -1155,6 +1166,47 @@ class PostgresLedger:
             rows = await cursor.fetchall()
         return [RevocationEvent(*row) for row in rows]
 
+    async def get_revocation_epoch_chain(
+        self, *, tenant_id: str
+    ) -> RevocationEpochChainSnapshot:
+        """Export epoch and event rows from one consistent PostgreSQL snapshot.
+
+        The result can be passed to the independent Go epoch-chain verifier.
+        A full history snapshot is intentionally separate from the small
+        freshness watermark query used on the protected-action hot path.
+        """
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT clock_timestamp(),
+                          coalesce((
+                            SELECT jsonb_agg(jsonb_build_object(
+                              'tenant_id',tenant_id::text,'epoch',epoch,
+                              'event_digest',event_digest,
+                              'previous_epoch_digest',previous_epoch_digest
+                            ) ORDER BY epoch)
+                            FROM public.ada_revocation_epochs WHERE tenant_id=%s::uuid
+                          ), '[]'::jsonb) AS epochs,
+                          coalesce((
+                            SELECT jsonb_agg(jsonb_build_object(
+                              'tenant_id',tenant_id::text,'epoch',epoch,
+                              'event_digest',event_digest
+                            ) ORDER BY epoch)
+                            FROM public.ada_revocation_events WHERE tenant_id=%s::uuid
+                          ), '[]'::jsonb) AS events""",
+                (tenant_id, tenant_id),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise RuntimeError("PostgreSQL returned no revocation epoch-chain snapshot")
+        return RevocationEpochChainSnapshot(
+            tenant_id=tenant_id,
+            epochs=tuple(row[1]),
+            events=tuple(row[2]),
+            checked_at=row[0],
+        )
+
     async def get_revocation_freshness(
         self, *, tenant_id: str, consumer_id: str
     ) -> RevocationFreshnessStatus:
@@ -1294,69 +1346,626 @@ class PostgresLedger:
             raise RuntimeError("PostgreSQL returned no witness checkpoint identifier")
         return str(row[0])
 
-    async def consume_bundle(
+    async def get_effective_revoked_subjects(
+        self, *, tenant_id: str, subject_digests: list[str]
+    ) -> set[str]:
+        """Return effective revocations for any typed subject digest (H3)."""
+        if not tenant_id or not subject_digests:
+            raise ValueError("tenant_id and subject digests are required")
+        for value in subject_digests:
+            if not isinstance(value, str) or not re.fullmatch(r"(sha256:)?[a-f0-9]{64}", value):
+                raise ValueError("subject digests must be lowercase SHA-256 hex")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT revoked_digest FROM public.ada_revocation_events
+                    WHERE tenant_id=%s::uuid AND revoked_digest=ANY(%s::text[])
+                      AND effective_at<=clock_timestamp()
+                   UNION
+                   SELECT subject_digest FROM public.ada_revocations
+                    WHERE tenant_id=%s::uuid AND effective_at<=clock_timestamp()
+                      AND (subject_digest=ANY(%s::text[])
+                           OR regexp_replace(subject_digest,'^sha256:','')=ANY(%s::text[]))""",
+                (tenant_id, subject_digests, tenant_id, subject_digests, subject_digests),
+            )
+            rows = await cursor.fetchall()
+        return {str(row[0]) for row in rows}
+
+    async def get_revocation_epoch(self, *, tenant_id: str) -> RevocationEpochClaim:
+        """Current durable revocation head, observed now (for per-request epoch claims)."""
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT coalesce(max(epoch),0)::bigint,
+                          floor(extract(epoch FROM clock_timestamp()))::bigint
+                     FROM public.ada_revocation_epochs WHERE tenant_id=%s::uuid""",
+                (tenant_id,),
+            )
+            row = await cursor.fetchone()
+        return RevocationEpochClaim(epoch=int(row[0]), observed_at=int(row[1]))
+
+    async def accept_request(
         self,
         *,
         tenant_id: str,
+        consumer_id: str,
+        delegation_chain: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+        action: dict[str, Any],
+        verification: dict[str, Any],
         nonce: str,
         nonce_expires_at: datetime,
-        actions: list[dict[str, Any]],
-        delegations: list[dict[str, Any]],
-        consumer_id: str,
-        evidence: list[dict[str, Any]] | None = None,
-        verification: dict[str, Any] | None = None,
+        epoch_claim: RevocationEpochClaim | None,
+        extra_subjects: tuple[str, ...] | list[str] = (),
+        request_profile: str = REQUEST_PROFILE,
+        max_epoch_staleness_seconds: int = 5,
+        execute_within_seconds: int = 300,
+        now: datetime | None = None,
+        liability_statements: list[str] | tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        """Atomically consume a verified bundle after checking revocation state.
+        """The single hardened acceptance path (see ``ada_ledger.request_path``).
 
-        consumer_id must be derived from the authenticated, verified workload
-        identity. PostgreSQL rechecks every exact-epoch acknowledgement under
-        the same tenant advisory lock as revocation append; this is the final
-        fail-closed race guard, not a replacement for JWS/trust verification.
+        Re-verifies the complete signed chain against tenant root keys, derives
+        ceilings and the revocation dependency set from the signed envelopes,
+        and accepts through ``ada_accept_action_v4`` under the tenant
+        revocation lock. No caller-supplied digest, ceiling or subject list is
+        trusted.
         """
-        if not tenant_id or not nonce or len(nonce) < 16:
-            raise ValueError("tenant_id and a nonce of at least 16 characters are required")
-        if nonce_expires_at.tzinfo is None:
-            raise ValueError("nonce_expires_at must be timezone-aware")
-        now = datetime.now(UTC)
-        expiry = nonce_expires_at.astimezone(UTC)
-        if expiry <= now or (expiry - now).total_seconds() > 600:
-            raise ValueError("nonce expiry must be in the next 10 minutes")
-        if not actions or not delegations:
-            raise ValueError("actions and delegations must be non-empty")
-        if not isinstance(consumer_id, str) or not 1 <= len(consumer_id) <= 512:
-            raise ValueError("consumer_id must be an authenticated workload identity")
-
-        payload = (
-            tenant_id,
-            nonce,
-            expiry,
-            json.dumps(actions, separators=(",", ":"), ensure_ascii=False),
-            json.dumps(delegations, separators=(",", ":"), ensure_ascii=False),
-            consumer_id,
-            json.dumps(evidence or [], separators=(",", ":"), ensure_ascii=False),
-            json.dumps(verification or {}, separators=(",", ":"), ensure_ascii=False),
+        if not isinstance(action, dict):
+            raise TypeError("action must be a JSON object")
+        if epoch_claim is not None and not isinstance(epoch_claim, RevocationEpochClaim):
+            raise TypeError("epoch_claim must be a RevocationEpochClaim")
+        for field in ("action", "resource", "audience"):
+            if not isinstance(action.get(field), str) or not action[field]:
+                raise RequestDenied("invalid_action", f"action.{field} is required")
+        verified = await verify_chain_for_request(
+            self,
+            tenant_id=tenant_id,
+            chain=delegation_chain,
+            action=action["action"],
+            resource=action["resource"],
+            audience=action["audience"],
+            now=now,
         )
-        statement = """SELECT public.ada_consume_action_bundle_v3(
-            %s::uuid, %s::text, %s::timestamptz, %s::jsonb,
-            %s::jsonb, %s::text, %s::jsonb, %s::jsonb
-        ) AS result"""
+        extra = tuple(extra_subjects)
+        revoked = await self.get_effective_revoked_subjects(
+            tenant_id=tenant_id,
+            subject_digests=sorted({*verified.subject_digests(), *extra, principal_subject_digest(consumer_id)}),
+        )
+        if revoked:
+            # Fast, explainable denial; the SQL repeats the check under the lock.
+            impacts = cascade_for_chain(
+                verified.envelopes,
+                [item for item in verified.subjects if item.label.startswith("root_key")]
+                + [RevocationSubject("principal", principal_subject_digest(consumer_id), "consumer")]
+                + [RevocationSubject("extra", digest, "extra") for digest in extra],
+                {digest: 0 for digest in revoked},
+                tenant_id=tenant_id,
+                now_epoch=int((now or datetime.now(UTC)).timestamp()),
+            )
+            raise LedgerRejected(
+                "a dependency of this request is revoked: "
+                + ", ".join(f"hop {verified.digests.index(node)}" for node in impacts) if impacts
+                else "a dependency of this request is revoked",
+                reason="revoked",
+            )
+        liability = await self._verify_cross_org_liability(
+            verified, liability_statements, now=int((now or datetime.now(UTC)).timestamp()))
+        return await self._accept_verified(AcceptanceRequest(
+            tenant_id=tenant_id,
+            consumer_id=consumer_id,
+            chain=verified,
+            attachments={"liability": liability},
+            action=action,
+            verification=verification,
+            nonce=nonce,
+            nonce_expires_at=nonce_expires_at,
+            epoch_claim=epoch_claim,
+            extra_subjects=extra,
+            request_profile=request_profile,
+            max_epoch_staleness_seconds=max_epoch_staleness_seconds,
+            execute_within_seconds=execute_within_seconds,
+        ))
 
+    async def get_principal_organizations(self, *, tenant_id: str, principals: list[str]) -> dict[str, str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT principal_id,organization_id FROM public.ada_principal_policies
+                    WHERE tenant_id=%s::uuid AND principal_id=ANY(%s::text[])""",
+                (tenant_id, principals),
+            )
+            rows = await cursor.fetchall()
+        return {str(row[0]): str(row[1]) for row in rows}
+
+    async def resolve_organization_keys(self, *, tenant_id: str, organization_id: str) -> dict[str, dict[str, str]]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT key_id,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
+                    WHERE tenant_id=%s::uuid AND key_type='organization' AND subject=%s AND status='active'
+                      AND (valid_from IS NULL OR valid_from<=now()) AND (valid_until IS NULL OR valid_until>now())""",
+                (tenant_id, organization_id),
+            )
+            rows = await cursor.fetchall()
+        keys: dict[str, dict[str, str]] = {}
+        for key_id, public_jwk, stored in rows:
+            sanitized = {"kty": public_jwk.get("kty"), "crv": public_jwk.get("crv"), "kid": key_id, "x": public_jwk.get("x")}
+            if public_jwk.get("kid") != key_id or jwk_thumbprint(sanitized) != stored:
+                raise LedgerRejected("organization key record is inconsistent", reason="trust_anchor_invalid")
+            keys[key_id] = sanitized
+        return keys
+
+    async def get_registered_terms(self, *, tenant_id: str) -> dict[tuple[str, str], str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT terms_id,terms_version,terms_digest FROM public.ada_liability_terms
+                    WHERE tenant_id=%s::uuid AND status='active'""",
+                (tenant_id,),
+            )
+            rows = await cursor.fetchall()
+        return {(str(a), str(b)): str(c) for a, b, c in rows}
+
+    async def _verify_cross_org_liability(
+        self, chain: Any, statements: list[str] | tuple[str, ...], *, now: int
+    ) -> list[dict[str, Any]]:
+        """Require and verify a dual-signed liability statement for every cross-org hop."""
+        from .liability import LiabilityStatementError, verify_liability_statement
+
+        tenant_id = chain.tenant_id
+        payloads = [item["payload"] for item in chain.envelopes]
+        principals = sorted({p["issuer"] for p in payloads} | {p["delegatee"] for p in payloads})
+        orgs = await self.get_principal_organizations(tenant_id=tenant_id, principals=principals)
+        cross = [i for i, p in enumerate(payloads)
+                 if orgs.get(p["issuer"]) and orgs.get(p["delegatee"]) and orgs[p["issuer"]] != orgs[p["delegatee"]]]
+        if not cross:
+            return []
+        terms = await self.get_registered_terms(tenant_id=tenant_id)
+        verified: list[dict[str, Any]] = []
+        for hop in cross:
+            payload = payloads[hop]
+            issuer_org, delegatee_org = orgs[payload["issuer"]], orgs[payload["delegatee"]]
+            issuer_keys = await self.resolve_organization_keys(tenant_id=tenant_id, organization_id=issuer_org)
+            delegatee_keys = await self.resolve_organization_keys(tenant_id=tenant_id, organization_id=delegatee_org)
+            match = None
+            errors = []
+            for statement in statements:
+                try:
+                    match = verify_liability_statement(
+                        statement, tenant_id=tenant_id, hop_index=hop, hop_digest=chain.digests[hop],
+                        delegator_principal=payload["issuer"], delegatee_principal=payload["delegatee"],
+                        delegator_org=issuer_org, delegatee_org=delegatee_org,
+                        delegator_org_keys=issuer_keys, delegatee_org_keys=delegatee_keys,
+                        registered_terms=terms, currency=payload["currency"], now=now,
+                    )
+                    break
+                except LiabilityStatementError as exc:
+                    errors.append(str(exc))
+            if match is None:
+                reason = "liability_statement_invalid" if statements else "liability_statement_required"
+                raise RequestDenied(reason, f"cross-organization hop {hop}: " + "; ".join(errors[-3:]))
+            verified.append({
+                "hop_index": hop, "hop_digest": chain.digests[hop], "statement": statement,
+                "statement_digest": match.statement_digest, "payload_text": match.payload_text,
+            })
+        return verified
+
+    async def _accept_verified(self, request: AcceptanceRequest) -> dict[str, Any]:
+        """Private: commit one verified request through ``ada_accept_action_v4``."""
+        tenant_id = request.tenant_id
+        if self.receipt_signer is None:
+            raise RuntimeError("a receipt signer is required: every accepted action is signed and logged")
+        if not tenant_id or not isinstance(request.nonce, str) or not 16 <= len(request.nonce) <= 256:
+            raise ValueError("tenant_id and a 16..256 character nonce are required")
+        if not isinstance(request.consumer_id, str) or not 1 <= len(request.consumer_id) <= 512:
+            raise ValueError("consumer_id must be an authenticated workload identity")
+        if request.nonce_expires_at.tzinfo is None:
+            raise ValueError("nonce_expires_at must be timezone-aware")
+        verification = dict(request.verification)
+        if not verification or not isinstance(verification.get("result_digest"), str):
+            raise ValueError("verification evidence with a result digest is required")
+        chain = request.chain
+        terminal = chain.terminal
+        amount, currency = validate_amount(
+            request.action.get("amount_minor", 0), request.action.get("currency"), terminal["currency"]
+        )
+        parameters = request.action.get("parameters", {}) or {}
+        if not isinstance(parameters, dict):
+            raise TypeError("action parameters must be a JSON object")
+        parameters_digest = sha256_json(parameters)
+        supplied_parameters_digest = request.action.get("parameters_digest")
+        if supplied_parameters_digest not in {None, parameters_digest}:
+            raise ValueError("action parameters digest does not match the payload")
+        action_record: dict[str, Any] = {
+            key: value for key, value in request.action.items()
+            if key not in {"action_digest", "previous_action_digest", "delegation_digest", "agent_id"}
+        }
+        action_record.setdefault("jti", str(uuid.uuid4()))
+        action_record.update({
+            "agent_id": terminal["delegatee"],
+            "delegation_digest": chain.terminal_digest,
+            "amount_minor": amount,
+            "currency": currency,
+            "parameters": parameters,
+            "parameters_digest": parameters_digest,
+        })
+        extra = sorted(set(request.extra_subjects) | {
+            item.digest for item in chain.subjects
+            if item.label.startswith(("root_key:", "root_key_legacy:"))
+        })
         async with self._pool.connection() as conn:
             try:
                 async with conn.transaction():
-                    cursor = await conn.execute(statement, payload)
-                    row = await cursor.fetchone()
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s::uuid::text || ':ada-revocation-epoch',0))",
+                        (tenant_id,),
+                    )
+                    # The tenant lock serializes this read with v4 acceptance;
+                    # v4 rechecks the head under lock before it writes. Taking a
+                    # row lock here would require UPDATE on the append-only ledger.
+                    head_cursor = await conn.execute(
+                        """SELECT action_digest FROM public.ada_accepted_actions
+                           WHERE tenant_id=%s::uuid AND agent_id=%s AND delegation_digest=%s
+                           ORDER BY sequence_id DESC LIMIT 1""",
+                        (tenant_id, action_record["agent_id"], action_record["delegation_digest"]),
+                    )
+                    head_row = await head_cursor.fetchone()
+                    action_record["previous_action_digest"] = head_row[0] if head_row else None
+                    action_record.pop("action_digest", None)
+                    action_record["action_digest"] = sha256_json(action_record)
+                    receipt_jws = sign_jws(receipt_payload(
+                        tenant_id=tenant_id, action_record=action_record, chain_digests=list(chain.digests),
+                        consumer_id=request.consumer_id, verification_digest=sha256_json(verification),
+                        epoch=None if request.epoch_claim is None else request.epoch_claim.epoch,
+                        issued_at=int(datetime.now(UTC).timestamp()), log_origin=self.log_origin(tenant_id),
+                        binding_digest=(verification.get("request_binding") or {}).get("binding_digest"),
+                    ), self.receipt_signer, RECEIPT_TYP)
+                    signer_jwk = self.receipt_signer.public_jwk()
+                    payload = {
+                        "tenant_id": tenant_id,
+                        "nonce": request.nonce,
+                        "nonce_expires_at": request.nonce_expires_at.astimezone(UTC).isoformat(),
+                        "consumer_id": request.consumer_id,
+                        "action": action_record,
+                        "chain": chain.ledger_chain(),
+                        "extra_subjects": extra,
+                        "verification": verification,
+                        "verification_canonical": canonicalize_json(verification).decode("utf-8"),
+                        "epoch_claim": None if request.epoch_claim is None else request.epoch_claim.as_json(),
+                        "request_profile": request.request_profile,
+                        "max_epoch_staleness_seconds": request.max_epoch_staleness_seconds,
+                        "execute_within_seconds": request.execute_within_seconds,
+                        "liability": list(request.attachments.get("liability", [])),
+                        "receipt": {
+                            "receipt_jws": receipt_jws,
+                            "receipt_digest": receipt_digest(receipt_jws),
+                            "signer_kid": signer_jwk["kid"],
+                            "signer_thumbprint": jwk_thumbprint(signer_jwk),
+                            "leaf_text": receipt_leaf_text(tenant_id=tenant_id,
+                                                           action_digest=action_record["action_digest"],
+                                                           receipt_jws=receipt_jws),
+                        },
+                    }
+                    result_cursor = await conn.execute(
+                        "SELECT public.ada_accept_action_v4(%s::jsonb) AS result",
+                        (json.dumps(payload, separators=(",", ":"), ensure_ascii=False),),
+                    )
+                    row = await result_cursor.fetchone()
+                    if not row or row[0] is None:
+                        raise RuntimeError("PostgreSQL ledger returned no authorization receipt")
+                    if row[0].get("receipt_context_stored") is not True:
+                        raise LedgerRejected("database migration for atomic v4 receipt context is required")
+            except (LedgerRejected, RequestDenied):
+                raise
             except Exception as exc:
                 sqlstate = getattr(exc, "sqlstate", None)
                 if sqlstate == "23505":
-                    raise ReplayDetected("nonce or signed receipt was already consumed") from exc
-                if sqlstate in {"P0001", "22023", "23514", "22003"}:
+                    raise ReplayDetected("nonce or action receipt was already consumed") from exc
+                if sqlstate in {"P0001", "22023", "23514", "22003", "40001"}:
                     raise LedgerRejected(
-                        "PostgreSQL rejected the bundle against durable ledger policy"
+                        "PostgreSQL rejected the request against durable policy",
+                        reason=reason_from_database_error(exc, "ledger_rejected"),
                     ) from exc
                 raise
-        if not row or row[0] is None:
-            raise RuntimeError("PostgreSQL ledger returned no commit receipt")
-        result = row[0]
-        return json.loads(result) if isinstance(result, str) else result
+        result = json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
+        result["action_jti"] = action_record["jti"]
+        result["action_digest"] = action_record["action_digest"]
+        result["previous_action_digest"] = action_record["previous_action_digest"]
+        result["delegation_digests"] = list(chain.digests)
+        result["receipt_jws"] = receipt_jws
+        return result
+
+    async def resolve_tenant_for_trust_domain(self, *, trust_domain: str) -> str:
+        """Tenant registered for a verified SPIFFE trust domain (M3: never a raw IdP claim)."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT tenant_id::text FROM public.ada_tenant_trust_domains WHERE trust_domain=%s AND status='active'",
+                (trust_domain,),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise LedgerRejected("SPIFFE trust domain is not registered to a tenant", reason="trust_domain_not_registered")
+        return str(row[0])
+
+    async def get_principal_workloads(self, *, tenant_id: str, principal: str) -> list[str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT spiffe_id FROM public.ada_principal_workload_bindings
+                    WHERE tenant_id=%s::uuid AND principal=%s AND status='active'""",
+                (tenant_id, principal),
+            )
+            rows = await cursor.fetchall()
+        return [str(row[0]) for row in rows]
+
+    @staticmethod
+    def _parse_signed_http_bundle(
+        body: bytes, verified_signature: HttpSignatureResult, *, tenant_id: str
+    ) -> dict[str, Any]:
+        if not isinstance(verified_signature, HttpSignatureResult):
+            raise TypeError("verified_signature must be an HttpSignatureResult")
+        if verified_signature.tag != ADAE_HTTP_SIGNATURE_TAG or not verified_signature.nonce:
+            raise ValueError("HTTP signature is not the ADAE action-evidence profile")
+        if verified_signature.expires <= verified_signature.created:
+            raise ValueError("verified HTTP signature has an invalid time window")
+        if not isinstance(body, bytes) or hashlib.sha256(body).hexdigest() != verified_signature.body_sha256:
+            raise ValueError("signed HTTP body digest does not match the verified signature result")
+        try:
+            document = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("signed HTTP body is not JSON") from exc
+        expected = {"tenant_id", "action", "delegation_chain", "verification", "revocation_epoch"}
+        if not isinstance(document, dict) or not expected <= set(document) <= expected | {"liability_statements"}:
+            raise ValueError("signed HTTP body must contain exactly " + ", ".join(sorted(expected)))
+        if canonicalize_json_text(body) != canonicalize_json(document):
+            raise ValueError("signed HTTP body is not strict JSON")
+        if document["tenant_id"] != tenant_id:
+            raise LedgerRejected("signed body names a different tenant", reason="cross_tenant")
+        verification = document["verification"]
+        if not isinstance(verification, dict) or "http_signature" in verification or "spiffe_identity" in verification:
+            raise ValueError("verification metadata cannot override cryptographic identity evidence")
+        epoch = document["revocation_epoch"]
+        if not isinstance(epoch, dict) or set(epoch) != {"epoch", "observed_at"}:
+            raise RequestDenied("revocation_epoch_required")
+        return {
+            "action": document["action"],
+            "delegation_chain": document["delegation_chain"],
+            "verification": verification,
+            "epoch_claim": RevocationEpochClaim(epoch=epoch["epoch"], observed_at=epoch["observed_at"]),
+            "liability_statements": tuple(document.get("liability_statements") or ()),
+        }
+
+    async def resolve_revocation_authority_keys(self, *, tenant_id: str) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+        """Active tenant authority public keys and their registered subject identities."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT key_id,subject,public_jwk,jwk_thumbprint FROM public.ada_trust_anchors
+                    WHERE tenant_id=%s::uuid AND key_type='revocation_authority' AND status='active'
+                      AND (valid_from IS NULL OR valid_from<=now())
+                      AND (valid_until IS NULL OR valid_until>now())""",
+                (tenant_id,),
+            )
+            rows = await cursor.fetchall()
+        keys: dict[str, dict[str, str]] = {}
+        subjects: dict[str, str] = {}
+        for key_id, subject, public_jwk, stored in rows:
+            sanitized = {"kty": public_jwk.get("kty"), "crv": public_jwk.get("crv"), "kid": key_id, "x": public_jwk.get("x")}
+            if public_jwk.get("kid") != key_id or jwk_thumbprint(sanitized) != stored:
+                raise LedgerRejected("revocation authority key record is inconsistent", reason="trust_anchor_invalid")
+            keys[key_id] = sanitized
+            subjects[key_id] = subject
+        return keys, subjects
+
+    async def append_scoped_revocation(
+        self, *, tenant_id: str, signed_request: str,
+        scope_chain: list[dict[str, Any]] | None = None, now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Verify a scoped revocation request (M6) and append it atomically with its authorization."""
+        from .revocation_authority import verify_revocation_request
+
+        authority_keys, authority_subjects = await self.resolve_revocation_authority_keys(tenant_id=tenant_id)
+        root_keys = None
+        if scope_chain:
+            root_keys = await self.resolve_delegation_root_keys(
+                tenant_id=tenant_id, issuer=scope_chain[0]["payload"]["issuer"])
+        verified = verify_revocation_request(
+            signed_request, tenant_id=tenant_id, tenant_authority_keys=authority_keys,
+            tenant_authority_subjects=authority_subjects, scope_chain=scope_chain,
+            trusted_root_keys=root_keys, now=now,
+        )
+        authorization = {
+            "tenant_id": tenant_id,
+            "event_digest": verified.event_digest, "jti": verified.jti, "subject_type": verified.subject_type,
+            "subject_digest": verified.subject_digest, "authority": verified.authority,
+            "revoker": verified.revoker, "revoker_key_id": verified.revoker_key_id,
+            "revoker_key_thumbprint": verified.revoker_key_thumbprint, "reason_code": verified.reason_code,
+            "effective_at": verified.effective_at, "scope_chain_digest": verified.scope_chain_digest,
+            "scope_hop": verified.scope_hop,
+        }
+        for _attempt in range(5):
+            epoch = await self.get_revocation_epoch(tenant_id=tenant_id)
+            async with self._pool.connection() as conn:
+                try:
+                    async with conn.transaction():
+                        cursor = await conn.execute(
+                            "SELECT public.ada_append_authorized_revocation_v1(%s::uuid,%s,%s::jsonb,%s)",
+                            (tenant_id, epoch.epoch, json.dumps(authorization), signed_request),
+                        )
+                        row = await cursor.fetchone()
+                    return self._json_result(row, "scoped revocation")
+                except Exception as exc:
+                    sqlstate = getattr(exc, "sqlstate", None)
+                    if sqlstate == "40001":
+                        continue
+                    if sqlstate == "23505":
+                        raise ReplayDetected("revocation request was already applied") from exc
+                    if sqlstate in {"22023", "23514", "23503", "P0001"}:
+                        raise LedgerRejected("PostgreSQL rejected the scoped revocation",
+                                             reason=reason_from_database_error(exc, "revocation_rejected")) from exc
+                    raise
+        raise LedgerConflict("revocation epoch kept moving; retry later")
+
+    def log_origin(self, tenant_id: str) -> str:
+        return f"{self.log_origin_prefix}/{tenant_id}"
+
+    async def get_log_leaf_hashes(self, *, tenant_id: str, tree_size: int | None = None) -> list[str]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT leaf_hash FROM public.ada_merkle_leaves WHERE tenant_id=%s::uuid
+                    AND (%s::bigint IS NULL OR leaf_index < %s::bigint) ORDER BY leaf_index""",
+                (tenant_id, tree_size, tree_size),
+            )
+            rows = await cursor.fetchall()
+        hashes = [str(row[0]) for row in rows]
+        if tree_size is not None and len(hashes) != tree_size:
+            raise LedgerRejected("log is shorter than the requested tree size", reason="log_truncated")
+        return hashes
+
+    async def latest_log_checkpoint(self, *, tenant_id: str, min_tree_size: int = 1) -> dict[str, Any] | None:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT tree_size,root_hash,origin,note,witnesses FROM public.ada_log_checkpoints
+                    WHERE tenant_id=%s::uuid AND tree_size>=%s ORDER BY tree_size DESC LIMIT 1""",
+                (tenant_id, min_tree_size),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            return None
+        return {"tree_size": int(row[0]), "root_hash": row[1], "origin": row[2], "note": row[3], "witnesses": list(row[4])}
+
+    async def publish_checkpoint(
+        self, *, tenant_id: str, log_signer: Any, log_name: str, witnesses: list[Any],
+        witness_verifiers: list[Any], quorum: int,
+    ) -> dict[str, Any]:
+        """Sign a C2SP checkpoint, gather tlog-witness cosignatures, verify quorum, store it.
+
+        ``witnesses`` expose ``add_checkpoint(request_text) -> (status, body)``
+        (an :class:`~ada_ledger.witness.HttpWitnessClient` or an in-process
+        :class:`~ada_ledger.witness.Witness`). The checkpoint is stored only if
+        a quorum of distinct configured witness keys (never the log key)
+        cosigned it.
+        """
+        import inspect as _inspect
+
+        from .tlog import (
+            add_signature_lines,
+            checkpoint_body,
+            consistency_proof,
+            root_from_leaf_hashes,
+            sign_checkpoint,
+            verifier_for,
+            verify_checkpoint,
+        )
+        from .witness import build_add_checkpoint_request
+
+        leaves = await self.get_log_leaf_hashes(tenant_id=tenant_id)
+        if not leaves:
+            raise LedgerRejected("log is empty", reason="log_empty")
+        size, root = len(leaves), root_from_leaf_hashes(leaves)
+        origin = self.log_origin(tenant_id)
+        note = sign_checkpoint(checkpoint_body(origin, size, root), log_signer, log_name)
+        previous = await self.latest_log_checkpoint(tenant_id=tenant_id)
+        lines: list[str] = []
+        failures: dict[str, str] = {}
+        for index, witness in enumerate(witnesses):
+            old = previous["tree_size"] if previous else 0
+            for _attempt in range(2):
+                if old > size:
+                    failures[str(index)] = "witness is ahead of this log (split view?)"
+                    break
+                request = build_add_checkpoint_request(old, consistency_proof(leaves, old), note)
+                result = witness.add_checkpoint(request)
+                status, body = await result if _inspect.isawaitable(result) else result
+                if status == 409:
+                    old = int(body.strip())
+                    continue
+                if status == 200:
+                    lines.append(body)
+                else:
+                    failures[str(index)] = f"{status}: {body.strip()}"
+                break
+        cosigned = add_signature_lines(note, lines)
+        verified = verify_checkpoint(
+            cosigned, log_verifier=verifier_for(log_signer, log_name), witness_verifiers=witness_verifiers,
+            quorum=quorum, expected_origin=origin,
+        )
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "SELECT public.ada_store_log_checkpoint_v1(%s::uuid,%s,%s,%s,%s,%s::text[])",
+                (tenant_id, size, root, origin, cosigned, list(verified.witnesses)),
+            )
+        return {"tree_size": size, "root_hash": root, "origin": origin, "note": cosigned,
+                "witnesses": list(verified.witnesses), "failures": failures}
+
+    async def get_provenance_evidence(self, *, tenant_id: str, action_jti: str) -> dict[str, Any]:
+        """Export a signed, offline-verifiable evidence bundle for one action.
+
+        Contains the signed receipt, its log leaf and inclusion proof against
+        the latest witness-cosigned checkpoint, the execution evidence chain,
+        and an EdDSA signature over the whole bundle by the receipt key.
+        """
+        from .tlog import inclusion_proof
+
+        if self.receipt_signer is None:
+            raise RuntimeError("a receipt signer is required to sign evidence")
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT r.receipt_jws,r.leaf_index,t.leaf_text FROM public.ada_signed_receipts r
+                     JOIN public.ada_merkle_leaf_texts t ON t.tenant_id=r.tenant_id AND t.leaf_index=r.leaf_index
+                    WHERE r.tenant_id=%s::uuid AND r.action_jti=%s""",
+                (tenant_id, action_jti),
+            )
+            row = await cursor.fetchone()
+        if not row:
+            raise KeyError("signed receipt not found")
+        receipt_jws, leaf_index, leaf_text = row[0], int(row[1]), row[2]
+        checkpoint = await self.latest_log_checkpoint(tenant_id=tenant_id, min_tree_size=leaf_index + 1)
+        if checkpoint is None:
+            raise LedgerRejected("no witnessed checkpoint covers this receipt yet", reason="checkpoint_pending")
+        leaves = await self.get_log_leaf_hashes(tenant_id=tenant_id, tree_size=checkpoint["tree_size"])
+        bundle: dict[str, Any] = {
+            "profile": "adae-provenance-evidence/1",
+            "tenant_id": tenant_id,
+            "action_jti": action_jti,
+            "receipt_jws": receipt_jws,
+            "receipt_key": self.receipt_signer.public_jwk(),
+            "leaf": {"index": leaf_index, "text": leaf_text},
+            "inclusion_proof": inclusion_proof(leaves, leaf_index),
+            "checkpoint": checkpoint["note"],
+            "execution": await self.get_execution_evidence_bundle(tenant_id=tenant_id, action_jti=action_jti),
+        }
+        bundle["signature"] = sign_jws(
+            {"profile": "adae-provenance-evidence/1", "bundle_digest": sha256_json(bundle)},
+            self.receipt_signer, EVIDENCE_TYP,
+        )
+        return bundle
+
+    async def consume_bundle(
+            self,
+            *,
+            tenant_id: str,
+            nonce: str,
+            nonce_expires_at: datetime,
+            actions: list[dict[str, Any]],
+            delegation_chain: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+            consumer_id: str,
+            verification: dict[str, Any],
+            epoch_claim: RevocationEpochClaim | None,
+            now: datetime | None = None,
+        ) -> dict[str, Any]:
+            """Low-level adapter kept for API continuity; delegates to :meth:`accept_request`.
+
+            Exactly one action per request. ``consumer_id`` must come from an
+            authenticated workload identity. Caller-supplied delegation records
+            (digest + ceilings) are no longer accepted (H2).
+            """
+            if not isinstance(actions, list) or len(actions) != 1 or not isinstance(actions[0], dict):
+                raise ValueError("the hardened request path accepts exactly one action per request")
+            return await self.accept_request(
+                tenant_id=tenant_id,
+                consumer_id=consumer_id,
+                delegation_chain=delegation_chain,
+                action=dict(actions[0]),
+                verification=verification,
+                nonce=nonce,
+                nonce_expires_at=nonce_expires_at,
+                epoch_claim=epoch_claim,
+                now=now,
+            )
 

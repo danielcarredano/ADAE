@@ -1,0 +1,161 @@
+{
+  "suite_id": "adae.cross-layer-binding.v1",
+  "version": "1.0.0",
+  "protocol": "adae-conformance/cross-layer-binding/1",
+  "description": "Adversarial vectors for binding a pre-verified workload SVID and authenticated transport peer to an application delegation and trusted relay policy.",
+  "cases": [
+    {
+      "id": "XLB-001",
+      "title": "Accept a valid transport-to-application identity binding",
+      "category": "control",
+      "severity": "critical",
+      "expected_decision": "accept",
+      "requirement": "The verified SVID peer, transport peer, application delegatee, audience, action and relay policy all agree.",
+      "mutation": "valid_binding"
+    },
+    {
+      "id": "XLB-002",
+      "title": "Reject a verified SVID whose subject differs from the transport peer",
+      "category": "identity-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The verified workload subject must exactly match the authenticated transport peer SPIFFE ID.",
+      "mutation": "svid_subject_mismatch"
+    },
+    {
+      "id": "XLB-003",
+      "title": "Reject an invalid transport peer SPIFFE ID",
+      "category": "identity-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The transport peer identity must be a syntactically valid SPIFFE ID.",
+      "mutation": "invalid_transport_peer"
+    },
+    {
+      "id": "XLB-004",
+      "title": "Reject an expired workload SVID",
+      "category": "credential-freshness",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The workload SVID must be unexpired at the binding evaluation time.",
+      "mutation": "expired_svid"
+    },
+    {
+      "id": "XLB-005",
+      "title": "Reject an SVID issued for a different transport service",
+      "category": "audience-binding",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The verified SVID must include the configured transport-service audience.",
+      "mutation": "wrong_svid_audience"
+    },
+    {
+      "id": "XLB-006",
+      "title": "Reject a transport peer with no explicit relay policy",
+      "category": "relay-authorization",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A transport identity must have an explicit server-side mapping to permitted application principals.",
+      "mutation": "missing_relay_policy"
+    },
+    {
+      "id": "XLB-007",
+      "title": "Reject an application principal not approved for the transport peer",
+      "category": "relay-authorization",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The terminal delegatee must be present in the transport peer's explicit relay-policy entry.",
+      "mutation": "unapproved_application_principal"
+    },
+    {
+      "id": "XLB-008",
+      "title": "Reject a relay-policy principal value encoded as a string",
+      "category": "policy-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Relay-policy principal collections must be collections, not strings or bytes.",
+      "mutation": "string_policy_principals"
+    },
+    {
+      "id": "XLB-009",
+      "title": "Reject an empty transport connection identifier",
+      "category": "transport-binding",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The binding requires a non-empty authenticated transport connection identifier.",
+      "mutation": "empty_connection_id"
+    },
+    {
+      "id": "XLB-010",
+      "title": "Reject a non-mapping relay policy",
+      "category": "policy-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Relay policy must be a trusted server-side mapping.",
+      "mutation": "invalid_relay_policy"
+    },
+    {
+      "id": "XLB-011",
+      "title": "Reject a delegation chain rooted at a different authority",
+      "category": "delegation-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The application's root issuer must match the configured trusted authority.",
+      "mutation": "wrong_root_issuer"
+    },
+    {
+      "id": "XLB-012",
+      "title": "Reject an application audience outside the delegation chain",
+      "category": "delegation-binding",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The delegated authority must cover the exact application audience.",
+      "mutation": "wrong_application_audience"
+    },
+    {
+      "id": "XLB-013",
+      "title": "Reject an action outside the delegation chain",
+      "category": "delegation-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The delegated authority must cover the exact requested action.",
+      "mutation": "wrong_action"
+    },
+    {
+      "id": "XLB-014",
+      "title": "Reject a resource outside the delegation chain",
+      "category": "delegation-binding",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The delegated authority must cover the exact requested resource.",
+      "mutation": "wrong_resource"
+    },
+    {
+      "id": "XLB-015",
+      "title": "Reject a tampered application delegation signature",
+      "category": "delegation-integrity",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "The application delegation signature must verify under the trusted root key.",
+      "mutation": "tampered_delegation_signature"
+    },
+    {
+      "id": "XLB-016",
+      "title": "Reject a timezone-naive evaluation clock",
+      "category": "time-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Binding evaluation time must be timezone-aware.",
+      "mutation": "naive_clock"
+    },
+    {
+      "id": "XLB-017",
+      "title": "Reject a relay policy containing an invalid principal value",
+      "category": "policy-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "Every permitted application principal must be a non-empty string.",
+      "mutation": "invalid_policy_principal"
+    }
+  ]
+}

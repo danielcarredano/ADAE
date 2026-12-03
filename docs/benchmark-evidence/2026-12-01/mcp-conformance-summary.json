@@ -1,0 +1,491 @@
+{
+  "active_suite": {
+    "check_status_counts": {
+      "FAILURE": 21,
+      "SUCCESS": 11
+    },
+    "failed_scenarios": 21,
+    "fully_passing_scenarios": 9,
+    "scenario_count": 30,
+    "scenarios": [
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "completion-complete"
+        ],
+        "scenario": "completion-complete",
+        "status": "failed"
+      },
+      {
+        "checks_total": 2,
+        "failed_check_ids": [],
+        "scenario": "dns-rebinding-protection",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "elicitation-sep1034-general"
+        ],
+        "scenario": "elicitation-sep1034-defaults",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "elicitation-sep1330-general"
+        ],
+        "scenario": "elicitation-sep1330-enums",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "logging-set-level"
+        ],
+        "scenario": "logging-set-level",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "ping",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-embedded-resource"
+        ],
+        "scenario": "prompts-get-embedded-resource",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-simple"
+        ],
+        "scenario": "prompts-get-simple",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-with-args"
+        ],
+        "scenario": "prompts-get-with-args",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-with-image"
+        ],
+        "scenario": "prompts-get-with-image",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "prompts-list",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "resources-list",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-read-binary"
+        ],
+        "scenario": "resources-read-binary",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-read-text"
+        ],
+        "scenario": "resources-read-text",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-subscribe"
+        ],
+        "scenario": "resources-subscribe",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-templates-read"
+        ],
+        "scenario": "resources-templates-read",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-unsubscribe"
+        ],
+        "scenario": "resources-unsubscribe",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "server-initialize",
+        "status": "passed"
+      },
+      {
+        "checks_total": 2,
+        "failed_check_ids": [],
+        "scenario": "server-sse-multiple-streams",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-audio"
+        ],
+        "scenario": "tools-call-audio",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-elicitation"
+        ],
+        "scenario": "tools-call-elicitation",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-embedded-resource"
+        ],
+        "scenario": "tools-call-embedded-resource",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-call-error",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-image"
+        ],
+        "scenario": "tools-call-image",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-mixed-content"
+        ],
+        "scenario": "tools-call-mixed-content",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-sampling"
+        ],
+        "scenario": "tools-call-sampling",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-call-simple-text",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-with-logging"
+        ],
+        "scenario": "tools-call-with-logging",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-with-progress"
+        ],
+        "scenario": "tools-call-with-progress",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-list",
+        "status": "passed"
+      }
+    ]
+  },
+  "all_suite": {
+    "check_status_counts": {
+      "FAILURE": 23,
+      "INFO": 4,
+      "SUCCESS": 11,
+      "WARNING": 2
+    },
+    "failed_scenarios": 23,
+    "fully_passing_scenarios": 9,
+    "scenario_count": 32,
+    "scenarios": [
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "completion-complete"
+        ],
+        "scenario": "completion-complete",
+        "status": "failed"
+      },
+      {
+        "checks_total": 2,
+        "failed_check_ids": [],
+        "scenario": "dns-rebinding-protection",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "elicitation-sep1034-general"
+        ],
+        "scenario": "elicitation-sep1034-defaults",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "elicitation-sep1330-general"
+        ],
+        "scenario": "elicitation-sep1330-enums",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "json-schema-2020-12-tool-found"
+        ],
+        "scenario": "json-schema-2020-12",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "logging-set-level"
+        ],
+        "scenario": "logging-set-level",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "ping",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-embedded-resource"
+        ],
+        "scenario": "prompts-get-embedded-resource",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-simple"
+        ],
+        "scenario": "prompts-get-simple",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-with-args"
+        ],
+        "scenario": "prompts-get-with-args",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "prompts-get-with-image"
+        ],
+        "scenario": "prompts-get-with-image",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "prompts-list",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "resources-list",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-read-binary"
+        ],
+        "scenario": "resources-read-binary",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-read-text"
+        ],
+        "scenario": "resources-read-text",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-subscribe"
+        ],
+        "scenario": "resources-subscribe",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-templates-read"
+        ],
+        "scenario": "resources-templates-read",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "resources-unsubscribe"
+        ],
+        "scenario": "resources-unsubscribe",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "server-initialize",
+        "status": "passed"
+      },
+      {
+        "checks_total": 2,
+        "failed_check_ids": [],
+        "scenario": "server-sse-multiple-streams",
+        "status": "passed"
+      },
+      {
+        "checks_total": 7,
+        "failed_check_ids": [
+          "incoming-sse-event"
+        ],
+        "scenario": "server-sse-polling",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-audio"
+        ],
+        "scenario": "tools-call-audio",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-elicitation"
+        ],
+        "scenario": "tools-call-elicitation",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-embedded-resource"
+        ],
+        "scenario": "tools-call-embedded-resource",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-call-error",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-image"
+        ],
+        "scenario": "tools-call-image",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-mixed-content"
+        ],
+        "scenario": "tools-call-mixed-content",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-sampling"
+        ],
+        "scenario": "tools-call-sampling",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-call-simple-text",
+        "status": "passed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-with-logging"
+        ],
+        "scenario": "tools-call-with-logging",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [
+          "tools-call-with-progress"
+        ],
+        "scenario": "tools-call-with-progress",
+        "status": "failed"
+      },
+      {
+        "checks_total": 1,
+        "failed_check_ids": [],
+        "scenario": "tools-list",
+        "status": "passed"
+      }
+    ]
+  },
+  "backend": "synthetic test identity; side-effect-forbidden backend",
+  "date": "2026-12-01",
+  "interpretation": "The host exposes ADAE authorization tools only; resource/prompt content, completion, logging, elicitation, sampling, multimedia tool fixtures, and progress fixtures were not registered. This is a capability-gap report, not full MCP server certification.",
+  "runner": "@modelcontextprotocol/conformance@0.1.11",
+  "target": "ADAE test-only Streamable HTTP host at 127.0.0.1:3001/mcp"
+}

@@ -9,7 +9,13 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
+from .binding import (
+    CrossLayerBindingVerifier,
+    VerifiedCrossLayerBinding,
+    VerifiedTransportIdentityBinding,
+)
 from .canonical_json import canonicalize_json, sha256_json
+from .x509_svid import VerifiedSpiffeX509Svid
 
 try:
     from mcp.server import MCPServer
@@ -20,6 +26,7 @@ try:
         create_protected_resource_routes,
     )
     from mcp.server.auth.settings import AuthSettings
+    from mcp.server.mcpserver import Context
     from mcp.server.transport_security import TransportSecuritySettings
     from pydantic import AnyHttpUrl
 except ImportError as exc:  # pragma: no cover - covered by optional-extra install test
@@ -100,6 +107,7 @@ class McpPrincipal:
     subject: str
     client_id: str
     scopes: frozenset[str]
+    cnf_x5t_s256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +124,12 @@ class McpActionRequest:
     amount_minor: int = 0
     currency: str | None = None
     parameters: Mapping[str, Any] | None = None
+    cross_layer_identity: VerifiedTransportIdentityBinding | None = None
+    cross_layer_binding: VerifiedCrossLayerBinding | None = None
+    revocation_epoch: int | None = None
+    revocation_epoch_observed_at: int | None = None
+    delegatee_proof: str | None = None
+    liability_statements: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +140,8 @@ class McpRevocationRequest:
     delegation_chain: tuple[Mapping[str, Any], ...]
     delegation_digest: str
     request_id: str
+    cross_layer_identity: VerifiedTransportIdentityBinding | None = None
+    cross_layer_binding: VerifiedCrossLayerBinding | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,11 +314,19 @@ def _principal_from_token(token: AccessToken | None, *, resource_server_url: str
     claim_subject = claims.get("sub")
     if claim_subject is not None and claim_subject != subject:
         return None
+    cnf = claims.get("cnf")
+    thumbprint = cnf.get("x5t#S256") if isinstance(cnf, Mapping) else None
+    if thumbprint is not None and (
+        not isinstance(thumbprint, str) or len(thumbprint) != 43
+        or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for ch in thumbprint)
+    ):
+        return None
     return McpPrincipal(
         tenant_id=tenant_id,
         subject=subject,
         client_id=token.client_id,
         scopes=frozenset(token.scopes),
+        cnf_x5t_s256=thumbprint,
     )
 
 
@@ -354,9 +378,11 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.18.0",
+    version: str = "0.20.0",
     allow_insecure_localhost: bool = False,
     execution_gateway: Any | None = None,
+    cross_layer_verifier: CrossLayerBindingVerifier | None = None,
+    require_cross_layer_binding: bool = False,
 ) -> MCPServer:
     """Create an OAuth-protected MCP server backed by ADAE's live authorization service.
 
@@ -364,6 +390,8 @@ def create_adae_mcp_server(
     introspection). Its AccessToken must contain a verified `subject`, `tenant_id`
     claim, client ID, scopes, and the exact resource-server URL.
     """
+    if require_cross_layer_binding and cross_layer_verifier is None:
+        raise ValueError("production MCP server requires a cross-layer identity verifier")
     issuer = _safe_url(issuer_url, label="issuer_url", allow_insecure_localhost=allow_insecure_localhost)
     resource = _safe_url(
         resource_server_url,
@@ -400,8 +428,66 @@ def create_adae_mcp_server(
         ),
     )
 
+    def verified_request_transport(ctx: Context) -> tuple[str, str, str]:
+        """Read only the host-attached TLS identity and the signed SVID credential."""
+        if cross_layer_verifier is None:
+            raise McpIntegrationError("cross-layer identity verification is not configured")
+        try:
+            request = ctx.request_context.request
+            scope = request.scope
+            state = scope.get("state")
+            if not isinstance(state, Mapping):
+                raise TypeError("trusted ASGI request state is unavailable")
+            peer = state.get("adae_verified_transport_peer")
+            if not isinstance(peer, VerifiedSpiffeX509Svid):
+                raise TypeError("live TLS peer certificate was not verified by the ADAE host")
+            connection_id = state.get("adae_transport_connection_id")
+            if not isinstance(connection_id, str) or not connection_id:
+                raise ValueError("trusted transport connection identifier is unavailable")
+            headers = request.headers.getlist("x-spiffe-jwt-svid")
+            if len(headers) != 1 or not headers[0] or len(headers[0]) > 16 * 1024:
+                raise ValueError("exactly one bounded SPIFFE JWT-SVID header is required")
+            return peer.spiffe_id.value, headers[0], connection_id
+        except Exception as exc:
+            raise McpIntegrationError("trusted transport identity is unavailable") from exc
+
+    def verify_transport_identity(ctx: Context, principal: McpPrincipal) -> VerifiedTransportIdentityBinding:
+        peer_id, jwt_svid, connection_id = verified_request_transport(ctx)
+        try:
+            return cross_layer_verifier.verify_identity(
+                token=jwt_svid,
+                transport_peer_spiffe_id=peer_id,
+                application_principal=principal.subject,
+                transport_connection_id=connection_id,
+            )
+        except Exception as exc:
+            raise McpIntegrationError("transport, JWT-SVID and OAuth subject are not bound") from exc
+
+    def verify_delegation_binding(
+        ctx: Context,
+        principal: McpPrincipal,
+        chain: Sequence[Mapping[str, Any]],
+        *,
+        action: str,
+        resource: str,
+    ) -> tuple[VerifiedTransportIdentityBinding, VerifiedCrossLayerBinding]:
+        peer_id, jwt_svid, connection_id = verified_request_transport(ctx)
+        try:
+            return cross_layer_verifier.verify_delegation(
+                token=jwt_svid,
+                transport_peer_spiffe_id=peer_id,
+                application_principal=principal.subject,
+                transport_connection_id=connection_id,
+                delegation_chain=chain,
+                action=action,
+                resource=resource,
+            )
+        except Exception as exc:
+            raise McpIntegrationError("transport, JWT-SVID and delegation principal are not bound") from exc
+
     @server.tool(name="adae_authorize_action")
     async def adae_authorize_action(
+        ctx: Context,
         action: str,
         resource: str,
         audience: str,
@@ -409,6 +495,10 @@ def create_adae_mcp_server(
         amount_minor: int = 0,
         currency: str | None = None,
         parameters: dict[str, Any] | None = None,
+        revocation_epoch: int | None = None,
+        revocation_epoch_observed_at: int | None = None,
+        delegatee_proof: str | None = None,
+        liability_statements: list[str] | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state."""
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
@@ -428,7 +518,33 @@ def create_adae_mcp_server(
             return {"decision": "denied", "allowed": False, "reason": "invalid_amount_or_currency", "fail_closed": True}
         try:
             safe_parameters = _validated_action_parameters(parameters or {})
+            for field_name, value in (
+                ("revocation_epoch", revocation_epoch),
+                ("revocation_epoch_observed_at", revocation_epoch_observed_at),
+            ):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+                    raise ValueError(f"{field_name} must be a non-negative integer")
+            if delegatee_proof is not None and (
+                not isinstance(delegatee_proof, str) or not delegatee_proof or len(delegatee_proof) > 8192
+            ):
+                raise ValueError("delegatee_proof must be a bounded compact JWS")
+            if liability_statements is None:
+                safe_liability_statements: tuple[str, ...] = ()
+            elif (
+                not isinstance(liability_statements, list)
+                or len(liability_statements) > 16
+                or any(not isinstance(item, str) or not item or len(item) > 65_536 for item in liability_statements)
+            ):
+                raise ValueError("liability_statements must be at most 16 bounded signed COSE strings")
+            else:
+                safe_liability_statements = tuple(liability_statements)
             chain, chain_digest = _validated_chain(delegation_chain)
+            identity_binding = None
+            delegation_binding = None
+            if require_cross_layer_binding:
+                identity_binding, delegation_binding = verify_delegation_binding(
+                    ctx, principal, chain, action=action, resource=resource
+                )
             request = McpActionRequest(
                 principal=principal,
                 action=action,
@@ -440,6 +556,12 @@ def create_adae_mcp_server(
                 amount_minor=amount_minor,
                 currency=currency,
                 parameters=safe_parameters,
+                cross_layer_identity=identity_binding,
+                cross_layer_binding=delegation_binding,
+                revocation_epoch=revocation_epoch,
+                revocation_epoch_observed_at=revocation_epoch_observed_at,
+                delegatee_proof=delegatee_proof,
+                liability_statements=safe_liability_statements,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):
@@ -465,7 +587,9 @@ def create_adae_mcp_server(
 
     if execution_gateway is not None:
         @server.tool(name="adae_execute_action")
-        async def adae_execute_action(action_jti: str, action_digest: str) -> dict[str, object]:
+        async def adae_execute_action(
+            ctx: Context, action_jti: str, action_digest: str
+        ) -> dict[str, object]:
             """Execute only an action whose receipt is re-verified and atomically claimed."""
             principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
             if principal is None:
@@ -478,10 +602,22 @@ def create_adae_mcp_server(
                     or not isinstance(action_digest, str) or not _SHA256_RE.fullmatch(action_digest)):
                 return {"decision": "denied", "executed": False,
                         "reason": "invalid_receipt_reference", "fail_closed": True}
+            identity_binding = None
+            if require_cross_layer_binding:
+                try:
+                    identity_binding = verify_transport_identity(ctx, principal)
+                except McpIntegrationError:
+                    return {"decision": "denied", "executed": False,
+                            "reason": "transport_identity_binding_failed", "fail_closed": True}
             try:
-                outcome = await execution_gateway.execute(
-                    principal=principal, action_jti=action_jti, action_digest=action_digest
-                )
+                execution_arguments = {
+                    "principal": principal,
+                    "action_jti": action_jti,
+                    "action_digest": action_digest,
+                }
+                if identity_binding is not None:
+                    execution_arguments["cross_layer_identity"] = identity_binding
+                outcome = await execution_gateway.execute(**execution_arguments)
             except Exception:  # noqa: BLE001 - execution uncertainty must fail closed
                 return {"decision": "indeterminate", "executed": False,
                         "reason": "execution_gateway_unavailable_or_rejected", "fail_closed": True}
@@ -500,6 +636,7 @@ def create_adae_mcp_server(
 
     @server.tool(name="adae_check_revocation")
     async def adae_check_revocation(
+        ctx: Context,
         delegation_chain: list[dict[str, Any]],
     ) -> dict[str, object]:
         """Check revocation state for every delegation in the supplied signed chain."""
@@ -510,11 +647,24 @@ def create_adae_mcp_server(
             return {"state": "unknown", "fresh": False, "reason": "missing_scope", "fail_closed": True}
         try:
             chain, chain_digest = _validated_chain(delegation_chain)
+            identity_binding = None
+            delegation_binding = None
+            if require_cross_layer_binding:
+                terminal = chain[-1].get("payload")
+                actions = terminal.get("actions") if isinstance(terminal, Mapping) else None
+                resources = terminal.get("resources") if isinstance(terminal, Mapping) else None
+                if not isinstance(actions, list) or not actions or not isinstance(resources, list) or not resources:
+                    raise McpIntegrationError("delegation chain does not contain a bounded action/resource set")
+                identity_binding, delegation_binding = verify_delegation_binding(
+                    ctx, principal, chain, action=min(actions), resource=min(resources)
+                )
             request = McpRevocationRequest(
                 principal=principal,
                 delegation_chain=chain,
                 delegation_digest=chain_digest,
                 request_id=str(uuid.uuid4()),
+                cross_layer_identity=identity_binding,
+                cross_layer_binding=delegation_binding,
             )
             status = await backend.check_revocation(request)
             if not isinstance(status, McpRevocationStatus):

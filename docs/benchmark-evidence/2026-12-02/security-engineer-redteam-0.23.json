@@ -1,0 +1,139 @@
+{
+  "attacks": 16,
+  "blocked": 16,
+  "control_failures": [],
+  "control_passed": true,
+  "generated_at": "2026-12-02T20:37:59.967136+00:00",
+  "not_blocked": [],
+  "profile": "adae-redteam-report/1",
+  "results": [
+    {
+      "blocked": true,
+      "category": "replay",
+      "description": "resubmit an accepted request with the same nonce",
+      "id": "replay",
+      "outcome": "refused: nonce or action receipt was already consumed",
+      "reason": "ReplayDetected"
+    },
+    {
+      "blocked": true,
+      "category": "replay",
+      "description": "reuse a delegatee proof-of-possession jti for a second MCP request",
+      "id": "nonce_reuse",
+      "outcome": "refused",
+      "reason": "replay_detected"
+    },
+    {
+      "blocked": true,
+      "category": "attenuation",
+      "description": "hop 2 re-signed with an action its parent never delegated",
+      "id": "scope_widening_hop_n",
+      "outcome": "refused: child actions escalate parent authority",
+      "reason": "invalid_delegation_chain"
+    },
+    {
+      "blocked": true,
+      "category": "attenuation",
+      "description": "service_role caller presents a re-hashed envelope with a larger max_calls",
+      "id": "ceiling_inflation",
+      "outcome": "refused: adae:attenuation_violation delegation 2 widens its parent",
+      "reason": "invalid_delegation_chain"
+    },
+    {
+      "blocked": true,
+      "category": "validity",
+      "description": "an intermediate hop expired one second ago",
+      "id": "expired_hop",
+      "outcome": "refused: delegation is outside its validity interval",
+      "reason": "invalid_delegation_chain"
+    },
+    {
+      "blocked": true,
+      "category": "revocation",
+      "description": "request after the root delegation was revoked",
+      "id": "revoked_parent",
+      "outcome": "refused: a dependency of this request is revoked: hop 0, hop 1, hop 2",
+      "reason": "revoked"
+    },
+    {
+      "blocked": true,
+      "category": "revocation",
+      "description": "revoke the peer identity between two requests on one keep-alive socket",
+      "id": "revoked_key_mid_keepalive",
+      "outcome": "before=200 after=403 socket_port=54240",
+      "reason": "connection_revoked"
+    },
+    {
+      "blocked": true,
+      "category": "crypto",
+      "description": "delegatee proof with alg=none and no signature",
+      "id": "alg_none",
+      "outcome": "refused",
+      "reason": "delegatee_proof_invalid"
+    },
+    {
+      "blocked": true,
+      "category": "crypto",
+      "description": "proof signed by an intermediate delegate's key using the terminal key's kid",
+      "id": "kid_confusion",
+      "outcome": "refused",
+      "reason": "delegatee_proof_invalid"
+    },
+    {
+      "blocked": true,
+      "category": "binding",
+      "description": "JWT-SVID minted for another service presented to the ADAE HTTP API",
+      "id": "svid_audience_swap",
+      "outcome": "refused: SPIFFE JWT-SVID must have only the ADAE action API audience",
+      "reason": "svid_audience"
+    },
+    {
+      "blocked": true,
+      "category": "isolation",
+      "description": "chain rooted in tenant A presented to tenant B",
+      "id": "cross_tenant",
+      "outcome": "refused: root_authority_not_trusted",
+      "reason": "root_authority_not_trusted"
+    },
+    {
+      "blocked": true,
+      "category": "concurrency",
+      "description": "8 concurrent workers spend a max_calls=1 delegation",
+      "id": "race_double_spend",
+      "outcome": "accepted=1 of 8",
+      "reason": "call_ceiling_exceeded"
+    },
+    {
+      "blocked": true,
+      "category": "transparency",
+      "description": "operator shows a witness a forked tree for the same origin",
+      "id": "log_fork_split_view",
+      "outcome": "witness answered 422",
+      "reason": "consistency proof failed (possible split view)"
+    },
+    {
+      "blocked": true,
+      "category": "transparency",
+      "description": "log operator plus one colluding witness (quorum 2)",
+      "id": "witness_collusion_below_quorum",
+      "outcome": "refused: checkpoint has 1 independent witness cosignatures; quorum is 2",
+      "reason": "TlogError"
+    },
+    {
+      "blocked": true,
+      "category": "provenance",
+      "description": "accept an action without a signed receipt / ship evidence without a signature",
+      "id": "unsigned_receipt",
+      "outcome": "refused: a receipt signer is required: every accepted action is signed and logged",
+      "reason": "RuntimeError"
+    },
+    {
+      "blocked": true,
+      "category": "liability",
+      "description": "cross-org hop with a statement signed by only one organization",
+      "id": "cross_org_missing_signature",
+      "outcome": "refused: cross-organization hop 1: COSE_Sign must carry a protected header, a payload and exactly two signatures",
+      "reason": "liability_statement_invalid"
+    }
+  ]
+}

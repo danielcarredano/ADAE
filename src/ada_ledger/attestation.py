@@ -137,7 +137,7 @@ async def attest(
     payload["delegation_ids"] = list(payload["delegation_ids"])
     payload["svid_audience"] = list(payload["svid_audience"])
     return (
-        {"binding": payload, "responsibilities": records, "chain": list(chain)},
+        {"binding_digest": payload.pop("binding_digest"), "binding": payload, "responsibilities": records, "chain": list(chain)},
         expiry,
         deps,
     )

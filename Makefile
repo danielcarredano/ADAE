@@ -1,3 +1,54 @@
+# ADAE developer tasks. `make help` lists them.
+.DEFAULT_GOAL := help
+SHELL := /bin/sh
+
+COMPOSE        ?= docker compose
+PYTHON         ?= python3
+ADAE_PG_PORT   ?= 55432
+TEST_DB_URL    ?= postgresql://postgres:postgres@127.0.0.1:$(ADAE_PG_PORT)/adae_test
+
+.PHONY: help quickstart up migrate demo psql down clean install lint test test-pg schema-check
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+quickstart: up demo ## One command: PostgreSQL 17 + schema + demo on http://127.0.0.1:8765
+
+up: ## Start PostgreSQL 17 (pgcrypto in `extensions`) and apply baseline + migrations
+	$(COMPOSE) up -d --wait db
+	$(COMPOSE) run --rm migrate
+
+migrate: ## Re-run pending migrations (idempotent)
+	$(COMPOSE) run --rm migrate
+
+demo: ## Run the in-memory enterprise demo (foreground; Ctrl-C to stop)
+	$(COMPOSE) up demo
+
+psql: ## Open psql on the quickstart database
+	$(COMPOSE) exec db psql -U postgres -d adae
+
+down: ## Stop containers (keeps the database volume)
+	$(COMPOSE) down
+
+clean: ## Stop containers and delete the database volume
+	$(COMPOSE) down -v
+
+install: ## Install the package with test tools into the current Python environment
+	$(PYTHON) -m pip install -e ".[test]" "ruff==0.17.6" "jsonschema==4.26.0"
+
+lint: ## Ruff + compile check
+	ruff check src tests tools
+	$(PYTHON) -m compileall -q src tests tools
+
+schema-check: ## Check schemas/delegation-envelope-v1.schema.json against the reference code
+	$(PYTHON) tools/check_delegation_schema.py
+
+test: ## Unit tests (PostgreSQL tests skip without a database)
+	$(PYTHON) -m pytest -q -rs
+
+test-pg: ## Full suite against the quickstart PostgreSQL (run `make up` first)
+	ADA_TEST_DATABASE_URL="$(TEST_DB_URL)" $(PYTHON) -m pytest -q -rs
+
 .PHONY: proof-pack
 proof-pack:
 	@bash proof/run.sh

@@ -4,16 +4,16 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-delegation-attestation-ledger"
-version = "0.18.0"
+version = "0.21.0"
 description = "Enterprise delegation authorization, one-time tool execution enforcement, and verifiable evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
   "psycopg[binary,pool]>=3.2,<4",
   "cryptography>=51.0.0,<52",
-  "PyJWT[crypto]>=2.10,<3",
+  "PyJWT[crypto]>=2.15.1,<3",
   "jcs==0.3.0",
   "http-message-signatures==3.0.0",
 ]
@@ -21,10 +21,18 @@ dependencies = [
 [project.scripts]
 adae-demo = "ada_ledger.demo:main"
 adae-verify-evidence = "ada_ledger.verify_evidence:main"
+adae-host = "ada_ledger.host:main"
+adae-conformance = "adae_conformance.runner:main"
+adae-conformance-021 = "conformance.runner:main"
+adae-redteam = "conformance.redteam.harness:main"
+adae-verify = "ada_ledger.provenance_verify:main"
+adae-witness = "ada_ledger.witness:main"
 
 [project.optional-dependencies]
-test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3"]
+test = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "requests>=2.32,<3", "mcp>=2.3,<3", "hypothesis>=6.120,<7"]
 mcp = ["mcp>=2.3,<3"]
+host = ["mcp>=2.3,<3", "uvicorn[standard]>=0.31.1,<1", "anycorn==0.20.1"]
+spire = ["grpcio==1.86.0", "protobuf>=7.35.1,<8"]
 aws-kms = ["boto3>=1.40,<2"]
 aws-rds = ["boto3>=1.40,<2"]
 
@@ -34,9 +42,21 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ada_ledger"]
+packages = ["src/ada_ledger", "src/adae_conformance", "conformance"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"migrations" = "ada_ledger/resources/migrations"
-"database/baselines" = "ada_ledger/resources/database/baselines"
-"schemas" = "ada_ledger/resources/schemas"
+"src/adae_conformance/spiffe_jwt_svid_v1.json" = "adae_conformance/spiffe_jwt_svid_v1.json"
+"src/adae_conformance/delegation_chain_v1.json" = "adae_conformance/delegation_chain_v1.json"
+"src/adae_conformance/cross_layer_binding_v1.json" = "adae_conformance/cross_layer_binding_v1.json"
+"src/adae_conformance/revocation_freshness_v1.json" = "adae_conformance/revocation_freshness_v1.json"
+"src/adae_conformance/revocation_event_v1.json" = "adae_conformance/revocation_event_v1.json"
+
+# Ship the complete 0.20 and 0.21 conformance corpora plus the additive SQL
+# contract. The 0.20 CLI stays `adae-conformance`; 0.21 has a distinct entrypoint.
+"conformance/redteam/supabase_platform_stub.sql" = "conformance/redteam/supabase_platform_stub.sql"
+"conformance/manifest.json" = "conformance/manifest.json"
+"conformance/PROFILE.md" = "conformance/PROFILE.md"
+"migrations" = "ada_ledger/sql/migrations"
+"database/baselines" = "ada_ledger/sql/database/baselines"
+"schemas" = "ada_ledger/sql/schemas"
+"src/ada_ledger/py.typed" = "ada_ledger/py.typed"

@@ -1,0 +1,56 @@
+{
+  "anonymous_read_after_policy_cleanup_denied": true,
+  "bucket": "adae-backup-archive",
+  "bucket_file_size_limit_bytes": 104857600,
+  "bucket_private": true,
+  "ciphertext_bytes": 8267,
+  "ciphertext_sha256": "866121e4a18eabc9b679710508a63523376145a34501e96dcdc981519f9fbbf6",
+  "cloudflare_r2_enablement": "blocked: connected account must enable R2 in Cloudflare Dashboard (HTTP 403, error 10042)",
+  "delete_without_delete_policy_left_object_intact": true,
+  "different_content_conflict_rejected": true,
+  "encryption": "AES-256-GCM (ephemeral drill key; not retained)",
+  "format": "adae-supabase-storage-drill-v1",
+  "identical_retry_idempotent": true,
+  "manifest_digest_mismatch_rejected": true,
+  "notes": [
+    "The bucket is private; the drill requires a temporary path-scoped RLS INSERT/SELECT policy.",
+    "The adapter exposes no overwrite or delete method and always sends x-upsert=false.",
+    "The live drill key is ephemeral and not stored; payload is synthetic, not customer data.",
+    "Supabase Storage does not support native S3 versioning or object lock; immutability is application/RLS enforced, not provider WORM."
+  ],
+  "object_key": "drill/1d199da141af9d9f6fb09ba604f49b7b/866121e4a18eabc9b679710508a63523376145a34501e96dcdc981519f9fbbf6.enc",
+  "overwrite_rejected_http_status": 400,
+  "provider": "supabase-storage",
+  "readback_hash_match": true,
+  "stored_object_unchanged_after_overwrite": true,
+  "supabase_project_ref": "xmqsatzatgzblfjmzexe",
+  "supabase_project_region": "us-east-1",
+  "synthetic_drill_objects_retained": 2,
+  "temporary_rls_policies_removed": true,
+  "timestamp": "2026-12-01T20:26:50.450728+00:00",
+  "upload_created": true,
+  "validation": {
+    "clean_supabase_bootstrap_without_storage_extension": {
+      "functions": 37,
+      "postgres_version": "17.12",
+      "result": "passed",
+      "rls_policies": 32,
+      "tables": 32
+    },
+    "compileall_src_tests_scripts": "passed",
+    "full_adae_suite": {
+      "duration_seconds": 60.58,
+      "failed": 0,
+      "passed": 384,
+      "postgres_version": "17.12",
+      "skipped": 0
+    },
+    "git_diff_check": "passed",
+    "object_storage_unit_tests": {
+      "failed": 0,
+      "passed": 17,
+      "skipped": 0
+    },
+    "ruff_check_repository": "passed"
+  }
+}

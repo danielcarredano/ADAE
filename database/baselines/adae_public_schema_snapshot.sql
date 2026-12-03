@@ -1,4 +1,4 @@
--- ADAE standalone schema baseline exported from Supabase project sbekuaivtuivkkjglwfe.
+-- ADAE standalone schema baseline exported from the maintainer's Supabase project (project reference redacted).
 -- Scope: public tables, constraints, indexes, RLS policies, comments, functions,
 -- triggers and ACLs whose names begin ada_. No legacy agent_ or provenance tables.
 -- Prerequisites: Supabase-managed auth.users and roles anon/authenticated/service_role.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from datetime import UTC, datetime, timedelta
@@ -9,6 +10,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from ada_ledger.host import ManagedRuntimeASGI
 from ada_ledger.host_runtime import (
     FileSpiffeJwtSvidSource,
     HostIntegrationError,
@@ -21,10 +23,15 @@ from ada_ledger.interop import (
     VerifiedSpiffeJwtSvid,
     parse_spiffe_id,
 )
+from ada_ledger.signing import LocalEd25519Signer
 
 TRUST_DOMAIN = "example.org"
 SPIFFE_ID = "spiffe://example.org/ns/production/sa/adae-gateway"
 AUDIENCE = "adae://execution-gateway"
+
+
+def make_test_receipt_signer():
+    return LocalEd25519Signer.generate("test-host-receipt-key")
 
 
 def b64url(raw: bytes) -> str:
@@ -158,6 +165,15 @@ def test_environment_config_requires_core_host_settings_and_hides_database_url()
         ProductionHostConfig.from_env({})
 
 
+class FakeAttestation:
+    async def peer(self, principal):
+        raise RuntimeError("no request context")
+
+    async def acceptance(self, tenant_id, digest):
+        raise RuntimeError("no tenant context")
+
+
+
 class FakeLedger:
     def __init__(self, *_args, **_kwargs):
         self.opened = False
@@ -175,9 +191,12 @@ class FakeLedger:
         assert require_tls is False
         return {"postgres_version_num": 170000, "tls_active": False}
 
+    async def health_check(self):
+        return True
+
     async def get_principal_policy(self, **_kwargs): pass
     async def resolve_delegation_root_keys(self, **_kwargs): pass
-    async def get_effective_revoked_digests(self, **_kwargs): pass
+    async def get_effective_revoked_subjects(self, **_kwargs): pass
     async def get_revocation_freshness(self, **_kwargs): pass
     async def get_active_revocation_consumer_keys(self, **_kwargs): pass
     async def consume_authorized_action(self, **_kwargs): pass
@@ -202,17 +221,27 @@ class FakeAdapter:
         return {"simulated": True}
 
 
-class FakeAttestation:
-    async def peer(self, principal):
-        raise RuntimeError("no request context")
-
-    async def acceptance(self, tenant_id, digest):
-        raise RuntimeError("no tenant context")
-
-
 class FakeVerifier:
     async def verify_token(self, _token):
         return None
+
+
+@pytest.mark.asyncio
+async def test_runtime_fails_closed_when_receipt_signer_is_missing():
+    ledger_instances = []
+
+    class TrackingLedger(FakeLedger):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            ledger_instances.append(self)
+
+    with pytest.raises(HostIntegrationError, match="durable Ed25519 receipt signer"):
+        await create_production_runtime(
+        attestation=FakeAttestation(),
+            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        )
+    assert ledger_instances == []
 
 
 @pytest.mark.asyncio
@@ -221,9 +250,10 @@ async def test_runtime_composes_host_and_closes_ledger_after_success():
         return "short-lived-database-token"
 
     runtime = await create_production_runtime(
-        config=local_config(), attestation=FakeAttestation(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        attestation=FakeAttestation(),
+        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
         token_verifier=FakeVerifier(), database_password_provider=database_password_provider,
-        ledger_factory=FakeLedger,
+        receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     assert runtime.schema_report["postgres_version_num"] == 170000
     assert runtime.ledger.init_kwargs["password_provider"] is database_password_provider
@@ -246,8 +276,9 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
 
     with pytest.raises(HostIntegrationError, match="reference simulators"):
         await create_production_runtime(
-            config=local_config(), attestation=FakeAttestation(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
-            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        attestation=FakeAttestation(),
+            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
+            token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=TrackingLedger,
         )
     assert not ledger_instances
 
@@ -257,7 +288,180 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
 
     with pytest.raises(RuntimeError, match="identity source unavailable"):
         await create_production_runtime(
-            config=local_config(), attestation=FakeAttestation(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
-            token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
+        attestation=FakeAttestation(),
+            config=local_config(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
+            token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=TrackingLedger,
         )
     assert ledger_instances[0].closed
+
+
+def test_host_config_accepts_validated_supabase_database_url():
+    env = {
+        "SUPABASE_DB_URL": "postgresql://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=verify-full",
+        "ADAE_OIDC_ISSUER_URL": "https://id.example.net/",
+        "ADAE_OIDC_JWKS_URL": "https://id.example.net/jwks",
+        "ADAE_RESOURCE_SERVER_URL": "https://adae.example.net/mcp",
+        "ADAE_EXECUTOR_TRUST_DOMAIN": TRUST_DOMAIN,
+        "ADAE_EXECUTOR_SPIFFE_ID": SPIFFE_ID,
+        "ADAE_EXECUTOR_SVID_AUDIENCE": AUDIENCE,
+    }
+    config = ProductionHostConfig.from_env(env)
+    assert config.database_url == env["SUPABASE_DB_URL"]
+    assert "secret" not in repr(config)
+
+
+def test_host_config_rejects_supabase_transaction_pooler():
+    env = {
+        "SUPABASE_DB_URL": "postgresql://postgres:secret@aws-0-us-west-1.pooler.supabase.com:6543/postgres?sslmode=verify-full",
+        "ADAE_OIDC_ISSUER_URL": "https://id.example.net/",
+        "ADAE_OIDC_JWKS_URL": "https://id.example.net/jwks",
+        "ADAE_RESOURCE_SERVER_URL": "https://adae.example.net/mcp",
+        "ADAE_EXECUTOR_TRUST_DOMAIN": TRUST_DOMAIN,
+        "ADAE_EXECUTOR_SPIFFE_ID": SPIFFE_ID,
+        "ADAE_EXECUTOR_SVID_AUDIENCE": AUDIENCE,
+    }
+    with pytest.raises(ValueError, match="session-pooler port 5432"):
+        ProductionHostConfig.from_env(env)
+
+
+@pytest.mark.asyncio
+async def test_managed_host_forwards_real_mcp_lifespan_and_closes_database_pool():
+    runtime = await create_production_runtime(
+        attestation=FakeAttestation(),
+        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(), receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
+    )
+    app = ManagedRuntimeASGI(lambda: runtime)
+    incoming = asyncio.Queue()
+    outgoing = asyncio.Queue()
+
+    async def receive():
+        return await incoming.get()
+
+    async def send(message):
+        await outgoing.put(message)
+
+    serving = asyncio.create_task(app({"type": "lifespan"}, receive, send))
+    await incoming.put({"type": "lifespan.startup"})
+    startup = await asyncio.wait_for(outgoing.get(), timeout=5)
+    assert startup["type"] == "lifespan.startup.complete"
+    await incoming.put({"type": "lifespan.shutdown"})
+    shutdown = await asyncio.wait_for(outgoing.get(), timeout=5)
+    assert shutdown["type"] == "lifespan.shutdown.complete"
+    await serving
+    assert runtime.ledger.closed is True
+
+
+
+def test_cross_layer_production_config_requires_workload_api_and_policy_files():
+    config = local_config()
+    config = __import__("dataclasses").replace(
+        config,
+        require_cross_layer_binding=True,
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_trust_domain=TRUST_DOMAIN,
+        transport_svid_audience="adae-gateway",
+        cross_layer_root_keys_file="/run/adae/root-keys.json",
+        cross_layer_policy_file="/run/adae/relay-policy.json",
+    )
+    config.validate()
+
+    missing = __import__("dataclasses").replace(
+        config,
+        cross_layer_policy_file=None,
+    )
+    with pytest.raises(HostIntegrationError, match="ADAE_CROSS_LAYER_POLICY_FILE"):
+        missing.validate()
+
+
+def test_cross_layer_config_rejects_workload_api_socket_from_different_trust_domain():
+    config = local_config()
+    config = __import__("dataclasses").replace(
+        config,
+        require_cross_layer_binding=True,
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_trust_domain="other.example",
+        transport_svid_audience="adae-gateway",
+        cross_layer_root_keys_file="/run/adae/root-keys.json",
+        cross_layer_policy_file="/run/adae/relay-policy.json",
+    )
+    with pytest.raises(HostIntegrationError, match="trust domains must match"):
+        config.validate()
+
+
+def test_optional_x509_workload_identity_requires_socket_and_valid_service_id():
+    import dataclasses
+
+    with pytest.raises(HostIntegrationError, match="requires ADAE_SPIFFE_WORKLOAD_API_SOCKET"):
+        dataclasses.replace(local_config(), transport_x509_svid_id=SPIFFE_ID).validate()
+    valid = dataclasses.replace(
+        local_config(),
+        spire_workload_api_socket="/run/spire/agent.sock",
+        transport_x509_svid_id=SPIFFE_ID,
+        transport_trust_domain=TRUST_DOMAIN,
+    )
+    valid.validate()
+    with pytest.raises(HostIntegrationError, match="absolute Unix socket path"):
+        dataclasses.replace(
+            local_config(), spire_workload_api_socket="relative.sock",
+            transport_x509_svid_id=SPIFFE_ID,
+        ).validate()
+    with pytest.raises(HostIntegrationError, match="workload path"):
+        dataclasses.replace(
+            local_config(), spire_workload_api_socket="/run/spire/agent.sock",
+            transport_x509_svid_id="spiffe://example.org",
+        ).validate()
+
+
+@pytest.mark.asyncio
+async def test_production_runtime_owns_and_closes_optional_x509_workload_client():
+    class FakeX509WorkloadClient:
+        def __init__(self):
+            self.started = False
+            self.closed = False
+            self.bundle_domains = []
+
+        async def start(self):
+            self.started = True
+
+        def get_bundle(self, trust_domain):
+            self.bundle_domains.append(trust_domain)
+            return {"domain": trust_domain}
+
+        def get_svid(self):
+            return object()
+
+        async def close(self):
+            self.closed = True
+
+    class FakeJwtWorkloadClient:
+        async def start(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def fetch(self, *, audience):
+            raise AssertionError("injected SVID provider should own JWT fetching")
+
+    x509_client = FakeX509WorkloadClient()
+    runtime = await create_production_runtime(
+        attestation=FakeAttestation(),
+        config=local_config(
+            spire_workload_api_socket="/run/spire/agent.sock",
+            transport_x509_svid_id=SPIFFE_ID,
+            transport_trust_domain=TRUST_DOMAIN,
+        ),
+        svid_provider=FakeSvidProvider(),
+        adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(),
+        workload_api_client=FakeJwtWorkloadClient(),
+        x509_workload_api_client=x509_client,
+        receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
+    )
+    assert x509_client.started is True
+    assert x509_client.bundle_domains == [TRUST_DOMAIN]
+    assert runtime.x509_workload_api_client is x509_client
+    await runtime.close()
+    assert x509_client.closed is True
+    assert runtime.ledger.closed is True

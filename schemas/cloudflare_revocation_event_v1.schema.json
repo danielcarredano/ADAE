@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adae.dev/schemas/cloudflare-revocation-event-v1.schema.json",
+  "title": "ADAE Cloudflare revocation event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenant_id", "epoch", "revoked_digest", "reason_code", "effective_at", "event_digest", "previous_epoch_digest", "signed_event", "created_at"],
+  "properties": {
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "epoch": {"type": "integer", "minimum": 1},
+    "revoked_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "reason_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "effective_at": {"type": "string", "format": "date-time"},
+    "event_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "previous_epoch_digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "signed_event": {"type": "string", "minLength": 16, "maxLength": 65536},
+    "created_at": {"type": "string", "format": "date-time"}
+  }
+}

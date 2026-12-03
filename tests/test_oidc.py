@@ -114,3 +114,34 @@ def test_oidc_configuration_requires_https_and_asymmetric_algorithms():
         OidcJwksTokenVerifier(issuer="http://identity.example.com", jwks_url=JWKS, audience=RESOURCE)
     with pytest.raises(ValueError):
         OidcJwksTokenVerifier(issuer=ISSUER, jwks_url=JWKS, audience=RESOURCE, algorithms=("HS256",))
+
+
+@pytest.mark.asyncio
+async def test_tenant_comes_from_registry_and_spoofed_claim_is_rejected(rsa_keys):
+    private, public = rsa_keys
+    mapped = str(uuid.uuid4())
+    strict = OidcJwksTokenVerifier(issuer=ISSUER, jwks_url=JWKS, audience=RESOURCE, key_resolver=FakeResolver(public),
+                                   tenant_resolver=lambda iss, sub, claims: mapped if sub == "agent:payments-bot" else None)
+    assert await strict.verify_token(issue_token(private)) is None  # raw claim TENANT conflicts with registry
+    verified = await strict.verify_token(issue_token(private, tenant_id=mapped))
+    assert verified.claims["tenant_id"] == mapped
+    no_claim = issue_token(private)
+    import jwt as _jwt
+    claims = _jwt.decode(no_claim, options={"verify_signature": False})
+    claims.pop("tenant_id")
+    token = _jwt.encode(claims, private, algorithm="RS256", headers={"kid": "oidc-key", "typ": "at+jwt"})
+    assert (await strict.verify_token(token)).claims["tenant_id"] == mapped
+    assert await strict.verify_token(issue_token(private, sub="agent:unmapped", tenant_id=mapped)) is None
+
+
+@pytest.mark.asyncio
+async def test_certificate_bound_and_at_jwt_typ_requirements(rsa_keys):
+    private, public = rsa_keys
+    strict = OidcJwksTokenVerifier(issuer=ISSUER, jwks_url=JWKS, audience=RESOURCE, key_resolver=FakeResolver(public),
+                                   require_certificate_bound=True, require_at_jwt_typ=True)
+    assert await strict.verify_token(issue_token(private)) is None
+    assert await strict.verify_token(issue_token(private, cnf={"x5t#S256": "B" * 43})) is not None
+    id_token_style = jwt.encode(
+        _jwt_claims := {**jwt.decode(issue_token(private, cnf={"x5t#S256": "B" * 43}), options={"verify_signature": False})},
+        private, algorithm="RS256", headers={"kid": "oidc-key", "typ": "JWT"})
+    assert _jwt_claims and await strict.verify_token(id_token_style) is None

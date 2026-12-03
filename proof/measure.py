@@ -113,7 +113,14 @@ def generated():
 
 
 def main():
-    import soak
+    from supabase_layout import create_layout_database
+
+    base = os.environ["ADA_TEST_DATABASE_URL"]
+    def signed_soak():
+        os.environ["ADA_TEST_BASE_DATABASE_URL"] = base
+        os.environ["ADA_TEST_DATABASE_URL"] = create_layout_database(base)
+        import soak
+        return asyncio.run(asyncio.wait_for(soak.run(), 165))
 
     start = time.monotonic()
     report = {
@@ -171,7 +178,7 @@ def main():
                 "tests/test_canonical_json.py",
             ),
         ),
-        ("postgres_soak", lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
+        ("postgres_soak", signed_soak),
         (
             "offline_verification_latency",
             lambda: json.loads(os.environ["OFFLINE_RESULT"]),

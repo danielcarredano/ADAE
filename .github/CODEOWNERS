@@ -1,0 +1,13 @@
+# Default owner for everything in the repository.
+* @shshhsdans-alt
+
+# Security-sensitive areas (listed explicitly so future co-maintainers can be added per area).
+/src/ada_ledger/     @shshhsdans-alt
+/migrations/         @shshhsdans-alt
+/database/           @shshhsdans-alt
+/schemas/            @shshhsdans-alt
+/docs/               @shshhsdans-alt
+/.github/            @shshhsdans-alt
+/SECURITY.md         @shshhsdans-alt
+/LICENSE             @shshhsdans-alt
+/NOTICE              @shshhsdans-alt

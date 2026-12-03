@@ -12,3 +12,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Node dependencies are installed from the lockfile in CI and developer environments.
+**/node_modules/

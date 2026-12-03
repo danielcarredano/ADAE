@@ -38,7 +38,7 @@ def _verify_receipt(item: Mapping[str, Any]) -> dict[str, Any]:
     if (
         not isinstance(digests, list)
         or not digests
-        or any(not isinstance(d, str) or not d for d in digests)
+        or any(not isinstance(digest, str) or not digest for digest in digests)
         or len(digests) != len(set(digests))
         or action.get("delegation_digest") != digests[-1]
     ):
@@ -136,7 +136,8 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
             if (
                 attempt.get("action_jti") != receipt["action_jti"]
                 or attempt.get("action_digest") != receipt["action_digest"]
-                or attempt.get("status") not in ("claimed", "succeeded", "failed", "indeterminate")
+                or not isinstance(attempt.get("status"), str)
+                or attempt.get("status") not in {"claimed", "succeeded", "failed", "indeterminate"}
             ):
                 raise EvidenceVerificationError("execution_attempt_receipt_binding_mismatch")
             if event_count < 1 or head is None:
@@ -239,7 +240,7 @@ def verify_historical_attestation(bundle, policy):
     action = context["action_record_json"]
     proof = action["attestation"]
     binding = dict(proof["binding"])
-    digest = binding.pop("binding_digest")
+    digest = proof["binding_digest"] if "binding_digest" in proof else binding.pop("binding_digest")
     if digest != sha256_json(binding) or binding["profile"] != "adae-cross-layer-binding/1":
         raise EvidenceVerificationError("invalid_cross_layer_binding")
     chain = proof["chain"]

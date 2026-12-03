@@ -75,11 +75,15 @@ def test_revocation_graph_rejects_cross_tenant_events():
 
 def test_future_effective_revocation_is_not_applied_early():
     parents, dependencies = graph()
-    with pytest.raises(RevocationGraphError, match="future-effective"):
-        compute_revocation_cascade(
-            parents, dependencies, [event("r5", "delegation", ROOT, effective=300)],
-            tenant_id="tenant-a", now_epoch=200,
-        )
+    # L8: a future-effective revocation is ignored (not active yet) instead of
+    # aborting evaluation of every other revocation in the graph.
+    impacts = compute_revocation_cascade(
+        parents, dependencies,
+        [event("r5", "delegation", ROOT, effective=300), event("r5b", "delegation", CHILD)],
+        tenant_id="tenant-a", now_epoch=200,
+    )
+    assert ROOT not in impacts
+    assert CHILD in impacts
 
 
 def test_dependency_index_cannot_reference_unknown_delegation():

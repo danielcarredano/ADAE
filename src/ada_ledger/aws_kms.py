@@ -63,9 +63,12 @@ class KmsEd25519Signer:
             encoding=serialization.Encoding.Raw,
             format=serialization.PublicFormat.Raw,
         )
-        self.key_id = description.get("Arn") or public.get("KeyId") or key_id
-        self.kid = self.key_id
+        # The KMS key ARN is kept for API calls only; it embeds the AWS account
+        # ID, so the published key ID is an opaque fingerprint instead (L10).
+        self.kms_key_arn = description.get("Arn") or public.get("KeyId") or key_id
         self.public_key_fingerprint = hashlib.sha256(self._public_key_raw).hexdigest()
+        self.key_id = "kms-ed25519:" + self.public_key_fingerprint[:32]
+        self.kid = self.key_id
 
     def sign(self, message: bytes) -> bytes:
         """Sign JWS signing-input bytes without exporting private key material."""
@@ -76,7 +79,7 @@ class KmsEd25519Signer:
         if len(message) > self.max_message_bytes:
             raise ValueError("AWS KMS Sign accepts messages up to 4096 bytes; use a compatible profile")
         response = self._client.sign(
-            KeyId=self.key_id,
+            KeyId=self.kms_key_arn,
             Message=message,
             MessageType="RAW",
             SigningAlgorithm=self.kms_signing_algorithm,
@@ -96,8 +99,16 @@ class KmsEd25519Signer:
         except InvalidSignature:
             return False
 
-    def public_jwk(self) -> dict[str, str]:
-        """Return public OKP JWK fields suitable for an EdDSA trust anchor."""
+    def public_jwk(self, *, include_alg: bool = False) -> dict[str, str]:
+        """Return the public OKP JWK.
+
+        By default exactly ``{kty, crv, kid, x}`` so it is accepted by the strict
+        delegation verifier (L10); trust-anchor registration that requires
+        ``alg`` can pass ``include_alg=True``.
+        """
         x = base64.urlsafe_b64encode(self._public_key_raw).rstrip(b"=").decode("ascii")
-        return {"kty": "OKP", "crv": "Ed25519", "x": x, "kid": self.kid, "alg": self.algorithm}
+        jwk = {"kty": "OKP", "crv": "Ed25519", "x": x, "kid": self.kid}
+        if include_alg:
+            jwk["alg"] = self.algorithm
+        return jwk
 

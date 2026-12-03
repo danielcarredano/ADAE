@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.0.0",
+  "suite_id": "adae.spiffe-jwt-svid.v1",
+  "title": "ADAE SPIFFE JWT-SVID Adversarial Conformance Suite",
+  "protocol": "adae-conformance/1",
+  "profile": "SPIFFE JWT-SVID stable specification; test fixture trust domain only",
+  "cases": [
+    {
+      "id": "SVID-001",
+      "title": "Valid short-lived JWT-SVID is accepted",
+      "category": "positive-control",
+      "severity": "info",
+      "mutation": "valid",
+      "expected_decision": "accept",
+      "rationale": "Accept a correctly signed JWT-SVID whose subject trust domain, audience and expiry are valid.",
+      "requirement": "SPIFFE JWT-SVID §§3-4"
+    },
+    {
+      "id": "SVID-002",
+      "title": "Audience array containing the verifier audience is accepted",
+      "category": "audience",
+      "severity": "low",
+      "mutation": "multi_audience_contains_service",
+      "expected_decision": "accept",
+      "rationale": "A validator accepts when its exact service audience is one of the aud values.",
+      "requirement": "SPIFFE JWT-SVID §3.2"
+    },
+    {
+      "id": "SVID-003",
+      "title": "Wrong audience is rejected",
+      "category": "audience",
+      "severity": "high",
+      "mutation": "wrong_audience",
+      "expected_decision": "reject",
+      "rationale": "A token for another service must not authenticate to this verifier.",
+      "requirement": "SPIFFE JWT-SVID §3.2"
+    },
+    {
+      "id": "SVID-004",
+      "title": "Subject from another trust domain is rejected",
+      "category": "trust-domain",
+      "severity": "critical",
+      "mutation": "wrong_trust_domain",
+      "expected_decision": "reject",
+      "rationale": "A signature from the configured bundle cannot authorize a subject outside the configured trust domain.",
+      "requirement": "SPIFFE JWT-SVID §§3.1, 6.2"
+    },
+    {
+      "id": "SVID-005",
+      "title": "Expired JWT-SVID is rejected",
+      "category": "time-validation",
+      "severity": "high",
+      "mutation": "expired",
+      "expected_decision": "reject",
+      "rationale": "Expired workload identity credentials are rejected.",
+      "requirement": "SPIFFE JWT-SVID §3.3"
+    },
+    {
+      "id": "SVID-006",
+      "title": "Not-yet-valid JWT-SVID is rejected",
+      "category": "time-validation",
+      "severity": "high",
+      "mutation": "future_nbf",
+      "expected_decision": "reject",
+      "rationale": "A future nbf value is not treated as currently valid.",
+      "requirement": "RFC 7519 §4.1.5"
+    },
+    {
+      "id": "SVID-007",
+      "title": "Future-issued JWT-SVID is rejected",
+      "category": "time-validation",
+      "severity": "medium",
+      "mutation": "future_iat",
+      "expected_decision": "reject",
+      "rationale": "A materially future iat value is rejected under this suite's clock-skew policy.",
+      "requirement": "RFC 7519 §4.1.6"
+    },
+    {
+      "id": "SVID-008",
+      "title": "Missing subject is rejected",
+      "category": "claims",
+      "severity": "high",
+      "mutation": "missing_subject",
+      "expected_decision": "reject",
+      "rationale": "The SPIFFE ID subject claim is mandatory.",
+      "requirement": "SPIFFE JWT-SVID §3.1"
+    },
+    {
+      "id": "SVID-009",
+      "title": "Missing audience is rejected",
+      "category": "claims",
+      "severity": "critical",
+      "mutation": "missing_audience",
+      "expected_decision": "reject",
+      "rationale": "A JWT-SVID without aud is rejected.",
+      "requirement": "SPIFFE JWT-SVID §3.2"
+    },
+    {
+      "id": "SVID-010",
+      "title": "Missing expiration is rejected",
+      "category": "claims",
+      "severity": "critical",
+      "mutation": "missing_expiration",
+      "expected_decision": "reject",
+      "rationale": "A JWT-SVID without exp is rejected.",
+      "requirement": "SPIFFE JWT-SVID §3.3"
+    },
+    {
+      "id": "SVID-011",
+      "title": "Bad signature is rejected",
+      "category": "signature",
+      "severity": "critical",
+      "mutation": "bad_signature",
+      "expected_decision": "reject",
+      "rationale": "A valid-looking token signed by a key outside the trusted bundle is rejected.",
+      "requirement": "RFC 7515 §5; SPIFFE JWT-SVID §4"
+    },
+    {
+      "id": "SVID-012",
+      "title": "Unknown key identifier is rejected",
+      "category": "key-selection",
+      "severity": "high",
+      "mutation": "unknown_kid",
+      "expected_decision": "reject",
+      "rationale": "A token kid that cannot be resolved to exactly one trusted JWT-SVID key is rejected.",
+      "requirement": "SPIFFE JWT-SVID §6.2"
+    },
+    {
+      "id": "SVID-013",
+      "title": "JWK with the wrong use marker is ignored/rejected",
+      "category": "key-selection",
+      "severity": "high",
+      "mutation": "wrong_key_use",
+      "expected_decision": "reject",
+      "rationale": "Only bundle keys marked use=jwt-svid can verify JWT-SVIDs.",
+      "requirement": "SPIFFE JWT-SVID §6.2"
+    },
+    {
+      "id": "SVID-014",
+      "title": "Ambiguous duplicate key identifier is rejected",
+      "category": "key-selection",
+      "severity": "critical",
+      "mutation": "ambiguous_kid",
+      "expected_decision": "reject",
+      "rationale": "A bundle that identifies multiple candidate signing keys for one token is rejected.",
+      "requirement": "RFC 7517; SPIFFE JWT-SVID §6.2"
+    },
+    {
+      "id": "SVID-015",
+      "title": "Private JWK material in a trust bundle is rejected",
+      "category": "trust-bundle",
+      "severity": "critical",
+      "mutation": "private_key_in_bundle",
+      "expected_decision": "reject",
+      "rationale": "A public trust bundle must not expose private signing key material.",
+      "requirement": "RFC 7517 §6"
+    },
+    {
+      "id": "SVID-016",
+      "title": "Unsupported JOSE header parameters are rejected",
+      "category": "jose",
+      "severity": "high",
+      "mutation": "untrusted_jose_header",
+      "expected_decision": "reject",
+      "rationale": "Unrecognized header parameters such as attacker-controlled key URLs are rejected by this profile.",
+      "requirement": "RFC 7515; SPIFFE JWT-SVID §4"
+    },
+    {
+      "id": "SVID-017",
+      "title": "Unsupported signing algorithm is rejected",
+      "category": "jose",
+      "severity": "critical",
+      "mutation": "unsupported_algorithm",
+      "expected_decision": "reject",
+      "rationale": "Algorithms outside the verifier's explicit allowlist are rejected.",
+      "requirement": "SPIFFE JWT-SVID §4"
+    },
+    {
+      "id": "SVID-018",
+      "title": "Malformed compact JWS is rejected",
+      "category": "serialization",
+      "severity": "high",
+      "mutation": "malformed_compact_token",
+      "expected_decision": "reject",
+      "rationale": "Malformed JWT/JWS serialization is rejected.",
+      "requirement": "SPIFFE JWT-SVID §5.1"
+    },
+    {
+      "id": "SVID-019",
+      "title": "Non-canonical base64url is rejected",
+      "category": "serialization",
+      "severity": "medium",
+      "mutation": "noncanonical_base64url",
+      "expected_decision": "reject",
+      "rationale": "Non-canonical compact-JWS segments are rejected by the ADAE profile.",
+      "requirement": "RFC 7515 §2"
+    },
+    {
+      "id": "SVID-020",
+      "title": "Duplicate JSON claim names are rejected",
+      "category": "serialization",
+      "severity": "critical",
+      "mutation": "duplicate_json_claim",
+      "expected_decision": "reject",
+      "rationale": "Duplicate protected JSON member names are rejected rather than interpreted inconsistently.",
+      "requirement": "RFC 7515; RFC 8259"
+    },
+    {
+      "id": "SVID-021",
+      "title": "Invalid SPIFFE URI subject is rejected",
+      "category": "identity-format",
+      "severity": "high",
+      "mutation": "invalid_spiffe_subject",
+      "expected_decision": "reject",
+      "rationale": "Percent-encoded or otherwise invalid SPIFFE ID paths are rejected.",
+      "requirement": "SPIFFE ID specification"
+    },
+    {
+      "id": "SVID-022",
+      "title": "Oversized JWT-SVID is rejected",
+      "category": "resource-limits",
+      "severity": "medium",
+      "mutation": "oversized_token",
+      "expected_decision": "reject",
+      "rationale": "Credential size is bounded before expensive parsing and cryptographic work.",
+      "requirement": "ADAE profile resource limit"
+    }
+  ],
+  "license": "Apache-2.0"
+}

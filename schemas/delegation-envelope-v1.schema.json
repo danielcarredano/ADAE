@@ -1,156 +1,93 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {
+  "$id": "urn:adae:schemas:delegation-envelope-v1",
+  "title": "ADAE Delegation Envelope v1 (adae-delegation/1)",
+  "description": "Structural schema for one signed adae-delegation/1 envelope. Schema validity is necessary but NOT sufficient: signature verification, parent binding, attenuation and validity-time checks are defined only by docs/protocol-profile-adae-delegation-v1.md. A delegation chain is a JSON array of envelopes, root first; see $defs/chain.",
+  "$ref": "#/$defs/envelope",
+  "$defs": {
+    "chain": {
+      "description": "A delegation chain: root envelope first, each later envelope delegated by the one before it. Verifiers bound the length (reference default 16, hard maximum 16).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {"$ref": "#/$defs/envelope"}
+    },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payload", "signature"],
+      "properties": {
+        "payload": {"$ref": "#/$defs/payload"},
+        "signature": {
+          "description": "Ed25519 signature (64 bytes) over the RFC 8785 JCS bytes of payload, base64url without padding, canonical encoding.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+        }
+      }
+    },
     "payload": {
       "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version", "id", "root_id", "parent_digest", "hop", "issuer", "issuer_key_id",
+        "delegatee", "audience", "actions", "resources", "not_before", "expires_at",
+        "max_hops", "max_calls", "max_spend_minor", "currency", "delegatee_signing_key"
+      ],
       "properties": {
-        "version": {
-          "const": "adae-delegation/1"
-        },
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "root_id": {
-          "type": "string",
-          "minLength": 1
-        },
+        "version": {"const": "adae-delegation/1"},
+        "id": {"$ref": "#/$defs/nonEmptyString", "description": "Identifier of this delegation; unique within a chain."},
+        "root_id": {"$ref": "#/$defs/nonEmptyString", "description": "Identifier of the delegation tree; identical in every envelope of a chain."},
         "parent_digest": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            {
-              "type": "null"
-            }
+          "description": "null for the root envelope; otherwise lowercase hex SHA-256 of JCS(complete signed parent envelope).",
+          "oneOf": [
+            {"type": "null"},
+            {"type": "string", "pattern": "^[a-f0-9]{64}$"}
           ]
         },
-        "hop": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "issuer": {
-          "type": "string",
-          "minLength": 1
-        },
-        "issuer_key_id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "delegatee": {
-          "type": "string",
-          "minLength": 1
-        },
-        "audience": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "actions": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "resources": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "not_before": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "expires_at": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "max_hops": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "max_calls": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "max_spend_minor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$"
-        },
-        "delegatee_signing_key": {
-          "type": "object",
-          "properties": {
-            "kty": {
-              "const": "OKP"
-            },
-            "crv": {
-              "const": "Ed25519"
-            },
-            "kid": {
-              "type": "string",
-              "minLength": 1
-            },
-            "x": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{43}$"
-            }
-          },
-          "required": [
-            "kty",
-            "crv",
-            "kid",
-            "x"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "version",
-        "id",
-        "root_id",
-        "parent_digest",
-        "hop",
-        "issuer",
-        "issuer_key_id",
-        "delegatee",
-        "audience",
-        "actions",
-        "resources",
-        "not_before",
-        "expires_at",
-        "max_hops",
-        "max_calls",
-        "max_spend_minor",
-        "currency",
-        "delegatee_signing_key"
-      ],
-      "additionalProperties": false
+        "hop": {"$ref": "#/$defs/uint53", "description": "Zero-based position of this envelope in the chain."},
+        "issuer": {"$ref": "#/$defs/nonEmptyString", "description": "Delegating principal. Root: the trusted root principal. Child: the parent's delegatee."},
+        "issuer_key_id": {"$ref": "#/$defs/nonEmptyString", "description": "kid of the signing key. Root: a trusted root key. Child: the kid of the parent's delegatee_signing_key."},
+        "delegatee": {"$ref": "#/$defs/nonEmptyString", "description": "Principal receiving the delegated authority."},
+        "audience": {"$ref": "#/$defs/stringSet"},
+        "actions": {"$ref": "#/$defs/stringSet"},
+        "resources": {"$ref": "#/$defs/stringSet"},
+        "not_before": {"$ref": "#/$defs/uint53", "description": "Unix time (seconds), inclusive."},
+        "expires_at": {"$ref": "#/$defs/uint53", "description": "Unix time (seconds), exclusive; MUST be greater than not_before."},
+        "max_hops": {"$ref": "#/$defs/uint53"},
+        "max_calls": {"$ref": "#/$defs/uint53"},
+        "max_spend_minor": {"$ref": "#/$defs/uint53", "description": "Spend ceiling in minor currency units."},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "delegatee_signing_key": {"$ref": "#/$defs/ed25519PublicJwk"}
+      }
     },
-    "signature": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{86}$"
+    "nonEmptyString": {"type": "string", "minLength": 1},
+    "stringSet": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/nonEmptyString"}
+    },
+    "uint53": {
+      "description": "Non-negative integer exactly representable as an IEEE-754 double (RFC 8785 / I-JSON). JSON booleans and non-integral numbers are invalid.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "ed25519PublicJwk": {
+      "description": "Ed25519 public key as an RFC 8037 OKP JWK with exactly these four members. Private members (d) and any other member (including alg, use) are invalid.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kty", "crv", "kid", "x"],
+      "properties": {
+        "kty": {"const": "OKP"},
+        "crv": {"const": "Ed25519"},
+        "kid": {"$ref": "#/$defs/nonEmptyString"},
+        "x": {
+          "description": "32-byte public key, base64url without padding, canonical encoding.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      }
     }
-  },
-  "required": [
-    "payload",
-    "signature"
-  ],
-  "additionalProperties": false
+  }
 }

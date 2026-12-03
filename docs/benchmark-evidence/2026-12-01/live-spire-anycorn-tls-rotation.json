@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-01",
+  "status": "passed",
+  "spire_release": "v1.16.0",
+  "server": "Anycorn 0.20.1",
+  "listener": "SNI-selected immutable SSLContext; no listener rebind",
+  "spiffe_id": "spiffe://example.org/ns/production/sa/adae-gateway",
+  "server_dns_name": "adae.example.org",
+  "certificate_source": "SPIRE Workload API FetchX509SVID and FetchX509Bundles",
+  "server_certificate_dns_san_verified": true,
+  "x509_chain_length": 1,
+  "trust_anchor_count": 1,
+  "crl_count": 0,
+  "rotation_generation": 1,
+  "protected_request_status": 200,
+  "verified_request_peer": "spiffe://example.org/ns/production/sa/adae-gateway",
+  "connection_binding_present": true,
+  "missing_client_certificate": "TLS handshake terminated with PEER_DID_NOT_RETURN_A_CERTIFICATE",
+  "test_identity_note": "One synthetic disposable SPIRE workload was used for both server and client roles. No customer trust domain or production resource was used.",
+  "limits": [
+    "SPIRE test configuration published no CRLs.",
+    "Live listener test exercised one certificate and one CA; CA overlap, rotation, pruning, rollback and revocation scenarios are covered by synthetic real-socket tests.",
+    "No customer SPIRE deployment, production host or sustained-load rotation was exercised."
+  ]
+}
