@@ -477,3 +477,83 @@ def test_crl_verifier_rejects_remove_from_crl_entries():
     )
     with pytest.raises(X509CrlValidationError, match="removeFromCRL"):
         _verify_crl(X509CrlVerifier(), leaf, ca, crl)
+
+
+def _reissue_ca_with_same_key(ca_key, ca_cert, *, serial: int):
+    now = datetime.now(UTC)
+    return (
+        x509.CertificateBuilder()
+        .subject_name(ca_cert.subject)
+        .issuer_name(ca_cert.issuer)
+        .public_key(ca_key.public_key())
+        .serial_number(serial)
+        .not_valid_before(now - timedelta(days=2))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=1), critical=True)
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()),
+            critical=False,
+        )
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+
+
+def test_crl_anti_rollback_survives_ca_reissuance_with_same_subject_and_key():
+    from ada_ledger.x509_crl import X509CrlValidationError, X509CrlVerifier
+
+    ca_key, original_ca = _ca()
+    reissued_ca = _reissue_ca_with_same_key(ca_key, original_ca, serial=9002)
+    assert original_ca.fingerprint(hashes.SHA256()) != reissued_ca.fingerprint(hashes.SHA256())
+
+    original_leaf = _leaf(ca_key, original_ca, serial=9201)
+    reissued_leaf = _leaf(ca_key, reissued_ca, serial=9202)
+    verifier = X509CrlVerifier()
+    original_crl = _signed_crl(ca_key, original_ca, number=10)
+    assert _verify_crl(verifier, original_leaf, original_ca, original_crl) is False
+    assert verifier.high_water_mark(reissued_ca) == verifier.high_water_mark(original_ca)
+
+    rolled_back_crl = _signed_crl(ca_key, reissued_ca, number=9)
+    with pytest.raises(X509CrlValidationError, match="rollback"):
+        _verify_crl(verifier, reissued_leaf, reissued_ca, rolled_back_crl)
+
+
+def test_crl_verifier_migrates_legacy_certificate_fingerprint_high_water(tmp_path):
+    from ada_ledger.x509_crl import (
+        FileX509CrlStateStore,
+        X509CrlValidationError,
+        X509CrlVerifier,
+        _issuer_identity_digest,
+    )
+
+    ca_key, ca = _ca()
+    leaf = _leaf(ca_key, ca, serial=9301)
+    previous_crl = _signed_crl(ca_key, ca, number=10)
+    rollback_crl = _signed_crl(ca_key, ca, number=9)
+    legacy_key = ca.fingerprint(hashes.SHA256()).hex()
+    store = FileX509CrlStateStore(tmp_path / "state.json")
+    store.update_monotonic(
+        {legacy_key: (10, previous_crl.fingerprint(hashes.SHA256()).hex())}
+    )
+
+    verifier = X509CrlVerifier(state_store=store)
+    with pytest.raises(X509CrlValidationError, match="rollback"):
+        _verify_crl(verifier, leaf, ca, rollback_crl)
+
+    assert _verify_crl(verifier, leaf, ca, previous_crl) is False
+    state = store.load()
+    stable_key = _issuer_identity_digest(ca)
+    assert state[stable_key] == state[legacy_key]

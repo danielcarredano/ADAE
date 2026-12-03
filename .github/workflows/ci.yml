@@ -111,6 +111,7 @@ jobs:
         run: |
           export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
           export ADA_TEST_SCHEMA_DSN="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          export ADAE_CRL_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
           pytest -q -rs \
             tests/test_h1_supabase_layout.py \
             tests/test_supabase_migration_mirror.py \
@@ -119,6 +120,7 @@ jobs:
             tests/test_integrated_schema_security.py \
             tests/test_revocation_authority.py \
             tests/test_connection_guard.py \
+            tests/test_x509_crl_postgres.py \
             tests/test_liability.py \
             tests/test_provenance.py \
             tests/test_verify_evidence_cli.py \

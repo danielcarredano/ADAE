@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Protocol
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -31,6 +33,16 @@ class X509CrlFileError(RuntimeError):
 
 class X509CrlValidationError(RuntimeError):
     """An X.509 CRL cannot be trusted or is inconsistent with prior state."""
+
+
+class X509CrlStateStore(Protocol):
+    """Atomic monotonic state contract shared by file and database backends."""
+
+    def load(self) -> dict[str, tuple[int, str]]: ...
+
+    def update_monotonic(
+        self, updates: Mapping[str, tuple[int, str]]
+    ) -> dict[str, tuple[int, str]]: ...
 
 
 class FileX509CrlStateStore:
@@ -326,6 +338,34 @@ def _subject_key_identifier(certificate: x509.Certificate) -> bytes:
         ).digest
 
 
+def _issuer_identity_digest(issuer: x509.Certificate) -> str:
+    """Stable CRL issuer key across certificate reissuance with the same CA key.
+
+    X.509 CRL scope is tied to the issuer distinguished name and key identifier,
+    not to one particular CA certificate encoding. A cross-signed or reissued
+    certificate for the same subject/key must not reset CRLNumber anti-rollback.
+    """
+    name_der = issuer.subject.public_bytes()
+    key_identifier = _subject_key_identifier(issuer)
+    material = (
+        b"ADAE-X509-CRL-ISSUER-v1"
+        + bytes([0])
+        + len(name_der).to_bytes(4, "big")
+        + name_der
+        + len(key_identifier).to_bytes(4, "big")
+        + key_identifier
+    )
+    return hashlib.sha256(material).hexdigest()
+
+
+def _issuer_state_keys(issuer: x509.Certificate) -> tuple[str, str]:
+    """Return stable issuer identity and legacy certificate-fingerprint keys."""
+    return (
+        _issuer_identity_digest(issuer),
+        issuer.fingerprint(hashes.SHA256()).hex(),
+    )
+
+
 def _authority_matches(
     authority: x509.AuthorityKeyIdentifier | None,
     issuer: x509.Certificate,
@@ -485,8 +525,9 @@ def _validate_crl(
 class X509CrlVerifier:
     """Strict CRL verifier with monotonic CRL-number anti-rollback checks.
 
-    Supply FileX509CrlStateStore for restart- and multi-process persistence.
-    Without a state store, high-water marks remain process-local. Delta,
+    Supply FileX509CrlStateStore for single-host persistence or a shared
+    PostgreSQL state store for multi-host coordination. Without a state store,
+    high-water marks remain process-local. Delta,
     indirect and scoped CRLs are rejected rather than interpreted partially.
     """
 
@@ -494,7 +535,7 @@ class X509CrlVerifier:
         self,
         *,
         clock_skew: timedelta = timedelta(seconds=30),
-        state_store: FileX509CrlStateStore | None = None,
+        state_store: X509CrlStateStore | None = None,
     ) -> None:
         if not isinstance(clock_skew, timedelta) or clock_skew < timedelta(0) or clock_skew > timedelta(minutes=5):
             raise ValueError("clock_skew must be between zero and five minutes")
@@ -510,9 +551,23 @@ class X509CrlVerifier:
         clock_skew: timedelta = timedelta(seconds=30),
         state_path_environment_variable: str = "ADAE_SPIFFE_X509_CRL_STATE_FILE",
     ) -> X509CrlVerifier:
-        """Construct a verifier using the optional protected CRL state file."""
+        """Construct a verifier using the configured file or PostgreSQL state backend."""
         path = os.environ.get(state_path_environment_variable)
-        store = FileX509CrlStateStore(path) if path else None
+        database_url = os.environ.get("ADAE_SPIFFE_X509_CRL_STATE_DATABASE_URL")
+        if path and database_url:
+            raise X509CrlValidationError(
+                "configure only one CRL state backend: file or PostgreSQL"
+            )
+        if database_url:
+            # Import lazily so deployments using only the file backend do not
+            # initialize PostgreSQL-specific code during module import.
+            from .x509_crl_postgres import PostgresX509CrlStateStore
+
+            store: X509CrlStateStore | None = PostgresX509CrlStateStore(
+                database_url, require_tls=True
+            )
+        else:
+            store = FileX509CrlStateStore(path) if path else None
         return cls(clock_skew=clock_skew, state_store=store)
 
     @staticmethod
@@ -649,13 +704,18 @@ class X509CrlVerifier:
             if selected is None:
                 continue
             crl, high_water = selected
-            issuer_key = issuer.fingerprint(hashes.SHA256()).hex()
-            previous = updates.get(issuer_key)
-            if previous is None:
-                with self._lock:
-                    previous = self._high_water.get(issuer_key)
+            issuer_key, legacy_key = _issuer_state_keys(issuer)
+            with self._lock:
+                previous = updates.get(issuer_key, self._high_water.get(issuer_key))
+                legacy_previous = updates.get(
+                    legacy_key, self._high_water.get(legacy_key)
+                )
             self._check_monotonic(issuer_key, high_water, previous)
+            self._check_monotonic(legacy_key, high_water, legacy_previous)
             updates[issuer_key] = high_water
+            # Keep the old certificate-fingerprint alias in sync so upgrading
+            # from the earlier draft implementation cannot silently reset state.
+            updates[legacy_key] = high_water
             if crl.get_revoked_certificate_by_serial_number(
                 certificate.serial_number
             ) is not None:
@@ -688,13 +748,16 @@ class X509CrlVerifier:
             if selected is None:
                 continue
             _crl, candidate = selected
-            issuer_key = issuer.fingerprint(hashes.SHA256()).hex()
-            previous = updates.get(issuer_key)
-            if previous is None:
-                with self._lock:
-                    previous = self._high_water.get(issuer_key)
+            issuer_key, legacy_key = _issuer_state_keys(issuer)
+            with self._lock:
+                previous = updates.get(issuer_key, self._high_water.get(issuer_key))
+                legacy_previous = updates.get(
+                    legacy_key, self._high_water.get(legacy_key)
+                )
             self._check_monotonic(issuer_key, candidate, previous)
+            self._check_monotonic(legacy_key, candidate, legacy_previous)
             updates[issuer_key] = candidate
+            updates[legacy_key] = candidate
         self._commit_updates(updates)
 
     @staticmethod
@@ -717,7 +780,7 @@ class X509CrlVerifier:
     def _commit_updates(self, updates: dict[str, tuple[int, str]]) -> None:
         with self._lock:
             if self._state_store is not None:
-                # The store re-reads and compares under a cross-process file lock;
+                # Each backend compares and commits its shared state atomically;
                 # a stale verifier instance cannot overwrite a newer high-water.
                 self._high_water = self._state_store.update_monotonic(updates)
                 return
@@ -728,12 +791,17 @@ class X509CrlVerifier:
                     self._high_water[issuer_key] = candidate
 
     def high_water_mark(self, issuer: x509.Certificate) -> tuple[int, str] | None:
-        """Return the accepted CRL number and fingerprint for a CA certificate."""
-        key = issuer.fingerprint(hashes.SHA256()).hex()
+        """Return the accepted CRL number and content fingerprint for an issuer."""
+        stable_key, legacy_key = _issuer_state_keys(issuer)
         with self._lock:
             if self._state_store is not None:
                 self._high_water = self._state_store.load()
-            return self._high_water.get(key)
+            stable = self._high_water.get(stable_key)
+            legacy = self._high_water.get(legacy_key)
+            if stable is not None and legacy is not None:
+                self._check_monotonic(stable_key, stable, legacy)
+                return stable
+            return stable or legacy
 
 
 def _get_crl_authority_key_identifier(

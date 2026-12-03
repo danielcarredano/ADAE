@@ -29,6 +29,7 @@ HOSTED_MIGRATION_MIRROR = {
     "20261202000400_dual_layer_binding.sql": "migrations/20261202000400_dual_layer_binding.sql",
     "20261202000300_scoped_identity_revocation.sql": "migrations/20261202000300_scoped_identity_revocation.sql",
     "20261202000200_single_request_path_bindings.sql": "migrations/20261202000200_single_request_path_bindings.sql",
+    "20261203011500_adae_x509_crl_shared_state_v1.sql": "migrations/20261203011500_adae_x509_crl_shared_state_v1.sql",
 }
 
 

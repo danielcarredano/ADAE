@@ -1,4 +1,11 @@
 {
+  "database_migration": {
+    "applied_only_to_disposable_postgresql_17": true,
+    "applied_to_hosted_supabase": false,
+    "file": "migrations/20261203011500_adae_x509_crl_shared_state_v1.sql",
+    "full_fresh_supabase_layout_applied": true,
+    "supabase_mirror_byte_identical": true
+  },
   "date": "2026-12-02",
   "host_configuration": {
     "pem_crl_distribution_fallback": {
@@ -9,13 +16,21 @@
       "supported_mode": "SPIRE-managed X.509 rotation only"
     },
     "spire_rotating_mtls_required_crl": "supported",
+    "state_backends_mutually_exclusive": true,
+    "state_database_environment_variable": "ADAE_SPIFFE_X509_CRL_STATE_DATABASE_URL",
     "state_file_environment_variable": "ADAE_SPIFFE_X509_CRL_STATE_FILE",
     "static_file_mtls_required_crl": "startup_rejected_without_crl_distribution_source"
   },
+  "issuer_identity_key": {
+    "algorithm": "SHA-256 over a domain separator, four-byte length-prefixed DER issuer subject name, and four-byte length-prefixed Subject Key Identifier",
+    "legacy_certificate_fingerprint_alias_dual_written": true,
+    "new_subject_key_identifier_creates_new_issuer_identity": true,
+    "stable_across_certificate_reissuance_with_same_subject_and_key": true
+  },
   "known_limitations": [
     "Delta, indirect and scoped/partitioned CRLs are rejected rather than supported.",
-    "Persistent file high-water state does not protect against privileged restoration of an older filesystem snapshot.",
-    "The persistent file store assumes POSIX flock and local filesystem semantics; multi-host rollback protection requires a separately trusted monotonic state service.",
+    "The local file high-water backend does not coordinate independent hosts and is not protected against privileged filesystem snapshot rollback.",
+    "The PostgreSQL backend coordinates multiple application hosts while committed transactions are preserved, but a privileged database snapshot restore, function rewrite, or asynchronous failover that loses acknowledged writes can roll state back.",
     "The current live SPIRE 1.16.0 Workload API setup published zero CRLs; live provider-side CRL publication remains to be demonstrated."
   ],
   "live_spire": {
@@ -34,8 +49,9 @@
   "schema_version": "adae.x509-crl-validation-evidence.v1",
   "scope": {
     "inbound_tls_chain_wide_crl_check": true,
+    "multi_host_crl_anti_rollback": "PostgreSQL row-locked guarded functions; application hosts coordinate through one writable primary",
     "outbound_tls_chain_wide_crl_check": true,
-    "persistent_crl_number_high_water": "owner-protected local file with flock and atomic fsync/rename",
+    "persistent_crl_number_high_water": "owner-protected POSIX file backend plus optional PostgreSQL transactional multi-host backend",
     "signed_test_crl_validation": true,
     "workload_api_snapshot_consistency": "complete SVID and bundle snapshots must match; mismatch fails closed"
   },
@@ -52,6 +68,23 @@
     "stages_passed": 8,
     "stages_total": 8,
     "status": "passed"
+  },
+  "shared_postgres_state_tests": {
+    "anon_cannot_execute_functions_or_read_private_table": true,
+    "concurrent_independent_database_clients": 12,
+    "concurrent_publishers_final_high_water_is_maximum": true,
+    "connection_requires_sslmode_verify_full": true,
+    "database_tls_required_by_production_backend": true,
+    "database_version": "17",
+    "legacy_certificate_fingerprint_state_dual_written": true,
+    "multi_issuer_batch_atomic_on_conflict": true,
+    "reissued_ca_same_subject_key_does_not_reset_counter": true,
+    "restart_persistence": true,
+    "rollback_rejected": true,
+    "same_number_equivocation_rejected": true,
+    "service_role_executes_guarded_functions": true,
+    "tests_failed": 0,
+    "tests_passed": 11
   },
   "status": "passed",
   "test_results": {
@@ -78,7 +111,35 @@
         "tests/test_spiffe_x509_outbound.py"
       ]
     },
-    "ruff": "passed for src/ada_ledger and affected tests"
+    "full_crl_and_multi_host_regression": {
+      "failed": 0,
+      "passed": 91,
+      "suite_paths": [
+        "tests/test_x509_crl.py",
+        "tests/test_x509_crl_postgres.py",
+        "tests/test_x509_svid.py",
+        "tests/test_x509_tls_rotation.py",
+        "tests/test_spiffe_x509_workload_api.py",
+        "tests/test_spiffe_x509_outbound.py",
+        "tests/test_host_app.py",
+        "tests/test_supabase_migration_mirror.py"
+      ]
+    },
+    "issuer_identity_and_legacy_state_compatibility": {
+      "failed": 0,
+      "passed": 2,
+      "tests": [
+        "CA reissuance with same subject and signing key preserves CRLNumber high-water",
+        "legacy certificate-fingerprint state is checked and dual-written during upgrade"
+      ]
+    },
+    "ruff": "passed for src/ada_ledger and affected tests",
+    "shared_postgres_state": {
+      "database_version": "17",
+      "failed": 0,
+      "passed": 11,
+      "suite_path": "tests/test_x509_crl_postgres.py"
+    }
   },
   "transport_tests": {
     "inbound": {

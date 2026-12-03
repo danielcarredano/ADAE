@@ -14,6 +14,7 @@ This pack records repeatable local engineering checks for the scoped revocation-
 - [`live-spire-independent-workloads-0.23.json`](live-spire-independent-workloads-0.23.json) — disposable SPIRE 1.16.0 server/client workload, Go cross-layer and CA rollover evidence.
 - [live-spire-durable-certificate-revocation-v1.json](live-spire-durable-certificate-revocation-v1.json) — live durable certificate-fingerprint revocation, keep-alive socket teardown and fresh-connection denial using post-rotation SPIRE SVIDs.
 - [x509-crl-validation-v1.json](x509-crl-validation-v1.json) — signed CRL validation, TLS handshake enforcement, Workload API snapshot consistency and persistent CRL-number anti-rollback test evidence.
+- [shared X.509 CRL state v1](../../x509-crl-shared-state-v1.md) — PostgreSQL-backed multi-host CRL-number state, transaction/ACL boundary and failover threat-model limits.
 
 ## Results
 

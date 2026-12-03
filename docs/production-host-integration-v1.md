@@ -134,6 +134,7 @@ The additional `20261130180033_ada_trust_anchor_challenge_deny_policy_v1.sql` is
 | `ADAE_TRANSPORT_ALLOWED_SPIFFE_IDS` | mTLS mode | Explicit comma-separated inbound client workload allowlist |
 | `ADAE_REQUIRE_SPIFFE_X509_CRL` | No | Default false; true requires current, signed CRLs for the server and peer certificate chains |
 | `ADAE_SPIFFE_X509_CRL_STATE_FILE` | No | Protected POSIX state file for CRL-number anti-rollback across restarts; owner-only files and a service-owned, non-writable parent directory are required |
+| ADAE_SPIFFE_X509_CRL_STATE_DATABASE_URL | No | Shared PostgreSQL CRL-number high-water store for multiple hosts; requires the reviewed migration, guarded function grants and sslmode=verify-full; cannot be combined with the file setting |
 | `ADAE_SPIFFE_X509_CRL_FILE` | No | Optional additive PEM CRL bundle for SPIRE-managed X.509 rotation when Workload API responses do not supply CRLs; must be an absolute path to a protected PEM file |
 | `ADAE_TENANT_CLAIM` | No | Tenant UUID claim; defaults to `tenant_id` |
 | `ADAE_CLIENT_ID_CLAIM` | No | OAuth client claim; defaults to `client_id` |

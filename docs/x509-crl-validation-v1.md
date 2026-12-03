@@ -57,9 +57,21 @@ The file and sibling .lock file are created automatically. The parent directory 
 
 The state store uses a process-shared POSIX file lock, strict schema and duplicate-key checks, a temporary file, fsync, atomic rename, and directory fsync. All ADAE SPIFFE CRL verifier instances in that process use the same environment-configured store.
 
-This protects against ordinary process restarts and unprivileged state-file tampering on the same host. It is **not** proof against a privileged operator who can restore an older filesystem snapshot, nor does it provide a consensus-backed counter across independent hosts. Multi-host deployments that need protection against privileged volume rollback should use an independently monotonic, access-controlled state service. The file store assumes local POSIX filesystem semantics; do not assume flock behaves safely on arbitrary network filesystems.
+This protects against ordinary process restarts and unprivileged state-file tampering on the same host. It is **not** proof against a privileged operator who can restore an older filesystem snapshot, and it does not coordinate independent hosts. Use the PostgreSQL backend below for shared multi-host application-writer coordination. The file store assumes local POSIX filesystem semantics; do not assume flock behaves safely on arbitrary network filesystems.
 
-If this variable is omitted, CRL high-water marks are process-local and are reset when that process restarts.
+If neither the file nor PostgreSQL state variable is configured, CRL high-water marks are process-local and are reset when that process restarts.
+
+## Shared PostgreSQL state across hosts
+
+The protected local file store does not coordinate independent hosts. For a shared database-backed CRL-number high-water authority, configure:
+
+    ADAE_SPIFFE_X509_CRL_STATE_DATABASE_URL='postgresql://adae_runtime@db.example.net:5432/adae?sslmode=verify-full&sslrootcert=/etc/ssl/certs/customer-db-ca.pem'
+
+The database backend requires sslmode=verify-full (CA-chain and hostname verification) and an active TLS connection, and uses the guarded PostgreSQL functions from migration 20261203011500_adae_x509_crl_shared_state_v1.sql. Its issuer key is a domain-separated SHA-256 digest of the issuer subject DER plus Subject Key Identifier, so CA certificate reissuance with the same subject/key does not reset CRL history. It also dual-writes the older certificate-fingerprint alias to preserve state from earlier draft builds. The private table is not directly accessible to application roles; PostgreSQL serializes per-issuer updates and rejects rollback/equivocation inside the transaction. A configured database backend fails closed on connection, migration, grant or TLS errors and never falls back to process-local state.
+
+Configure exactly one persistent backend: the file and database environment variables cannot be set together. Apply the migration through the normal reviewed migration process before setting the database URL. Supabase service_role receives only the two function EXECUTE grants; dedicated RDS roles need the explicit grants and must not receive table or private-schema access. Use sslmode=verify-full with a trusted database CA file.
+
+This provides shared application-writer monotonicity while committed database transactions are preserved. It is not protection against a privileged database administrator restoring an older snapshot or altering the guarded functions/table. Asynchronous failover can also lose acknowledged transactions; multi-region deployments need an independent monotonic authority or a zero-loss durability design. See x509-crl-shared-state-v1.md for the storage boundary and runbook.
 
 ## Reproduction and evidence
 
