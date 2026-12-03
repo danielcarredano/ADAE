@@ -55,7 +55,7 @@ class Connection:
         if "SELECT action_digest FROM public.ada_accepted_actions" in statement:
             return Cursor(one=self.head_row)
         if "ada_consume_action_bundle_v3" in statement:
-            return Cursor(one=({"accepted_actions": 1, "nonce_consumed": True},))
+            return Cursor(one=({"accepted_actions": 1, "nonce_consumed": True, "receipt_context_stored": True},))
         if "SELECT authority_subjects" in statement:
             return Cursor(one=(["org:acme"], [], ["payment:read"], "acme-prod", datetime.now(UTC)))
         if "SELECT key_id,public_jwk,jwk_thumbprint" in statement:
@@ -179,7 +179,7 @@ def test_authorized_action_runs_one_locked_transaction_through_accept_v4():
     async def execute(statement, params=None):
         if "ada_accept_action_v4" in statement:
             connection.calls.append((statement, params, connection.transaction_depth))
-            return Cursor(one=({"accepted_actions": 1, "nonce_consumed": True},))
+            return Cursor(one=({"accepted_actions": 1, "nonce_consumed": True, "receipt_context_stored": True},))
         return await original_execute(statement, params)
 
     connection.execute = execute
@@ -204,8 +204,8 @@ def test_authorized_action_runs_one_locked_transaction_through_accept_v4():
     statements = [call[0] for call in connection.calls]
     lock_index = next(i for i, sql in enumerate(statements) if "pg_advisory_xact_lock" in sql)
     v4_index = next(i for i, sql in enumerate(statements) if "ada_accept_action_v4" in sql)
-    receipt_index = next(i for i, sql in enumerate(statements) if "ada_action_receipt_context" in sql)
-    assert lock_index < v4_index < receipt_index
+    assert lock_index < v4_index
+    assert not any("INSERT INTO public.ada_action_receipt_context" in sql for sql in statements)
     assert all(call[2] == 1 for call in connection.calls[lock_index:])
     assert not any("ada_consume_action_bundle_v3" in sql for sql in statements)
     payload = json.loads(connection.calls[v4_index][1][0])

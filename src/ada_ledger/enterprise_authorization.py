@@ -63,7 +63,7 @@ class PostgresMcpAuthorizationBackend:
             for name in (
                 "get_principal_policy",
                 "resolve_delegation_root_keys",
-                "get_effective_revoked_digests",
+                "get_effective_revoked_subjects",
                 "get_revocation_freshness",
                 "get_active_revocation_consumer_keys",
                 "consume_authorized_action",
@@ -574,7 +574,13 @@ class PostgresMcpAuthorizationBackend:
             return self._decision(request, allowed=False, reason="replay_detected")
         except (DelegationChainError, ValueError):
             return self._decision(request, allowed=False, reason="invalid_or_unauthorized_delegation")
-        except (LedgerRejected, RevocationFreshnessError):
+        except (LedgerRejected, RevocationFreshnessError) as exc:
+            ledger_reason = getattr(exc, "reason", None)
+            reason = (
+                ledger_reason
+                if isinstance(ledger_reason, str) and ledger_reason not in {"ledger_rejected"}
+                else "revocation_or_atomic_ledger_rejection"
+            )
             try:
                 status = await self.ledger.get_revocation_freshness(
                     tenant_id=request.principal.tenant_id,
@@ -583,7 +589,7 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                     current_epoch=status.current_epoch,
                     acknowledged_epoch=status.acknowledged_epoch,
                     fresh=False,
@@ -592,7 +598,7 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                 )
 
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
@@ -622,9 +628,14 @@ class PostgresMcpAuthorizationBackend:
                 audience=audience,
             )
             status = await self._freshness(request.principal.tenant_id)
-            revoked = await self.ledger.get_effective_revoked_digests(
+            subjects = {item.digest for item in chain_revocation_subjects(request.delegation_chain)}
+            subjects.update(digests)
+            subjects.add(principal_subject_digest(self.consumer_id))
+            if request.cross_layer_identity is not None:
+                subjects.add(principal_subject_digest(request.cross_layer_identity.transport_peer_spiffe_id))
+            revoked = await self.ledger.get_effective_revoked_subjects(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                subject_digests=sorted(subjects),
             )
             return McpRevocationStatus(
                 tenant_id=request.principal.tenant_id,
