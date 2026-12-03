@@ -52,3 +52,7 @@ test-pg: ## Full suite against the quickstart PostgreSQL (run `make up` first)
 .PHONY: proof-pack
 proof-pack:
 	@bash proof/run.sh
+
+.PHONY: delegation-walkthrough
+delegation-walkthrough: ## Run local SPIRE, PostgreSQL, revocation and offline evidence walkthrough
+	@bash examples/delegation_walkthrough/run.sh

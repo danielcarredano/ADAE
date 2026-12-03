@@ -48,7 +48,19 @@ Reproduce the ledger, offline and parser results with `make proof-pack` (Linux c
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:910b722a3f88e1905b17b50463d0a70269ddfb625c5944e13a8be83a425068a9 -->
+
+## Local delegation walkthrough
+
+Run `make delegation-walkthrough` with Docker, Bash, Make, curl and internet access for setup. It runs a disposable SPIRE server and agent, PostgreSQL 17 and a local simulated payment tool. After a signed delegation is accepted over mTLS and the MCP execution tool runs, the example revokes an ancestor and verifies that the next request is denied before the tool runs. It then verifies the signed receipt and witness checkpoint in a network-disabled container.
+
+See [the walkthrough guide](examples/delegation_walkthrough/README.md) for setup, outputs and security limits. This is a local integration lab with synthetic trust and a simulated side effect; it is not a production MCP deployment or an independent security assessment.
+
 ## Local validation entrypoints
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```bash
 # Existing 0.20 distributed-runtime conformance profiles

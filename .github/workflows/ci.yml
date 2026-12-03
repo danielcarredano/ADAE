@@ -465,6 +465,18 @@ jobs:
           tail -n 80 "$RUNNER_TEMP/adae-quickstart.log"
           exit 1
 
+  delegation-walkthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run local SPIRE, ledger, MCP and offline walkthrough
+        run: make delegation-walkthrough
+
   proof-pack:
     runs-on: ubuntu-latest
     timeout-minutes: 10
