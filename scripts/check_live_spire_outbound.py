@@ -249,10 +249,10 @@ def _run_independent_workloads(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError("SPIFFE Workload API socket path must be absolute")
     result_dir = Path(args.result_dir)
     result_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(result_dir, 0o711)
+    role_dirs = {}
     for role, uid in (("server", args.server_uid), ("client", args.client_uid)):
-        directory = result_dir / role
-        directory.mkdir(mode=0o700)
+        directory = Path(tempfile.mkdtemp(prefix=f"adae-{role}-", dir=result_dir.parent))
+        role_dirs[role] = directory
         os.chown(directory, uid, uid)
     server_id = args.server_spiffe_id
     client_id = args.client_spiffe_id
@@ -271,9 +271,9 @@ def _run_independent_workloads(args: argparse.Namespace) -> dict[str, Any]:
     ]
     if args.expect_revoked:
         base.append("--expect-no-request")
-    server_ready = result_dir / "server/server-ready.json"
-    server_report = result_dir / "server/server-report.json"
-    client_report = result_dir / "client/client-report.json"
+    server_ready = role_dirs["server"] / "server-ready.json"
+    server_report = role_dirs["server"] / "server-report.json"
+    client_report = role_dirs["client"] / "client-report.json"
     server_command = base + ["--ready-file", str(server_ready), "--report-file", str(server_report)]
     server = _spawn_as_uid(args, args.server_uid, server_command, result_dir / "server.log")
     client: subprocess.Popen | None = None

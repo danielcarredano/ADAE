@@ -206,9 +206,11 @@ print(sock.getsockname()[1])
 sock.close()
 PY
 )"
-go_ready="$lab_dir/results/server/go-server-ready.json"
-go_server_report="$lab_dir/results/server/go-server-report.json"
-go_client_report="$lab_dir/results/client/go-client-report.json"
+install -d -m 0700 -o 2201 -g 2201 "$lab_dir/go-server"
+install -d -m 0700 -o 2202 -g 2202 "$lab_dir/go-client"
+go_ready="$lab_dir/go-server/go-server-ready.json"
+go_server_report="$lab_dir/go-server/go-server-report.json"
+go_client_report="$lab_dir/go-client/go-client-report.json"
 setpriv --reuid 2201 --regid 2201 --clear-groups \
   "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
   --repo-root "$worker_root" --port "$go_port" --ready-file "$go_ready" \
