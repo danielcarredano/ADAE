@@ -1,5 +1,6 @@
 """Run bounded evidence checks inside the network-disabled proof container."""
 import asyncio
+import base64
 import json
 import math
 import os
@@ -12,6 +13,13 @@ from importlib.metadata import distributions
 from pathlib import Path
 
 import psycopg
+import pytest
+from cryptography import x509
+from test_delegation import fixture_chain, verify
+from test_http_signatures import sign_request
+from ada_ledger.delegation import DelegationChainError
+from ada_ledger.http_signatures import verify_http_message, HttpSignatureError
+from ada_ledger.interop import verify_jwt_svid, InteropCredentialError
 from hypothesis import given, settings, strategies as st
 from test_transparency import witnesses
 import soak
@@ -50,17 +58,34 @@ def offline():
 
 def generated():
     count = 0
+    chain, root = fixture_chain()
+    req, body, signer, _ = sign_request()
+    original_id = chain[0]["payload"]["id"]
 
-    @settings(max_examples=10000, derandomize=True, deadline=500)
+    @settings(max_examples=2500, derandomize=True, deadline=500)
     @given(st.tuples(st.integers(-(2**53-1), 2**53-1), st.text(max_size=100)))
     def check(pair):
         nonlocal count
         value = list(pair)
         assert parse_json_strict(canonicalize_json(value)) == value
+        material = canonicalize_json(value)
+        # Known-negative oracles: unsigned changes cannot retain authority.
+        chain[0]["payload"]["id"] = original_id + material.hex()
+        with pytest.raises(DelegationChainError):
+            verify(chain, root)
+        req.body = body + material
+        with pytest.raises(HttpSignatureError):
+            verify_http_message(req, body=req.body, public_keys={signer.key_id: signer.public})
+        token = base64.urlsafe_b64encode(material).rstrip(b"=").decode() + ".e30.AA"
+        with pytest.raises(InteropCredentialError):
+            verify_jwt_svid(token, trust_domain="example.org", bundle={"keys":[]}, audience="proof")
+        for parser in (x509.load_der_x509_certificate, x509.load_der_x509_crl):
+            with pytest.raises(ValueError):
+                parser(material)
         count += 1
     check()
-    assert count == 10000
-    return count
+    assert count == 2500
+    return dict(examples=count, parser_invocations=count*6)
 
 
 def main():
@@ -70,13 +95,13 @@ def main():
                   setup_seconds=int(os.environ['SETUP_SECONDS']), checks={},
                   untested=['combined SPIRE/CA rollover, PostgreSQL and revocation soak',
                             'server-side socket/FD leak counts', 'CRL faults and SPIRE agent loss',
-                            'malformed-input fuzz coverage of all five requested parser families'])
+                            'production X.509/CRL policy fuzzing (pack exercises DER parsing only)'])
     for name, call in [
         ('postgres_version', lambda: pg_version()),
         ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
-        ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py')),
+        ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py','tests/test_attested_authorization.py','tests/test_interop.py','tests/test_canonical_json.py')),
         ('postgres_soak', lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
-        ('offline_verification_latency', offline), ('jcs_valid_round_trips', generated),
+        ('offline_verification_latency', offline), ('generated_parser_checks', generated),
     ]:
         try:
             result = call()

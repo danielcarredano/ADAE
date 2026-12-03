@@ -38,6 +38,7 @@ def _verify_receipt(item: Mapping[str, Any]) -> dict[str, Any]:
     if (
         not isinstance(digests, list)
         or not digests
+        or any(not isinstance(d, str) or not d for d in digests)
         or len(digests) != len(set(digests))
         or action.get("delegation_digest") != digests[-1]
     ):
@@ -135,7 +136,7 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
             if (
                 attempt.get("action_jti") != receipt["action_jti"]
                 or attempt.get("action_digest") != receipt["action_digest"]
-                or attempt.get("status") not in {"claimed", "succeeded", "failed", "indeterminate"}
+                or attempt.get("status") not in ("claimed", "succeeded", "failed", "indeterminate")
             ):
                 raise EvidenceVerificationError("execution_attempt_receipt_binding_mismatch")
             if event_count < 1 or head is None:
@@ -164,9 +165,9 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
         verified.append({**receipt, "event_count": event_count, "event_chain_head": head})
     revocations = bundle.get("revocation_events", [])
     revocation_count = 0
+    if not isinstance(revocations, list):
+        raise EvidenceVerificationError("revocation_events_schema_invalid")
     if revocations:
-        if not isinstance(revocations, list):
-            raise EvidenceVerificationError("revocation_events_schema_invalid")
         previous = None
         for expected_sequence, item in enumerate(revocations, start=1):
             event = item.get("event_json") if isinstance(item, Mapping) else None
@@ -182,6 +183,8 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
             previous = digest
             revocation_count += 1
     demonstration_events = bundle.get("demonstration_events", [])
+    if not isinstance(demonstration_events, list):
+        raise EvidenceVerificationError("demonstration_events_schema_invalid")
     if demonstration_events:
         count, _ = _verify_events(demonstration_events, str(bundle.get("tenant_id")))
     else:
@@ -248,12 +251,17 @@ def verify_historical_attestation(bundle, policy):
         expected_audience=action["audience"], required_action=action["action"], required_resource=action["resource"], now=now)
     digests = [delegation_digest(e) for e in chain]
     principal = chain[-1]["payload"]["delegatee"]
+    permitted = policy["relay_policy"].get(binding["transport_peer_spiffe_id"])
+    if (not isinstance(permitted, (list, tuple, set, frozenset))
+            or any(not isinstance(item, str) or not item for item in permitted)
+            or not isinstance(binding["svid_audience"], list)):
+        raise EvidenceVerificationError("invalid_historical_relay_or_audience_policy")
     if (len(records) != len(chain) or context["delegation_digests"] != digests
             or list(ids) != binding["delegation_ids"] or sha256_json(chain) != binding["delegation_chain_digest"]
             or principal != binding["application_principal"] or principal != action["principal_subject"]
             or policy["relay_policy_version"] != binding["relay_policy_version"]
             or policy["relay_policy_id"] != binding["relay_policy_id"]
-            or principal not in policy["relay_policy"].get(binding["transport_peer_spiffe_id"], [])
+            or principal not in permitted
             or policy["svid_audience"] not in binding["svid_audience"]
             or any(binding[k] != action[k] for k in ("action", "resource", "audience"))):
         raise EvidenceVerificationError("attestation_binding_mismatch")

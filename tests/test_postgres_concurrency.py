@@ -1275,3 +1275,30 @@ def exercise_execution_role(runtime_dsn):
             await ledger.close()
 
     asyncio.run(run())
+
+
+def test_connection_loss_before_commit_rolls_back_consumption(monkeypatch):
+    from contextlib import contextmanager
+
+    tenant = new_tenant()
+    connect = psycopg.connect
+
+    @contextmanager
+    def interrupt_before_commit(*args, **kwargs):
+        with connect(*args, **kwargs) as connection:
+            # call_bundle exits its explicit transaction before its connection
+            # context. Nest it in this outer transaction so its work is pending.
+            with connection.transaction():
+                yield connection
+                with connect(DSN, autocommit=True) as control:
+                    assert control.execute("SELECT pg_terminate_backend(%s, 2000)",
+                                           (connection.info.backend_pid,)).fetchone()[0]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg, "connect", interrupt_before_commit)
+        with pytest.raises(psycopg.OperationalError):
+            call_bundle(tenant, "probe-nonce-0123456789", "agent", "child", "probe-jti", "probe-digest",
+                        [{"delegation_digest": "child", "max_calls": 1}])
+    with connect(DSN) as db:
+        for table in ("ada_accepted_actions", "ada_request_nonces", "ada_delegation_usage"):
+            assert db.execute(f"SELECT count(*) FROM public.{table} WHERE tenant_id=%s", (tenant,)).fetchone()[0] == 0

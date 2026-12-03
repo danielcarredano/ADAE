@@ -110,7 +110,7 @@ async def test_attested_authorization(case):
 
 @pytest.mark.asyncio
 async def test_offline_responsibility_verification_uses_independent_terms_policy():
-    from ada_ledger.evidence import verify_historical_attestation
+    from ada_ledger.evidence import EvidenceVerificationError, verify_historical_attestation
     from ada_ledger.responsibility import ResponsibilityBindingError
 
     chain, root = make_chain()
@@ -149,6 +149,9 @@ async def test_offline_responsibility_verification_uses_independent_terms_policy
         },
     }
     verify_historical_attestation(bundle, policy)
+    peer = action["attestation"]["binding"]["transport_peer_spiffe_id"]
+    with pytest.raises(EvidenceVerificationError, match="invalid_historical_relay"):
+        verify_historical_attestation(bundle, {**policy, "relay_policy": {peer: action["principal_subject"]}})
     policy["hop_terms"][delegation_digest(chain[0])]["terms_version"] = "2"
     with pytest.raises(ResponsibilityBindingError):
         verify_historical_attestation(bundle, policy)
