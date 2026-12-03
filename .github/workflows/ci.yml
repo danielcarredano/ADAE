@@ -33,6 +33,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
       ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/adae_test
     steps:
       - name: Match Git object format to the repository
@@ -63,9 +64,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python -m pip check
           python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
           pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
           pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
+
+      - name: Upload dependency audit and SBOM
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-python-security-${{ github.sha }}
+          path: |
+            build/security/pip-audit.json
+            build/security/python-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Lint
         run: ruff check src tests conformance scripts tools
