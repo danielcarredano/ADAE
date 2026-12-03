@@ -133,7 +133,7 @@ jobs:
 
       - name: Validate Cloudflare Worker deployment configuration
         working-directory: cloudflare/adae-trust-coordinator
-        run: npx wrangler deploy --dry-run
+        run: npm run deploy:dry-run
 
       - name: Run scoped official MCP server conformance
         shell: bash
