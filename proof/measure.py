@@ -1,4 +1,5 @@
 """Run bounded evidence checks inside the network-disabled proof container."""
+
 import asyncio
 import base64
 import json
@@ -15,17 +16,18 @@ from pathlib import Path
 import psycopg
 import pytest
 from cryptography import x509
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from test_delegation import fixture_chain, verify
 from test_http_signatures import sign_request
-from ada_ledger.delegation import DelegationChainError
-from ada_ledger.http_signatures import verify_http_message, HttpSignatureError
-from ada_ledger.interop import verify_jwt_svid, InteropCredentialError
-from hypothesis import given, settings, strategies as st
 from test_transparency import witnesses
 
 from ada_ledger.canonical_json import canonicalize_json, parse_json_strict
+from ada_ledger.delegation import DelegationChainError
 from ada_ledger.demo import EnterpriseDemo
 from ada_ledger.evidence import verify_witnessed_evidence
+from ada_ledger.http_signatures import HttpSignatureError, verify_http_message
+from ada_ledger.interop import InteropCredentialError, verify_jwt_svid
 from ada_ledger.transparency import create_witness_checkpoint
 
 
@@ -38,21 +40,39 @@ def offline():
     asyncio.run(demo.execute(demo.payment_jti))
     bundle = demo.ledger.export_bundle()
     signers, keys = witnesses()
-    policy = dict(trusted_witness_keys=keys, min_quorum=2, expected_log_id="proof")
-    package = dict(profile="adae-witnessed-evidence/1", bundle=bundle, leaf_index=0, proof=[],
-                   checkpoint=create_witness_checkpoint(log_id="proof", records=[bundle], witness_signers=signers))
+    policy = {"trusted_witness_keys": keys, "min_quorum": 2, "expected_log_id": "proof"}
+    package = {
+        "profile": "adae-witnessed-evidence/1",
+        "bundle": bundle,
+        "leaf_index": 0,
+        "proof": [],
+        "checkpoint": create_witness_checkpoint(
+            log_id="proof", records=[bundle], witness_signers=signers
+        ),
+    }
     with tempfile.TemporaryDirectory() as tmp:
-        for name, data in [('bundle', bundle), ('export', package), ('policy', policy)]:
+        for name, data in [("bundle", bundle), ("export", package), ("policy", policy)]:
             Path(tmp, name).write_text(json.dumps(data))
-        for args, authenticated in [(['--consistency-only', 'bundle'], False), (['--trust', 'policy', 'export'], True)]:
-            result = json.loads(subprocess.check_output(['adae-verify-evidence', *args], cwd=tmp, timeout=15))
-            assert result['valid'] and result['authenticated'] is authenticated and result['receipt_count'] > 0
+        for args, authenticated in [
+            (["--consistency-only", "bundle"], False),
+            (["--trust", "policy", "export"], True),
+        ]:
+            result = json.loads(
+                subprocess.check_output(
+                    ["adae-verify-evidence", *args], cwd=tmp, timeout=15
+                )
+            )
+            assert (
+                result["valid"]
+                and result["authenticated"] is authenticated
+                and result["receipt_count"] > 0
+            )
     samples = []
     for _ in range(100):
         start = time.perf_counter_ns()
-        assert verify_witnessed_evidence(package, **policy)['authenticated']
-        samples.append((time.perf_counter_ns()-start)/1e6)
-    return {f'p{p}_ms': sorted(samples)[math.ceil(p)-1] for p in (50, 95, 99)}
+        assert verify_witnessed_evidence(package, **policy)["authenticated"]
+        samples.append((time.perf_counter_ns() - start) / 1e6)
+    return {f"p{p}_ms": sorted(samples)[math.ceil(p) - 1] for p in (50, 95, 99)}
 
 
 def generated():
@@ -62,7 +82,7 @@ def generated():
     original_id = chain[0]["payload"]["id"]
 
     @settings(max_examples=10000, derandomize=True, deadline=500)
-    @given(st.tuples(st.integers(-(2**53-1), 2**53-1), st.text(max_size=100)))
+    @given(st.tuples(st.integers(-(2**53 - 1), 2**53 - 1), st.text(max_size=100)))
     def check(pair):
         nonlocal count
         value = list(pair)
@@ -74,32 +94,50 @@ def generated():
             verify(chain, root)
         req.body = body + material
         with pytest.raises(HttpSignatureError):
-            verify_http_message(req, body=req.body, public_keys={signer.key_id: signer.public})
+            verify_http_message(
+                req, body=req.body, public_keys={signer.key_id: signer.public}
+            )
         token = base64.urlsafe_b64encode(material).rstrip(b"=").decode() + ".e30.AA"
         with pytest.raises(InteropCredentialError):
-            verify_jwt_svid(token, trust_domain="example.org", bundle={"keys":[]}, audience="proof")
+            verify_jwt_svid(
+                token, trust_domain="example.org", bundle={"keys": []}, audience="proof"
+            )
         for parser in (x509.load_der_x509_certificate, x509.load_der_x509_crl):
             with pytest.raises(ValueError):
                 parser(material)
         count += 1
+
     check()
     assert count == 10000
-    return dict(examples=count, parser_invocations=count*6)
+    return {"examples": count, "parser_invocations": count * 6}
 
 
 def main():
     import soak
+
     start = time.monotonic()
-    report = dict(commit=os.environ['ADAE_SHA'], python=platform.python_version(),
-                  packages={d.metadata['Name']: d.version for d in distributions()},
-                  setup_seconds=int(os.environ['SETUP_SECONDS']), checks={},
-                  untested=['combined SPIRE/CA rollover, PostgreSQL and revocation soak',
-                            'server-side socket/FD leak counts', 'CRL faults and SPIRE agent loss',
-                            'production X.509/CRL policy fuzzing (pack exercises DER parsing only)'])
-    parser_worker = subprocess.Popen([sys.executable, __file__, "--generated"], stdout=subprocess.PIPE)
+    report = {
+        "commit": os.environ["ADAE_SHA"],
+        "python": platform.python_version(),
+        "packages": {d.metadata["Name"]: d.version for d in distributions()},
+        "setup_seconds": int(os.environ["SETUP_SECONDS"]),
+        "checks": {},
+        "untested": [
+            "combined SPIRE/CA rollover, PostgreSQL and revocation soak",
+            "server-side socket/FD leak counts",
+            "CRL faults and SPIRE agent loss",
+            "production X.509/CRL policy fuzzing (pack exercises DER parsing only)",
+        ],
+    }
+    parser_worker = subprocess.Popen(
+        [sys.executable, __file__, "--generated"], stdout=subprocess.PIPE
+    )
+
     def collect_generated():
         try:
-            output, _ = parser_worker.communicate(timeout=max(1, 165 - (time.monotonic()-start)))
+            output, _ = parser_worker.communicate(
+                timeout=max(1, 165 - (time.monotonic() - start))
+            )
         except subprocess.TimeoutExpired:
             parser_worker.kill()
             parser_worker.wait()
@@ -107,31 +145,60 @@ def main():
         if parser_worker.returncode:
             raise RuntimeError(f"parser campaign exited {parser_worker.returncode}")
         return json.loads(output)
+
     for name, call in [
-        ('postgres_version', lambda: pg_version()),
-        ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
-        ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py','tests/test_attested_authorization.py','tests/test_interop.py','tests/test_canonical_json.py')),
-        ('postgres_soak', lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
-        ('offline_verification_latency', lambda: json.loads(os.environ['OFFLINE_RESULT'])), ('generated_parser_checks', collect_generated),
+        ("postgres_version", lambda: pg_version()),
+        (
+            "conformance",
+            lambda: command(
+                sys.executable,
+                "conformance/run.py",
+                sys.executable,
+                "conformance/reference.py",
+            ),
+        ),
+        (
+            "ledger_gateway_tests",
+            lambda: command(
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "tests/test_postgres_concurrency.py",
+                "tests/test_execution_gateway.py",
+                "tests/test_attested_authorization.py",
+                "tests/test_interop.py",
+                "tests/test_canonical_json.py",
+            ),
+        ),
+        ("postgres_soak", lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
+        (
+            "offline_verification_latency",
+            lambda: json.loads(os.environ["OFFLINE_RESULT"]),
+        ),
+        ("generated_parser_checks", collect_generated),
     ]:
         try:
             result = call()
-            report['checks'][name] = dict(status='pass', result=result)
-        except Exception as exc:
-            report['checks'][name] = dict(status='fail', error=f'{type(exc).__name__}: {exc}')
-    report['measurement_seconds'] = time.monotonic()-start
+            report["checks"][name] = {"status": "pass", "result": result}
+        except Exception as exc:  # noqa: BLE001 - record failed checks and exit nonzero
+            report["checks"][name] = {
+                "status": "fail",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+    report["measurement_seconds"] = time.monotonic() - start
     print(json.dumps(report, indent=2))
-    return int(any(v['status'] == 'fail' for v in report['checks'].values()))
+    return int(any(v["status"] == "fail" for v in report["checks"].values()))
 
 
 def pg_version():
-    with psycopg.connect(os.environ['ADA_TEST_DATABASE_URL']) as db:
-        version = db.execute('show server_version').fetchone()[0]
-        assert version.startswith('17.')
+    with psycopg.connect(os.environ["ADA_TEST_DATABASE_URL"]) as db:
+        version = db.execute("show server_version").fetchone()[0]
+        assert version.startswith("17.")
         return version
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if sys.argv[1:] == ["--generated"]:
         print(json.dumps(generated()))
     elif sys.argv[1:] == ["--offline"]:

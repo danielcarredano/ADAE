@@ -65,7 +65,7 @@ jobs:
           pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Lint
-        run: ruff check src tests conformance
+        run: ruff check src tests conformance proof
 
       - name: Compile
         run: python -m compileall -q src tests conformance
@@ -93,4 +93,23 @@ jobs:
           name: adae-main-security-evidence-${{ github.sha }}
           path: build/security/
           retention-days: 14
+          if-no-files-found: error
+
+  proof-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the isolated proof pack
+        run: make proof-pack
+      - name: Upload measured scorecards
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-proof-pack-${{ github.sha }}
+          path: build/proof-pack/scorecard.*
           if-no-files-found: error
