@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in ADAE does not work as documented. (Security problems go to a private advisory, not here.)
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is this a security vulnerability?** If it could let someone bypass authorization, revocation, budgets, signatures, tenant isolation or evidence integrity, **stop** and report it privately:
+        https://github.com/shshhsdans-alt/New-project-/security/advisories/new
+  - type: checkboxes
+    id: not-security
+    attributes:
+      label: Confirmation
+      options:
+        - label: This report contains no exploitable security details, secrets, keys or tokens.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: ADAE version or commit
+      placeholder: "0.17.0 or a commit SHA"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A failing test or minimal script is ideal. Redact any real keys, tokens or tenant data.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Python version, PostgreSQL version and where pgcrypto is installed (public or extensions schema), OS, optional extras (mcp, aws-kms, aws-rds).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      render: text

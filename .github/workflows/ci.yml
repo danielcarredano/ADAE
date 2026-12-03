@@ -392,3 +392,57 @@ jobs:
             build/dist/
           retention-days: 14
           if-no-files-found: warn
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install pinned Python bootstrap tools
+        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+
+      - name: Install package with all extras and pip-audit
+        run: |
+          python -m pip install ".[test,mcp,aws-kms,aws-rds]" "pip-audit==2.10.1"
+
+      - name: Audit installed dependencies
+        run: |
+          # The local project is not on PyPI. Audit every third-party package.
+          python -m pip check
+          python -m pip freeze --all --exclude agent-delegation-attestation-ledger > audit-requirements.txt
+          pip-audit --strict --progress-spinner off --no-deps --disable-pip -r audit-requirements.txt
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure

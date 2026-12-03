@@ -18,4 +18,8 @@ The snapshot was replayed into a fresh PostgreSQL 17 database with only the Supa
 
 A rollback-only smoke test against the replayed schema verified atomic action acceptance, nonce replay rejection, and cumulative delegation budget counters.
 
-For a new Supabase project, review this snapshot and its platform prerequisites before using it as the initial schema. Do not apply it to the existing project, and do not layer the historical incremental ADAE migrations on top of this current-state snapshot.
+## Clean-install path
+
+The snapshot predates migrations 002–006 and `20261130180033` (it has 17 tables; the full schema has 32). The verified clean-install order for a **new, empty** database is: platform prerequisites, then this snapshot, then every file in `../../migrations/` in filename order. `docker/postgres/migrate.sh` (used by `make quickstart`) does exactly that, records each file's SHA-256, and applies each file once; it was replayed on PostgreSQL 17.12 with `pgcrypto` in the `extensions` schema. Known issue: on that layout `ada_complete_action_execution_v1` / `ada_claim_action_execution_v1` (migration 006) call an unqualified `digest()` and fail at call time; a fix is in progress.
+
+For a new Supabase project, review this snapshot, the migrations and the platform prerequisites before using them as the initial schema. Do not apply the snapshot to an existing project that already has ADAE objects.
