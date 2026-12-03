@@ -22,24 +22,22 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .canonical_json import sha256_json
-from .evidence import EvidenceVerificationError, verify_execution_evidence_bundle
+from .canonical_json import parse_json_strict, sha256_json
+from .evidence import verify_execution_evidence_bundle
 from .receipts import (
     EVIDENCE_TYP,
-    ReceiptError,
     receipt_digest,
     verify_jws,
     verify_receipt,
 )
 from .tlog import (
     NoteVerifier,
-    TlogError,
     leaf_hash_of_text,
     verify_checkpoint,
     verify_inclusion,
 )
 from .transparency import verify_consistency_proof
-from .trust import jwk_thumbprint
+from .trust import TrustAnchorProofError, jwk_thumbprint
 
 
 class ProvenanceVerificationError(ValueError):
@@ -59,6 +57,8 @@ def verify_provenance_evidence(
     try:
         if not isinstance(bundle, Mapping) or bundle.get("profile") != "adae-provenance-evidence/1":
             raise ProvenanceVerificationError("unsupported_evidence_profile")
+        if not isinstance(receipt_key, Mapping):
+            raise ProvenanceVerificationError("receipt_key_not_an_object")
         supplied_key = bundle.get("receipt_key")
         if not isinstance(supplied_key, Mapping) or jwk_thumbprint(supplied_key) != jwk_thumbprint(receipt_key):
             raise ProvenanceVerificationError("receipt_key_not_trusted")
@@ -69,9 +69,11 @@ def verify_provenance_evidence(
         receipt = verify_receipt(str(bundle.get("receipt_jws")), receipt_key)
         if receipt.get("tenant_id") != bundle.get("tenant_id") or receipt.get("action_jti") != bundle.get("action_jti"):
             raise ProvenanceVerificationError("receipt_bundle_binding_mismatch")
-        leaf = bundle.get("leaf") or {}
+        leaf = bundle.get("leaf")
+        if not isinstance(leaf, Mapping):
+            raise ProvenanceVerificationError("leaf_not_an_object")
         leaf_text = leaf.get("text")
-        leaf_doc = json.loads(leaf_text) if isinstance(leaf_text, str) else None
+        leaf_doc = parse_json_strict(leaf_text) if isinstance(leaf_text, str) else None
         if leaf_doc != {
             "action_digest": receipt["action_digest"], "kind": "adae-action-receipt",
             "receipt_digest": receipt_digest(bundle["receipt_jws"]), "tenant_id": receipt["tenant_id"],
@@ -104,7 +106,9 @@ def verify_provenance_evidence(
             receipts = execution_result["verified_receipts"]
             if len(receipts) != 1 or receipts[0]["action_digest"] != receipt["action_digest"]:
                 raise ProvenanceVerificationError("execution_evidence_not_bound_to_receipt")
-    except (ReceiptError, TlogError, EvidenceVerificationError, json.JSONDecodeError, KeyError, TypeError) as exc:
+    except ProvenanceVerificationError:
+        raise
+    except (ValueError, KeyError, TypeError, RecursionError, TrustAnchorProofError) as exc:
         raise ProvenanceVerificationError(str(exc) or type(exc).__name__) from exc
     return {
         "valid": True,
@@ -134,17 +138,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--consistency-proof", type=Path, help="JSON array of hex hashes")
     args = parser.parse_args(argv)
     try:
-        bundle = json.loads(args.evidence.read_text())
+        bundle = parse_json_strict(args.evidence.read_bytes())
         result = verify_provenance_evidence(
             bundle,
-            receipt_key=json.loads(args.receipt_key.read_text()),
+            receipt_key=parse_json_strict(args.receipt_key.read_bytes()),
             log_verifier=NoteVerifier.parse(args.log_key),
             witness_verifiers=[NoteVerifier.parse(item) for item in args.witness_key],
             quorum=args.quorum,
             trusted_checkpoint=args.trusted_checkpoint.read_text() if args.trusted_checkpoint else None,
-            consistency_proof=json.loads(args.consistency_proof.read_text()) if args.consistency_proof else None,
+            consistency_proof=parse_json_strict(args.consistency_proof.read_bytes()) if args.consistency_proof else None,
         )
-    except (OSError, json.JSONDecodeError, ProvenanceVerificationError, TlogError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(json.dumps({"valid": False, "error": str(exc)}, indent=2))
         return 1
     print(json.dumps(result, indent=2, sort_keys=True))
