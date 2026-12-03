@@ -52,7 +52,17 @@ The reference ledger denied requests when issuer and verifier clocks agreed with
 
 Run `bash proof/failover/run.sh` from the checkout on Linux with a local Docker daemon and the Python test dependencies above (set `PYTHON` to your virtual environment's interpreter). This separate test creates a primary and a physical streaming standby using the pinned PostgreSQL 17.12 image. It requires synchronous replay (`remote_apply`). After the ledger commits a seven-unit action, the test server kills the primary before writing any receipt bytes to its loopback client. It promotes the standby only after the old primary has stopped.
 
-The [recorded run](verification/edge/postgres-17.12-failover.json) recovered the original signature and action digest by tenant and action ID. Retrying the same nonce and action ID was rejected. The promoted ledger contained one accepted action, one nonce and one seven-unit charge against each of the three hop budgets. Two competing execution claims yielded one successful simulated adapter call and one replay denial. This covers a fenced primary and loss of the acceptance reply; it does not cover asynchronous replication, automatic leader election, split brain or a crash after an external payment has taken effect.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:799afcfe35a23c35518ed11b19968f1a693d6d969035454e517defddb51bb967 -->
+
+The [original recorded run](verification/edge/postgres-17.12-failover.json) recovered the original signature and action digest by tenant and action ID. Retrying the same nonce and action ID was rejected. The promoted ledger contained one accepted action, one nonce and one seven-unit charge against each of the three hop budgets. Two competing execution claims yielded one successful simulated adapter call and one replay denial. GitHub Actions now runs the depth proof and both recovery modes and uploads a JSON scorecard for each.
+
+Use `bash proof/failover/run.sh during-commit` to interrupt the database connection before the driver receives a COMMIT result. The test pauses replay, observes PostgreSQL waiting in synchronous COMMIT and confirms the standby has flushed the WAL before stopping the primary. The driver must report a connection error. The recovery process promotes the standby after resuming replay, verifies the persisted signed receipt and confirms the charge retry is rejected.
+
+In both modes a separate executor process exits after committing a payment to a durable SQLite provider fixture, leaving the ADAE attempt in the claimed state. A restart cannot obtain a new execution claim. The test reconciler reads the stored idempotency key, looks up the original payment, verifies that a manual same-key provider retry returns that payment without creating another, and records completion. This exercises the existing operator reconciliation contract with a simulated idempotent provider. It does not implement automatic production reconciliation or test asynchronous replication, split brain, or a live payment provider.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

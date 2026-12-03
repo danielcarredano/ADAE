@@ -504,3 +504,68 @@ jobs:
           name: adae-proof-pack-${{ github.sha }}
           path: build/proof-pack/scorecard.*
           if-no-files-found: error
+
+  ledger-recovery:
+    name: Ledger proof (${{ matrix.proof }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        proof: [depth, after-commit, during-commit]
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        if: matrix.proof == 'depth'
+        with:
+          go-version: "1.26.11"
+          cache-dependency-path: interop/go/go.sum
+      - name: Install pinned proof dependencies
+        run: python -m pip install -c proof/constraints.txt -e '.[test]'
+      - name: Run depth, portability and outage proof
+        if: matrix.proof == 'depth'
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab=$(mktemp -d)
+          dbname="adae-depth-${lab##*.}"
+          trap 'docker rm -fv "$dbname" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$dbname" --network none -v "$lab:/var/run/postgresql" \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+          ready=false
+          for ((i=0;i<60;i++)); do
+            if [[ $(docker exec "$dbname" cat /proc/1/comm) == postgres ]] && docker exec "$dbname" pg_isready -q; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          [[ $ready == true ]]
+          mkdir -p build/ledger-proof
+          ADA_TEST_BASE_DATABASE_URL="postgresql://postgres@localhost/postgres?host=$lab" \
+            make edge-proof | tee build/ledger-proof/depth.json
+          jq -e '.trace_steps_matched == 6 and (.depth | length == 3)' build/ledger-proof/depth.json
+      - name: Run failover and executor recovery proof
+        if: matrix.proof != 'depth'
+        env:
+          PROOF_MODE: ${{ matrix.proof }}
+          PYTHON: python
+        run: |
+          set -euo pipefail
+          mkdir -p build/ledger-proof
+          bash proof/failover/run.sh "$PROOF_MODE" | tee "build/ledger-proof/$PROOF_MODE.json"
+          jq -e '.simulated_payments == 1' "build/ledger-proof/$PROOF_MODE.json"
+      - name: Upload proof scorecard
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-ledger-proof-${{ matrix.proof }}-${{ github.sha }}
+          path: build/ledger-proof/${{ matrix.proof }}.json
+          if-no-files-found: error

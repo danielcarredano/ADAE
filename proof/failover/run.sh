@@ -2,6 +2,8 @@
 # Linux; local Docker daemon, Python with .[test]. Only disposable local sockets.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+mode=${1:-after-commit}
+case "$mode" in after-commit|during-commit) ;; *) echo "Expected after-commit or during-commit" >&2; exit 2 ;; esac
 lab=$(mktemp -d)
 tag="adae-failover-${lab##*.}"
 primary="$tag-p"; standby="$tag-s"
@@ -26,7 +28,7 @@ for ((i=0;i<90;i++)); do
 done
 docker volume create "$tag" >/dev/null
 docker run --rm --network none -v "$tag:/var/lib/postgresql/data" -v "$lab/primary:/up" \
-  "$image" bash -ec 'chown postgres /var/lib/postgresql/data; exec gosu postgres pg_basebackup -d "host=/up user=postgres application_name=adae_standby" -D /var/lib/postgresql/data -R -X stream'
+  "$image" bash -ec 'chown postgres /var/lib/postgresql/data; exec gosu postgres pg_basebackup -d "host=/up user=postgres application_name=adae_standby" -D /var/lib/postgresql/data -R -X stream' >&2
 docker run -d --name "$standby" --network none -v "$tag:/var/lib/postgresql/data" \
   -v "$lab/primary:/up" -v "$lab/standby:/var/run/postgresql" "$image" >/dev/null
 sql() { docker exec "$primary" psql -U postgres -XAtqc "$1"; }
@@ -39,4 +41,4 @@ for ((i=0;i<60;i++)); do
 done
 [[ $(sql 'SHOW synchronous_commit') == remote_apply && $(sql 'SELECT sync_state FROM pg_stat_replication') == sync ]]
 PYTHONPATH=tests:src ADA_TEST_BASE_DATABASE_URL="postgresql://postgres@localhost/postgres?host=$lab/primary" \
-  timeout 90 "${PYTHON:-python3}" proof/failover/measure.py "$primary" "$lab/standby"
+  timeout 90 "${PYTHON:-python3}" proof/failover/measure.py "$primary" "$lab/standby" "$mode"
