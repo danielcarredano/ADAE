@@ -4,7 +4,7 @@
 
 # ADAE 0.17.0 Production Host Integration v1
 
-**Upgrade to 0.18.0:** After the prior 001–006 installation apply `migrations/202612030001_receipt_authority.sql`. Reauthorize outstanding pre-upgrade receipts. Supply `attestation=host_attestation` in both runtime examples below. Implement [HostAttestation](cross-layer-binding-v1.md) at the TLS termination and tenant policy boundary and use independently provisioned witness keys for [authenticated exports](witnessed-evidence-v1.md). Do not serve protected actions if the host cannot obtain the incoming authenticated peer.
+**Reference database setup:** Apply the shipped baseline and active migrations in order with `make up`. The 0.18 SQL under `database/legacy` is retained for historical fixtures only: applying it to v4 would replace protected execution functions. Supply an authenticated per-request peer and responsibility provider and a durable receipt signer when constructing a protected host.
 
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -187,6 +187,7 @@ rds_password_provider = RdsIamDatabasePasswordProvider.from_database_url(
 )
 receipt_signer = KmsEd25519Signer(os.environ["ADAE_RECEIPT_SIGNING_KMS_KEY_ID"])
 runtime = await create_production_runtime(
+    attestation=host_attestation,
     config=config,
     svid_provider=svid_provider,
     adapters=customer_adapters,
@@ -232,6 +233,7 @@ customer_adapters = [customer_payment_adapter, customer_cloud_adapter]
 # Ed25519 signer backed by KMS or an equivalent managed signing service.
 receipt_signer = KmsEd25519Signer(os.environ["ADAE_RECEIPT_SIGNING_KMS_KEY_ID"])
 runtime = await create_production_runtime(
+    attestation=host_attestation,
     config=config,
     svid_provider=svid_provider,
     adapters=customer_adapters,

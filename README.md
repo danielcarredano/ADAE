@@ -4,6 +4,20 @@
 
 This repository contains the Agent Delegation Attestation Engine (ADAE): an open, dual-layer (network + application) multi-hop delegation attestation and cascading-revocation layer with independently verifiable provenance and liability binding. It combines a PostgreSQL-backed acceptance/revocation ledger, MCP authorization gateway, Cloudflare trust coordinator, customer-host runtime, SPIRE JWT/X.509 identity integrations, receipt/transparency evidence, and reference simulators. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
 
+## Quickstart
+
+With Git, Make and Docker Compose installed, clone this repository and run:
+
+```sh
+make quickstart
+```
+
+Open <http://127.0.0.1:8765> for the in-memory demo. Compose also creates a disposable PostgreSQL 17 database and applies the baseline and migrations. Demo actions do not spend money or call a cloud provider. Run `make down` to stop the containers.
+
+## Verification status
+
+From a clean checkout, run `make proof-pack` (Docker, Git, Bash, Make and Python 3). It writes `build/proof-pack/scorecard.json` and `scorecard.md` with the tested commit, dependency versions, outcomes and measured latency. The ledger soak and live SPIRE CA rollover are separate checks. A sustained same-request-path mTLS rollover soak, server-wide FD leak measurement, real third-party witnesses and external deployments are **untested**. Reported latencies are measurements for the particular runner.
+
 ## Local validation entrypoints
 
 ```bash
