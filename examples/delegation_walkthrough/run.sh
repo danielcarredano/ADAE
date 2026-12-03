@@ -54,13 +54,19 @@ authenticated = json.loads(Path("/tmp/authenticated.json").read_text())
 assert consistent["valid"] and not consistent["authenticated"]
 assert authenticated["valid"] and authenticated["authenticated"]
 assert not authenticated["authorization_verified"]
-from ada_ledger.receipts import verify_receipt
-receipt = json.loads(Path("/out/signed-receipt.json").read_text())
-payload = verify_receipt(receipt["jws"], receipt["public_key"])
-evidence = json.loads(Path("/out/evidence.json").read_text())
-assert payload["action_jti"] == evidence["action_jti"]
-assert payload["action_digest"] == evidence["receipt_context"]["action_digest"]
-assert payload["tenant_id"] == evidence["tenant_id"]
+import sys
+sys.path.insert(0, "/app/examples/delegation_walkthrough")
+from verify_delegation import verify
+directory = Path("/out")
+trust = json.loads((directory / "delegation-policy.json").read_text())
+verify(directory, trust)
+for wrong in [{"root_key": trust["receipt_key"]}, {"tenant_id": "different"}, {"resource": "account:other"}]:
+    try:
+        verify(directory, {**trust, **wrong})
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("wrong delegation trust policy accepted")
 from ada_ledger.evidence import verify_witnessed_evidence
 package = json.loads(Path("/out/witnessed-evidence.json").read_text())
 policy = json.loads(Path("/out/trust-policy.json").read_text())
@@ -72,7 +78,7 @@ except ValueError:
 else:
     raise RuntimeError("tampered evidence unexpectedly accepted")
 print("Receipt signature: valid; consistency: valid; synthetic witness authentication: valid")
-print("Tampered evidence: rejected; historical authorization: not verified")
+print("Tampered evidence: rejected; signed delegation and scope at receipt time: verified; wrong trust policies: rejected")
 PY
 '
 docker cp "$name-demo:/out/." "$out/"

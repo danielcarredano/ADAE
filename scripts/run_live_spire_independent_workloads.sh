@@ -183,7 +183,7 @@ if [[ "$walkthrough" == 1 ]]; then
   mkdir -p "$worker_root/scripts" "$worker_root/tests" "$worker_root/src" "$worker_root/examples"
   cp "$repo_root/scripts/check_live_spire_ca_rotation.py" "$worker_root/scripts/"
   cp "$repo_root/tests/adae_testkit.py" "$worker_root/tests/"
-  cp "$repo_root/examples/delegation_walkthrough/walkthrough.py" "$worker_root/examples/"
+  cp "$repo_root"/examples/delegation_walkthrough/*.py "$worker_root/examples/"
   cp -a "$repo_root/src/." "$worker_root/src/"
   chmod -R a+rX "$worker_root"
   for role in server client; do
@@ -195,7 +195,7 @@ if [[ "$walkthrough" == 1 ]]; then
   setpriv --reuid 2202 --regid 2202 --clear-groups env PYTHONPATH="$worker_root/src:$worker_root/tests" \
     python "$worker_root/examples/walkthrough.py" jwt-snapshot --socket "$agent_socket" --output "$lab_dir/client/jwt.json"
   PYTHONPATH="$worker_root/src:$worker_root/tests" python "$worker_root/examples/walkthrough.py" run \
-    --server-snapshot "$lab_dir/server" --client-snapshot "$lab_dir/client" --jwt-snapshot "$lab_dir/client/jwt.json" --output "$report_path"
+    --server-snapshot "$lab_dir/server" --client-snapshot "$lab_dir/client" --jwt-snapshot "$lab_dir/client/jwt.json" --agent-socket "$agent_socket" --output "$report_path"
   exit 0
 fi
 

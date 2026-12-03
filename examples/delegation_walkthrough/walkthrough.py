@@ -1,7 +1,7 @@
 """Disposable walkthrough of live SPIRE identity, v4 ledger, execution and evidence.
 
 This lab uses test-only tenant roots, a synthetic witness and a simulated tool.
-It is not a production host, a third-party witness, or an MCP protocol server.
+It runs a loopback MCP server and does not use third-party infrastructure.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import json
 import os
 import secrets
 import ssl
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,10 +27,8 @@ from adae_testkit import (
     register_consumer,
     revoke,
 )
-from mcp import Client
-from mcp.server.auth.middleware.auth_context import auth_context_var
-from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
-from mcp.server.auth.provider import AccessToken
+from faults import FreshIdentity, LostResponse, interrupt_acceptance
+from mcp_transport import execution_client
 
 from ada_ledger.canonical_json import canonicalize_json, sha256_json
 from ada_ledger.connection_guard import (
@@ -38,10 +37,9 @@ from ada_ledger.connection_guard import (
     spiffe_id_from_certificate,
 )
 from ada_ledger.delegation import delegation_digest
-from ada_ledger.execution import ExecutionGateway, PaymentReferenceExecutor
+from ada_ledger.execution import ExecutionGateway
 from ada_ledger.http_signatures import sign_http_message
 from ada_ledger.interop import verify_jwt_svid
-from ada_ledger.mcp_server import ADAE_SCOPE_EXECUTE, create_adae_mcp_server
 from ada_ledger.postgres import LedgerRejected, PostgresLedger
 from ada_ledger.signing import LocalEd25519Signer
 from ada_ledger.spiffe_workload_api import SpiffeWorkloadApiClient
@@ -52,7 +50,6 @@ AUDIENCE = "adae-action-api"
 ACTION = "payment.create"
 RESOURCE = "account:123"
 TOOL_AUDIENCE = "adae://payments/reference"
-MCP_RESOURCE = "https://adae.example.invalid/mcp"
 
 
 async def jwt_snapshot(socket: str, output: Path) -> None:
@@ -68,7 +65,9 @@ async def jwt_snapshot(socket: str, output: Path) -> None:
         await api.close()
 
 
-async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) -> None:
+async def run(
+    server_dir: Path, client_dir: Path, jwt_file: Path, agent_socket: Path, output: Path
+) -> None:
     dsn = os.environ["ADA_TEST_DATABASE_URL"]
     identity = json.loads(jwt_file.read_text())
     verified = verify_jwt_svid(
@@ -82,8 +81,28 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
     tenant = new_tenant(dsn)
     root = KeySigner("walkthrough-root")
     signer = LocalEd25519Signer("walkthrough-receipt")
+    # Pin the policy before generating evidence. Never derive trust anchors from the export.
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "delegation-policy.json").write_text(
+        json.dumps(
+            {
+                "root_issuer": "org:acme",
+                "root_key": root.public_jwk(),
+                "receipt_key": signer.public_jwk(),
+                "tenant_id": tenant,
+                "subject": CLIENT,
+                "audience": TOOL_AUDIENCE,
+                "action": ACTION,
+                "resource": RESOURCE,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     admin = PostgresLedger(dsn, receipt_signer=signer)
-    restricted_dsn = psycopg.conninfo.make_conninfo(dsn, options="-c role=service_role")
+    restricted_dsn = psycopg.conninfo.make_conninfo(
+        dsn, options="-c role=service_role", application_name="adae-walkthrough-runtime"
+    )
     ledger = PostgresLedger(restricted_dsn, receipt_signer=signer)
     await admin.open()
     await ledger.open()
@@ -109,12 +128,14 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
             resources=(RESOURCE,),
             audience=(TOOL_AUDIENCE,),
         )
-        payment = PaymentReferenceExecutor()
+        payment = LostResponse()
+        fresh = FreshIdentity(agent_socket, jwt_file, AUDIENCE)
         gateway = ExecutionGateway(
             ledger=ledger,
             executor_svid=verified,
             executor_svid_audience=AUDIENCE,
             adapters=[payment],
+            executor_svid_provider=fresh,
         )
 
         class UnusedBackend:
@@ -126,30 +147,7 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
             async def check_revocation(self, request):
                 raise RuntimeError("the walkthrough uses PostgreSQL revocation")
 
-        class NoNetworkTokenVerifier:
-            async def verify_token(self, token):
-                return None
-
-        mcp_server = create_adae_mcp_server(
-            backend=UnusedBackend(),
-            token_verifier=NoNetworkTokenVerifier(),
-            issuer_url="https://issuer.example.invalid/",
-            resource_server_url=MCP_RESOURCE,
-            execution_gateway=gateway,
-        )
         parameters = {"beneficiary": "local-demo"}
-        result = {
-            "parameters": parameters,
-            "parameters_digest": sha256_json(parameters),
-            "executor_spiffe_id": CLIENT,
-        }
-        verification = {
-            "bundle_digest": sha256_json({"fixture": "walkthrough"}),
-            "profile_version": "adae-walkthrough/1",
-            "trust_policy_version": "local/1",
-            "result_json": result,
-            "result_digest": sha256_json(result),
-        }
         server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         server_ctx.load_cert_chain(
@@ -210,41 +208,16 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
                         verified_svid=svid,
                         require_certificate_bound_token=False,
                     )
-                    # The local MCP bridge gets a lab-only host-authenticated principal.
-                    # The network mTLS and signed request have already been verified above.
-                    token = AccessToken(
-                        token="local-only",
-                        client_id="walkthrough-client",
-                        scopes=[ADAE_SCOPE_EXECUTE],
-                        resource=MCP_RESOURCE,
-                        subject=CLIENT,
-                        claims={"sub": CLIENT, "tenant_id": tenant},
-                    )
-                    context = auth_context_var.set(AuthenticatedUser(token))
-                    try:
-                        async with Client(mcp_server) as client:
-                            outcome = await client.call_tool(
-                                "adae_execute_action",
-                                {
-                                    "action_jti": receipt["action_jti"],
-                                    "action_digest": receipt["action_digest"],
-                                },
-                            )
-                    finally:
-                        auth_context_var.reset(context)
-                    if (
-                        not outcome.structured_content
-                        or outcome.structured_content.get("executed") is not True
-                    ):
-                        raise RuntimeError(
-                            f"MCP execution failed: {outcome.structured_content}"
-                        )
                     captured.append(receipt)
                     response = {
-                        "status": "succeeded",
+                        "status": "accepted",
+                        "action_digest": receipt["action_digest"],
                         "action_jti": receipt["action_jti"],
                     }
                     status = 200
+                except psycopg.OperationalError:
+                    response = {"status": "unavailable"}
+                    status = 503
                 except LedgerRejected as exc:
                     if exc.reason != "revoked":
                         raise
@@ -268,7 +241,28 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
         async def request():
             await ack_all(admin, tenant, CLIENT, ack)
             epoch = await ledger.get_revocation_epoch(tenant_id=tenant)
+            request_id = str(uuid.uuid4())
+            result = {
+                "request_id": request_id,
+                "parameters": parameters,
+                "parameters_digest": sha256_json(parameters),
+                "executor_spiffe_id": CLIENT,
+            }
+            verification = {
+                "bundle_digest": sha256_json(
+                    {
+                        "request_id": request_id,
+                        "delegation": chain,
+                        "parameters": parameters,
+                    }
+                ),
+                "profile_version": "adae-walkthrough/1",
+                "trust_policy_version": "local/1",
+                "result_json": result,
+                "result_digest": sha256_json(result),
+            }
             action = {
+                "jti": request_id,
                 "action": ACTION,
                 "resource": RESOURCE,
                 "audience": TOOL_AUDIENCE,
@@ -330,21 +324,55 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
             head, response = raw.split(b"\r\n\r\n", 1)
             return int(head.split(b" ")[1]), json.loads(response)
 
-        first = await request()
-        if first[0] != 200 or payment.operation_count != 1:
-            raise RuntimeError(f"first request did not execute exactly once: {first}")
-        bundle = await ledger.get_execution_evidence_bundle(
-            tenant_id=tenant, action_jti=captured[0]["action_jti"]
-        )
-        await revoke(admin, tenant, delegation_digest(chain[0]))
-        second = await request()
-        if (
-            second != (403, {"status": "denied", "reason": "revoked"})
-            or payment.operation_count != 1
-        ):
-            raise RuntimeError(
-                f"revoked request reached the tool or was not rejected: {second}"
+        async with execution_client(
+            gateway, UnusedBackend(), tenant, CLIENT, server_dir, client_dir, client_ctx
+        ) as execute:
+            await interrupt_acceptance(dsn, tenant, request)
+            assert not captured and payment.calls == 0
+            status, first = await request()
+            assert status == 200
+            unplugged = agent_socket.with_suffix(".unavailable")
+            agent_socket.rename(unplugged)
+            try:
+                denied = await execute(first)
+                assert (
+                    not denied["executed"] and fresh.failed == 1 and payment.calls == 0
+                )
+            finally:
+                unplugged.rename(agent_socket)
+            assert (await execute(first))["executed"] and payment.calls == 1
+            bundle = await ledger.get_execution_evidence_bundle(
+                tenant_id=tenant, action_jti=first["action_jti"]
             )
+
+            status, uncertain = await request()
+            assert status == 200
+            payment.lose_response = True
+            lost = await execute(uncertain)
+            assert (
+                lost["decision"] == "indeterminate"
+                and lost["result"]["reason_code"] == "executor_outcome_unknown"
+            )
+            payment.lose_response = False
+            replay = await execute(uncertain)
+            assert (
+                not replay["executed"]
+                and payment.calls == 2
+                and payment.operation_count == 2
+            )
+            timeout_bundle = await ledger.get_execution_evidence_bundle(
+                tenant_id=tenant, action_jti=uncertain["action_jti"]
+            )
+            assert timeout_bundle["attempt"]["status"] == "indeterminate"
+
+            status, pending = await request()
+            assert status == 200
+            await revoke(admin, tenant, delegation_digest(chain[0]))
+            await ack_all(admin, tenant, CLIENT, ack)
+            assert not (await execute(pending))["executed"]
+            assert await request() == (403, {"status": "denied", "reason": "revoked"})
+            assert payment.calls == payment.operation_count == 2
+
         witness = KeySigner("walkthrough-witness")
         package = {
             "profile": "adae-witnessed-evidence/1",
@@ -369,6 +397,7 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
         output.mkdir(parents=True, exist_ok=True)
         for name, obj in [
             ("evidence.json", bundle),
+            ("delegation.json", chain),
             ("witnessed-evidence.json", package),
             ("trust-policy.json", policy),
             (
@@ -379,9 +408,11 @@ async def run(server_dir: Path, client_dir: Path, jwt_file: Path, output: Path) 
             (output / name).write_text(
                 json.dumps(obj, indent=2) + "\n", encoding="utf-8"
             )
-        print("SPIRE mTLS + signed delegation: accepted; MCP simulated tool calls: 1")
         print(
-            "Ancestor delegation revoked: next request denied before tool; simulated tool calls: 1"
+            "PASS: mTLS + signed HTTP acceptance + authenticated network MCP execution"
+        )
+        print(
+            "PASS: database disconnect rollback, SPIRE socket disconnect/recovery, timeout/replay, revocation before claim"
         )
         print("Evidence exported for offline verification.")
     finally:
@@ -402,6 +433,7 @@ def main() -> None:
     demo.add_argument("--server-snapshot", required=True, type=Path)
     demo.add_argument("--client-snapshot", required=True, type=Path)
     demo.add_argument("--jwt-snapshot", required=True, type=Path)
+    demo.add_argument("--agent-socket", required=True, type=Path)
     demo.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.command == "jwt-snapshot":
@@ -412,6 +444,7 @@ def main() -> None:
                 args.server_snapshot,
                 args.client_snapshot,
                 args.jwt_snapshot,
+                args.agent_socket,
                 args.output,
             )
         )
