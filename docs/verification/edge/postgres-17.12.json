@@ -1,0 +1,100 @@
+{
+  "reference_commit": "11b05cd75c28c6787d44192748a93e345ee40437b6786bab1732e180e0ff0f78",
+  "harness_sha256": {
+    "measure.py": "cda9f577bcd632fff417dabf6590ede24f22335696b2bc46626c0c3d0948599c",
+    "sqlite_trace.py": "f5909c0f26ab340698e21067aa3a78ac25893fb9f4e314701b58d6a3b8c024bf",
+    "state-trace.json": "d2124476d47227d70ae6f3e25feb8819a646ff5b534dd59eb2ca6f02454afa0b"
+  },
+  "go_toolchain": "go version go1.26.11 linux/amd64",
+  "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "sqlite": "3.53.1",
+  "python": "3.11.16",
+  "cryptography": "51.0.0",
+  "trace_steps_matched": 6,
+  "depth": {
+    "1": {
+      "samples": 100,
+      "signature_bytes": 64,
+      "chain_bytes": 611,
+      "go_verified_ids": 1,
+      "verify_ms": {
+        "p50": 0.335,
+        "p95": 0.494,
+        "p99": 0.62
+      },
+      "accept_ms": {
+        "p50": 5.079,
+        "p95": 6.321,
+        "p99": 6.826
+      },
+      "ed25519_ms": {
+        "p50": 0.129,
+        "p95": 0.182,
+        "p99": 0.19
+      }
+    },
+    "5": {
+      "samples": 100,
+      "signature_bytes": 320,
+      "chain_bytes": 3307,
+      "go_verified_ids": 5,
+      "verify_ms": {
+        "p50": 1.418,
+        "p95": 2.249,
+        "p99": 2.413
+      },
+      "accept_ms": {
+        "p50": 8.205,
+        "p95": 10.202,
+        "p99": 12.205
+      },
+      "ed25519_ms": {
+        "p50": 0.586,
+        "p95": 0.84,
+        "p99": 0.931
+      }
+    },
+    "10": {
+      "samples": 100,
+      "signature_bytes": 640,
+      "chain_bytes": 6687,
+      "go_verified_ids": 10,
+      "verify_ms": {
+        "p50": 2.763,
+        "p95": 4.336,
+        "p99": 4.631
+      },
+      "accept_ms": {
+        "p50": 11.889,
+        "p95": 14.946,
+        "p99": 16.887
+      },
+      "ed25519_ms": {
+        "p50": 1.15,
+        "p95": 1.895,
+        "p99": 2.109
+      }
+    }
+  },
+  "resilience": {
+    "issuer_and_verifier_-3600s": "delegation_expired",
+    "verifier_only_-3600s": "invalid_delegation_chain",
+    "issuer_and_verifier_3600s": "delegation_expired",
+    "verifier_only_3600s": "invalid_delegation_chain",
+    "observation_-8s": "revocation_epoch_stale",
+    "observation_8s": "revocation_epoch_stale",
+    "connection_lost_before_commit": "unavailable",
+    "disconnect_after_lock_observed_ms": 3.99,
+    "lock_wait_beyond_freshness": "revocation_epoch_stale",
+    "stale_after_lock_observed_ms": 6107.74,
+    "brief_after_lock_observed_ms": 114.91
+  },
+  "outage": {
+    "during_outage": {
+      "accept_with_cached_epoch": "AdminShutdown",
+      "claim_durable_receipt": "AdminShutdown"
+    },
+    "new_execution_attempts_during_outage": 0,
+    "after_reconnect": "claimed"
+  }
+}

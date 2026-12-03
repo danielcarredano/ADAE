@@ -32,7 +32,15 @@ Open <http://127.0.0.1:8765> for the in-memory demo. Compose also starts a local
 
 <!-- coderabbit-ai-generated-section:v1:c8879878cfa3f32c9a6e7bee59b4973542dc24eefd1d0ccc428cc85a488f69e8 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ec86d9ce5899e02f17a391c8783fe2d859a32d4979ece68f60295ed97f56269b -->
+
 ## Verification status
+
+[Delegation depth, clock skew and backend portability](docs/ledger-state-machine.md): measured 1-, 5- and 10-envelope chains against PostgreSQL 17.12, compared Go and Python verification, and exercised delayed and disconnected admission.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The [unified `main` revision 7e1f9047d6cc](https://github.com/shshhsdans-alt/ADAE/commit/7e1f9047d6cc8d74c26bca8c48eff8d459e07bb32b55cc8e0eac352e70ab9fc2) passed [hosted CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47039419904). See the [proof-pack scorecard](docs/verification/7e1f9047d6cc/proof-pack.json) and [SPIRE/PostgreSQL measurements](docs/verification/7e1f9047d6cc/spire-postgres.json) preserved from that run. [Current checks on main](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) may cover later revisions. Separately, [GitHub’s managed Dependency Graph submission](https://github.com/shshhsdans-alt/ADAE/actions/runs/47039424357) returned HTTP 500. The PR Dependency Review and CI dependency audit passed.
 

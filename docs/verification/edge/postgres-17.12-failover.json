@@ -1,0 +1,17 @@
+{
+  "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "commit_mode": "remote_apply",
+  "primary_stop": "SIGKILL",
+  "client_response_bytes": 0,
+  "original_signed_receipt_recovered": true,
+  "accepted_actions": 1,
+  "accept_retry": "replay",
+  "calls_per_hop": 1,
+  "spend_per_hop": 7,
+  "chain_depth": 3,
+  "execution_claims": [
+    "replay",
+    "succeeded"
+  ],
+  "simulated_adapter_calls": 1
+}
