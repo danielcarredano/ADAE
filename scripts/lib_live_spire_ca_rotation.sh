@@ -3,7 +3,11 @@
 run_live_spire_ca_rotation() {
   rotation_dir="$lab_dir/ca-rotation"
   mkdir -p "$rotation_dir"
-  chmod 0777 "$rotation_dir"
+  chmod 0711 "$rotation_dir"
+  for generation in old new; do
+    install -d -m 0700 -o 2201 -g 2201 "$rotation_dir/$generation-server"
+    install -d -m 0700 -o 2202 -g 2202 "$rotation_dir/$generation-client"
+  done
 
   old_server_snapshot="$rotation_dir/old-server"
   old_client_snapshot="$rotation_dir/old-client"
@@ -15,6 +19,19 @@ run_live_spire_ca_rotation() {
     python "$worker_root/scripts/check_live_spire_ca_rotation.py" snapshot \
     --socket "$agent_socket" --spiffe-id spiffe://example.org/ns/production/sa/adae-outbound-client \
     --output-dir "$old_client_snapshot" > "$lab_dir/logs/old-client-snapshot.json"
+
+  control="$lab_dir/rotation-control"
+  mkdir -m 0700 "$control"
+  PYTHONPATH="$worker_root/src" timeout 165 python "$worker_root/scripts/check_live_spire_durable_revocation.py" \
+    --server-snapshot "$old_server_snapshot" --client-snapshot "$old_client_snapshot" \
+    --rotation-control "$control" --json-out "$rotation_dir/traffic.json" > "$lab_dir/logs/traffic.log" &
+  traffic_pid=$!
+  for _ in $(seq 1 200); do
+    [[ -f "$control/running" ]] && break
+    kill -0 "$traffic_pid" || return 1
+    sleep 0.1
+  done
+  test -f "$control/running" || return 1
 
   subject_key_id() {
     openssl x509 -in "$1" -noout -ext subjectKeyIdentifier |
@@ -67,6 +84,9 @@ run_live_spire_ca_rotation() {
     echo "SPIRE did not publish an old/new upstream trust overlap." >&2
     return 1
   fi
+  touch "$control/activated"
+  wait "$traffic_pid" || return 1
+  traffic_pid=""
   "$spire_dir/bin/spire-server" upstreamauthority revoke \
     -socketPath "$server_socket" -subjectKeyID "$old_upstream_skid" -output json \
     > "$rotation_dir/upstream-authority-revoke.json"
@@ -233,6 +253,7 @@ report = {
         "customer_trust_domain_used": False,
     },
 }
+report["postgres_mtls_traffic"] = json.loads((root / "traffic.json").read_text())
 (root / "ca-rotation-evidence.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(report, sort_keys=True, indent=2))
 PY
@@ -246,9 +267,9 @@ print(sock.getsockname()[1])
 sock.close()
 PY
 )"
-  rotation_go_ready="$rotation_dir/go-server-ready.json"
-  rotation_go_server_report="$rotation_dir/go-server-report.json"
-  rotation_go_client_report="$rotation_dir/go-client-report.json"
+  rotation_go_ready="$rotation_dir/new-server/go-server-ready.json"
+  rotation_go_server_report="$rotation_dir/new-server/go-server-report.json"
+  rotation_go_client_report="$rotation_dir/new-client/go-client-report.json"
   setpriv --reuid 2201 --regid 2201 --clear-groups \
     "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
     --repo-root "$worker_root" --port "$go_port_after" --ready-file "$rotation_go_ready" \

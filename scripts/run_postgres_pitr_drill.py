@@ -108,16 +108,14 @@ def run_drill(
     decrypted_wal = root / "decrypted-wal"
     downloaded_bundle = root / "downloaded-bundle"
     for path in (source_data, archive, backup):
-        path.mkdir()
-        os.chmod(path, 0o777)
-    passfile = root / ".pgpass"
-    passfile.write_text(f"127.0.0.1:5432:*:{user}:{password}\n", encoding="utf-8")
-    passfile.chmod(0o600)
+        path.mkdir(mode=0o700)
     _run([
         "docker", "run", "-d", "--name", source_container, "-p", "127.0.0.1::5432",
         "-e", f"POSTGRES_USER={user}", "-e", f"POSTGRES_PASSWORD={password}",
         "-v", f"{root}:/drill", "-v", f"{source_data}:/var/lib/postgresql/data", "-v", f"{archive}:/wal_archive",
-        IMAGE, "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=1s",
+        "--entrypoint", "/bin/sh", IMAGE, "-ec",
+        'chown postgres:postgres /wal_archive && chmod 0755 /wal_archive && exec docker-entrypoint.sh postgres "$@"',
+        "--", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=1s",
         "-c", "archive_command=test ! -f /wal_archive/%f && cp %p /wal_archive/%f && chmod 0644 /wal_archive/%f",
     ])
     ACTIVE_CONTAINERS.append(source_container)
@@ -131,13 +129,11 @@ def run_drill(
         segment_size = int(conn.execute("SELECT pg_size_bytes(current_setting('wal_segment_size'))").fetchone()[0])
     _run([
         "docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
-        "-e", "PGPASSFILE=/drill/.pgpass",
-        source_container,
+        source_container, "sh", "-ec", 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec "$@"', "--",
         "pg_basebackup", "-h", "127.0.0.1", "-p", "5432", "-U", user,
         "-D", "/drill/basebackup", "-Fp", "-X", "stream", "-c", "fast",
     ])
     # No credential is persisted beyond this disposable run.
-    passfile.unlink(missing_ok=True)
     backup_label = backup / "backup_label"
     if not backup_label.exists():
         raise RuntimeError("pg_basebackup completed without a backup_label")

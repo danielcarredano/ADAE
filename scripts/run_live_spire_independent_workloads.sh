@@ -24,8 +24,10 @@ server_pid=""
 agent_pid=""
 go_server_pid=""
 
+traffic_pid=""
 cleanup() {
   set +e
+  if [[ -n "$traffic_pid" ]]; then kill "$traffic_pid" 2>/dev/null; wait "$traffic_pid" 2>/dev/null; fi
   if [[ -n "$go_server_pid" ]]; then kill "$go_server_pid" 2>/dev/null; wait "$go_server_pid" 2>/dev/null; fi
   if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null; wait "$agent_pid" 2>/dev/null; fi
   if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; fi
@@ -204,9 +206,9 @@ print(sock.getsockname()[1])
 sock.close()
 PY
 )"
-go_ready="$lab_dir/results/go-server-ready.json"
-go_server_report="$lab_dir/results/go-server-report.json"
-go_client_report="$lab_dir/results/go-client-report.json"
+go_ready="$lab_dir/results/server/go-server-ready.json"
+go_server_report="$lab_dir/results/server/go-server-report.json"
+go_client_report="$lab_dir/results/client/go-client-report.json"
 setpriv --reuid 2201 --regid 2201 --clear-groups \
   "$lab_dir/adae-spire-cross-layer" --mode server --socket "$agent_socket" \
   --repo-root "$worker_root" --port "$go_port" --ready-file "$go_ready" \

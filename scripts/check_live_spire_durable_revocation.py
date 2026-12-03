@@ -251,6 +251,9 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
     server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=server_context)
     port = int(server.sockets[0].getsockname()[1])
     subject_digest = certificate_subject_digest(client_thumbprint)
+    count = 6000 if args.rotation_control else 2
+    latency_ms = []
+    overlap_count = 0
     records: list[dict[str, Any]] = []
     client_writer: asyncio.StreamWriter | None = None
     try:
@@ -258,19 +261,32 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
             "127.0.0.1", port, ssl=client_context, server_hostname=args.server_name,
         )
         local_port = int(client_writer.get_extra_info("sockname")[1])
-        for index in range(2):
+        started = time.monotonic()
+        for index in range(count):
+            if args.rotation_control:
+                await asyncio.sleep(max(0, started + index / 50 - time.monotonic()))
+                if index == 100:
+                    (args.rotation_control / "running").touch()
+                if (args.rotation_control / "activated").exists():
+                    overlap_count += 1
+            before = time.monotonic()
             client_writer.write((
                 f"GET /protected HTTP/1.1\r\nHost: {args.server_name}\r\n"
                 f"Authorization: Bearer {token}\r\nConnection: keep-alive\r\n\r\n"
             ).encode("ascii"))
             await client_writer.drain()
             status, _headers, body = await _read_response(reader)
-            records.append({"request": index + 1, "status": status, "body": body.decode("ascii")})
+            latency_ms.append((time.monotonic() - before) * 1000)
+            if index in (0, count - 1):
+                records.append({"request": index + 1, "status": status, "body": body.decode("ascii")})
             if status != 200:
                 raise RuntimeError(f"pre-revocation request was denied: {status} {body!r}")
         if int(client_writer.get_extra_info("sockname")[1]) != local_port:
             raise RuntimeError("pre-revocation requests did not reuse the same client socket")
 
+        elapsed = time.monotonic() - started
+        if args.rotation_control and not (0 < overlap_count < count):
+            raise RuntimeError("no verified requests on both sides of CA activation")
         revoked_epoch = await revoke(
             ledger, tenant_id, subject_digest, reason="security_test_certificate_revocation"
         )
@@ -299,14 +315,14 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
             if status != 403 or b"connection_revoked" not in body:
                 raise RuntimeError(f"fresh mTLS request not denied by durable revocation: {status} {body!r}")
             records.append({
-                "request": 3, "status": status, "reason": "connection_revoked",
+                "request": count + 1, "status": status, "reason": "connection_revoked",
                 "connection": response_headers.get("connection"),
             })
         finally:
             writer2.close()
             await writer2.wait_closed()
 
-        if app_calls != 2:
+        if app_calls != count:
             raise RuntimeError(f"revoked request reached protected app (calls={app_calls})")
         if server_errors:
             raise RuntimeError(f"server harness errors: {server_errors}")
@@ -335,6 +351,10 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
                 "protected_application_calls": app_calls,
             },
             "requests": records,
+            "traffic": {"accepted": count, "during_new_root_overlap": overlap_count,
+                        "rate_per_second": count / elapsed,
+                        "latency_ms": {f"p{p}": sorted(latency_ms)[(count*p+99)//100-1]
+                                       for p in (50, 95, 99)}},
             "workload_api": {
                 "server_crls_published": server_report.get("workload_api_crl_count", 0),
                 "client_crls_published": client_report.get("workload_api_crl_count", 0),
@@ -361,6 +381,7 @@ def main() -> int:
     parser.add_argument("--server-snapshot", required=True)
     parser.add_argument("--client-snapshot", required=True)
     parser.add_argument("--server-name", default="localhost")
+    parser.add_argument("--rotation-control", type=Path)
     parser.add_argument("--json-out", required=True)
     args = parser.parse_args()
     report = asyncio.run(_run(args))

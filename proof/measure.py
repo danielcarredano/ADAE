@@ -8,10 +8,9 @@ import os
 import platform
 import subprocess
 import sys
-import tempfile
+from contextlib import ExitStack
 import time
 from importlib.metadata import distributions
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -50,18 +49,23 @@ def offline():
             log_id="proof", records=[bundle], witness_signers=signers
         ),
     }
-    with tempfile.TemporaryDirectory() as tmp:
+    with ExitStack() as cleanup:
+        files = {}
         for name, data in [("bundle", bundle), ("export", package), ("policy", policy)]:
-            Path(tmp, name).write_text(json.dumps(data))
-        for args, authenticated in [
-            (["--consistency-only", "bundle"], False),
-            (["--trust", "policy", "export"], True),
+            fd = os.memfd_create(name)
+            cleanup.callback(os.close, fd)
+            with os.fdopen(os.dup(fd), "wb") as stream:
+                stream.write(json.dumps(data).encode())
+            files[name] = fd
+        for names, mode, authenticated in [
+            (["bundle"], "--consistency-only", False),
+            (["policy", "export"], "--trust", True),
         ]:
-            result = json.loads(
-                subprocess.check_output(
-                    ["adae-verify-evidence", *args], cwd=tmp, timeout=15
-                )
-            )
+            fds = tuple(files[name] for name in names)
+            result = json.loads(subprocess.check_output(
+                ["adae-verify-evidence", mode, *(f"/proc/self/fd/{fd}" for fd in fds)],
+                pass_fds=fds, timeout=15,
+            ))
             assert (
                 result["valid"]
                 and result["authenticated"] is authenticated

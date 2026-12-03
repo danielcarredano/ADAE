@@ -23,17 +23,16 @@ def b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def write_exclusive(path: Path, content: bytes, mode: int) -> None:
+def write_exclusive(path: Path, content: bytes) -> None:
     path = path.expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    descriptor = os.open(path, flags, mode)
+    descriptor = os.open(path, flags, 0o600)
     try:
         os.write(descriptor, content)
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
-    os.chmod(path, mode)
 
 
 def main() -> int:
@@ -74,13 +73,11 @@ def main() -> int:
         write_exclusive(
             private_path,
             base64.b64encode(private_der) + b"\n",
-            0o600,
         )
         private_created = True
         write_exclusive(
             public_path,
             (json.dumps(public_jwk, indent=2, sort_keys=True) + "\n").encode("utf-8"),
-            0o644,
         )
     except FileExistsError as exc:
         if private_created:

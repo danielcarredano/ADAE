@@ -215,7 +215,7 @@ def _safe_extract(archive: Path, destination: Path) -> None:
             target = (destination / Path(*name.parts)).resolve()
             if target != root and root not in target.parents:
                 raise ValueError("base backup archive escapes the restore directory")
-        tar.extractall(destination)
+        tar.extractall(destination, filter="data")
 
 
 def create_bundle(

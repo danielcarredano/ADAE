@@ -15,6 +15,6 @@ require (
 )
 
 require (
-	github.com/go-jose/go-jose/v4 v4.1.5 // indirect
+	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.9.0
 )
