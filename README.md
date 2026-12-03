@@ -377,11 +377,10 @@ The conformance runner now emits report schema v1.2: per-vector elapsed time, p5
 
 ## Standards and community review
 
-ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only; no community message has been posted.
+<!-- coderabbit-ai-generated:v1 -->
 
-- [RFCXML Internet-Draft source](ietf/draft-adae-agent-delegation-attestation-00.xml)
-- [Reproducible IETF draft renderer](ietf/render.sh)
-- [IETF preparation and submission checklist](ietf/README.md)
-- [Draft SPIFFE community review message](community/SPIFFE-SLACK-ANNOUNCEMENT.md)
+<!-- coderabbit-ai-generated-section:v1:e487f3b886470504adde05e2fa932e8cf4960221f97fb8c7614d8830c3eb1dd6 -->
 
-The RFCXML author block is a preparation placeholder. Replace it with the accountable author(s), organization, and monitored contact address, and complete the IETF rights/IPR and submission checks in `ietf/README.md` before uploading to the Datatracker.
+ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only.
+
+<!-- /coderabbit-ai-generated:v1 -->

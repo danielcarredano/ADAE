@@ -300,16 +300,6 @@ jobs:
         with:
           node-version-file: ".node-version"
 
-      - name: Validate IETF Internet-Draft source and submission rendering
-        shell: bash
-        run: |
-          set -euo pipefail
-          venv="$RUNNER_TEMP/ietf-xml2rfc"
-          python -m venv "$venv"
-          "$venv/bin/python" -m pip install --disable-pip-version-check xml2rfc==3.35.0
-          PATH="$venv/bin:$PATH" sh ietf/render.sh
-          npx --yes @ietf-tools/idnits@3.1.0 --mode submission --output json ietf/draft-adae-agent-delegation-attestation-00.txt
-
       - name: Validate self-hosted security-engineer evaluator
         shell: bash
         env:
