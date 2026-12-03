@@ -61,7 +61,7 @@ def generated():
     req, body, signer, _ = sign_request()
     original_id = chain[0]["payload"]["id"]
 
-    @settings(max_examples=2500, derandomize=True, deadline=500)
+    @settings(max_examples=10000, derandomize=True, deadline=500)
     @given(st.tuples(st.integers(-(2**53-1), 2**53-1), st.text(max_size=100)))
     def check(pair):
         nonlocal count
@@ -83,7 +83,7 @@ def generated():
                 parser(material)
         count += 1
     check()
-    assert count == 2500
+    assert count == 10000
     return dict(examples=count, parser_invocations=count*6)
 
 
@@ -96,12 +96,23 @@ def main():
                   untested=['combined SPIRE/CA rollover, PostgreSQL and revocation soak',
                             'server-side socket/FD leak counts', 'CRL faults and SPIRE agent loss',
                             'production X.509/CRL policy fuzzing (pack exercises DER parsing only)'])
+    parser_worker = subprocess.Popen([sys.executable, __file__, "--generated"], stdout=subprocess.PIPE)
+    def collect_generated():
+        try:
+            output, _ = parser_worker.communicate(timeout=max(1, 165 - (time.monotonic()-start)))
+        except subprocess.TimeoutExpired:
+            parser_worker.kill()
+            parser_worker.wait()
+            raise
+        if parser_worker.returncode:
+            raise RuntimeError(f"parser campaign exited {parser_worker.returncode}")
+        return json.loads(output)
     for name, call in [
         ('postgres_version', lambda: pg_version()),
         ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
         ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py','tests/test_attested_authorization.py','tests/test_interop.py','tests/test_canonical_json.py')),
         ('postgres_soak', lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
-        ('offline_verification_latency', lambda: json.loads(os.environ['OFFLINE_RESULT'])), ('generated_parser_checks', generated),
+        ('offline_verification_latency', lambda: json.loads(os.environ['OFFLINE_RESULT'])), ('generated_parser_checks', collect_generated),
     ]:
         try:
             result = call()
@@ -121,7 +132,9 @@ def pg_version():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ["--offline"]:
+    if sys.argv[1:] == ["--generated"]:
+        print(json.dumps(generated()))
+    elif sys.argv[1:] == ["--offline"]:
         print(json.dumps(offline()))
     else:
         sys.exit(main())
