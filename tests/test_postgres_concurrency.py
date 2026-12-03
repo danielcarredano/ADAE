@@ -1285,14 +1285,12 @@ def test_connection_loss_before_commit_rolls_back_consumption(monkeypatch):
 
     @contextmanager
     def interrupt_before_commit(*args, **kwargs):
-        with connect(*args, **kwargs) as connection:
-            # call_bundle exits its explicit transaction before its connection
-            # context. Nest it in this outer transaction so its work is pending.
-            with connection.transaction():
-                yield connection
-                with connect(DSN, autocommit=True) as control:
-                    assert control.execute("SELECT pg_terminate_backend(%s, 2000)",
-                                           (connection.info.backend_pid,)).fetchone()[0]
+        # Keep the bundle's inner transaction pending until the connection drops.
+        with connect(*args, **kwargs) as connection, connection.transaction():
+            yield connection
+            with connect(DSN, autocommit=True) as control:
+                assert control.execute("SELECT pg_terminate_backend(%s, 2000)",
+                                       (connection.info.backend_pid,)).fetchone()[0]
 
     with monkeypatch.context() as patch:
         patch.setattr(psycopg, "connect", interrupt_before_commit)

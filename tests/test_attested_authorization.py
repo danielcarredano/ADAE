@@ -110,7 +110,10 @@ async def test_attested_authorization(case):
 
 @pytest.mark.asyncio
 async def test_offline_responsibility_verification_uses_independent_terms_policy():
-    from ada_ledger.evidence import EvidenceVerificationError, verify_historical_attestation
+    from ada_ledger.evidence import (
+        EvidenceVerificationError,
+        verify_historical_attestation,
+    )
     from ada_ledger.responsibility import ResponsibilityBindingError
 
     chain, root = make_chain()
