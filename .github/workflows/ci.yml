@@ -2,9 +2,9 @@ name: ADAE CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, milestone/outbound-workload-identity-provider-interop-v1]
   pull_request:
-    branches: [main]
+    branches: [main, milestone/supabase-cloudflare-hosting-v1]
 
 permissions:
   contents: read
