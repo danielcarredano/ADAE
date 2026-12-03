@@ -18,4 +18,10 @@ The snapshot was replayed into a fresh PostgreSQL 17 database with only the Supa
 
 A rollback-only smoke test against the replayed schema verified atomic action acceptance, nonce replay rejection, and cumulative delegation budget counters.
 
-For a new Supabase project, review this snapshot and its platform prerequisites before using it as the initial schema. Do not apply it to the existing project, and do not layer the historical incremental ADAE migrations on top of this current-state snapshot.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fb753638e7e4e2393b3a55697b093fc2146b36dac4e1a638d8fca6e8e762b0b3 -->
+
+For a fresh database with the platform prerequisites above, apply the snapshot, skip migration 202611300001 (already represented in the snapshot), then apply the remaining SQL files in `migrations/` in filename order. The restricted-role CI smoke exercises this sequence. On an existing database, use its recorded migration history and apply only pending migrations. The wheel includes the same SQL under `ada_ledger/resources/`.
+
+<!-- /coderabbit-ai-generated:v1 -->

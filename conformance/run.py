@@ -10,8 +10,16 @@ def main(command):
     if not command:
         raise SystemExit("usage: python conformance/run.py ADAPTER [ARGS...]")
     failures = 0
-    for path in sorted(Path(__file__).parent.glob("*-v1.json")):
+    directory = Path(__file__).parent
+    profiles = sorted(directory.glob("*-v1.json"))
+    required = {"binding-v1.json", "delegation-v1.json", "revocation-v1.json"}
+    missing = required.difference(path.name for path in profiles)
+    if missing:
+        raise SystemExit(f"missing conformance profiles: {', '.join(sorted(missing))}")
+    for path in profiles:
         corpus = json.loads(path.read_text())
+        if not corpus["cases"]:
+            raise SystemExit(f"empty conformance profile: {path.name}")
         for case in corpus["cases"]:
             try:
                 run = subprocess.run(

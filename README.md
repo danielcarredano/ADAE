@@ -215,7 +215,13 @@ pip install .
 
 Use the direct PostgreSQL endpoint for long-lived workers, or the Supabase transaction pooler for short-lived/serverless workers. Transaction-pooler compatibility is supported by disabling psycopg prepared statements (`prepare_threshold=None`). Configure `sslmode=verify-full` and a trusted CA certificate in production.
 
-Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300006_execution_enforcement_v1.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. Deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0047ad12a43044247bbde58da42b5782387845ac66d189decf5bc3442b7a75f0 -->
+
+Follow the [baseline and upgrade instructions](database/baselines/README.md) before deploying the adapter. Release the adapter with its required database changes; it does not apply SQL on startup.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Concurrency verification
 
@@ -227,7 +233,13 @@ For local integration tests, set `ADA_TEST_DATABASE_URL` to a disposable Postgre
 
 The optional `aws-kms` extra provides `KmsEd25519Signer`. It validates KMS key spec, usage and state; obtains the public key; signs JWS signing-input bytes using `ED25519_SHA_512` with `MessageType=RAW`; and exposes an Ed25519 OKP JWK. The private key is never exported from KMS. Messages larger than 4096 bytes are rejected rather than silently switching to Ed25519ph, which is not interchangeable with ordinary JWS EdDSA.
 
-Install with `pip install '.[aws-kms]'`. The CloudFormation template at `infra/aws/kms-ed25519-signing-key.yaml` defines a least-privilege key policy and alias, but it is not deployed by this package. KMS keys and API calls are billable; provision only after explicit cost approval.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:61916946f443ddaa09d407f4408532e41080621104419db58494001868bc3691 -->
+
+Install with `pip install '.[aws-kms]'`. Supply your own KMS signing key and IAM policy; this package does not provision AWS resources.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. Rotate by creating a new key with a new immutable `kid`, onboarding its public key as a trust anchor, accepting old and new keys during a controlled overlap, switching issuance to the new key, and revoking the old key after the maximum credential lifetime. Retain old public keys for historical verification.
 
@@ -239,7 +251,13 @@ ADAE 0.17.0 adds a composable production-host entrypoint in `ada_ledger.host_run
 
 <!-- coderabbit-ai-generated-section:v1:499b1da353346df606065de1cdc28ff5977499808934d8e1b574e275ab204b96 -->
 
-`PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 followed by 202612030001_receipt_authority.sql through the customer's reviewed change process before startup.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7f11e2441da5f40e42a754885d7171c0b8650b3219cbb79dc1710b852a7a5939 -->
+
+`PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Follow the [baseline and upgrade instructions](database/baselines/README.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
