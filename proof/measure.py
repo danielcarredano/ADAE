@@ -14,6 +14,7 @@ from pathlib import Path
 import psycopg
 from hypothesis import given, settings, strategies as st
 from test_transparency import witnesses
+import soak
 
 from ada_ledger.canonical_json import canonicalize_json, parse_json_strict
 from ada_ledger.demo import EnterpriseDemo
@@ -68,12 +69,13 @@ def main():
                   packages={d.metadata['Name']: d.version for d in distributions()},
                   setup_seconds=int(os.environ['SETUP_SECONDS']), checks={},
                   untested=['combined SPIRE/CA rollover, PostgreSQL and revocation soak',
-                            'socket/FD leak counts', 'CRL faults and SPIRE agent loss',
+                            'server-side socket/FD leak counts', 'CRL faults and SPIRE agent loss',
                             'malformed-input fuzz coverage of all five requested parser families'])
     for name, call in [
         ('postgres_version', lambda: pg_version()),
         ('conformance', lambda: command(sys.executable, 'conformance/run.py', sys.executable, 'conformance/reference.py')),
         ('ledger_gateway_tests', lambda: command(sys.executable, '-m', 'pytest', '-q', 'tests/test_postgres_concurrency.py', 'tests/test_execution_gateway.py')),
+        ('postgres_soak', lambda: asyncio.run(asyncio.wait_for(soak.run(), 165))),
         ('offline_verification_latency', offline), ('jcs_valid_round_trips', generated),
     ]:
         try:
