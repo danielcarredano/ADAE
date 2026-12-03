@@ -56,3 +56,11 @@ proof-pack:
 .PHONY: delegation-walkthrough
 delegation-walkthrough: ## Run local SPIRE, PostgreSQL, revocation and offline evidence walkthrough
 	@bash examples/delegation_walkthrough/run.sh
+
+.PHONY: edge-proof
+edge-proof: ## Measure delegation depth and exercise clock/partition and portable state traces
+	@set -eu; : "$${ADA_TEST_BASE_DATABASE_URL:?set to a disposable PostgreSQL admin URL}"; \
+	mkdir -p build/edge-proof; \
+	(cd interop/go && go build -o ../../build/edge-proof/adae-verify ./cmd/adae-verify); \
+	PYTHONPATH=tests:src ADAE_GO_VERIFY="$(CURDIR)/build/edge-proof/adae-verify" \
+		$(PYTHON) proof/edge/measure.py
