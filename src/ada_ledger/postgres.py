@@ -463,9 +463,15 @@ class PostgresLedger:
         result_digest = sha256_json(result)
         completed_at = datetime.now(UTC)
         async with self._pool.connection() as conn, conn.transaction():
+            # Serialize event construction without granting table UPDATE. The
+            # completion RPC also locks and rechecks the attempt before writing.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s::uuid::text || ':ada-complete:' || %s::text,0))",
+                (tenant_id, action_jti),
+            )
             attempt_cursor = await conn.execute(
                 """SELECT id,status FROM public.ada_action_execution_attempts
-                   WHERE tenant_id=%s::uuid AND action_jti=%s FOR UPDATE""",
+                   WHERE tenant_id=%s::uuid AND action_jti=%s""",
                 (tenant_id, action_jti),
             )
             attempt = await attempt_cursor.fetchone()
@@ -1583,13 +1589,16 @@ class PostgresLedger:
             try:
                 async with conn.transaction():
                     await conn.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended(%s::text || ':ada-revocation-epoch',0))",
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s::uuid::text || ':ada-revocation-epoch',0))",
                         (tenant_id,),
                     )
+                    # The tenant lock serializes this read with v4 acceptance;
+                    # v4 rechecks the head under lock before it writes. Taking a
+                    # row lock here would require UPDATE on the append-only ledger.
                     head_cursor = await conn.execute(
                         """SELECT action_digest FROM public.ada_accepted_actions
                            WHERE tenant_id=%s::uuid AND agent_id=%s AND delegation_digest=%s
-                           ORDER BY sequence_id DESC LIMIT 1 FOR UPDATE""",
+                           ORDER BY sequence_id DESC LIMIT 1""",
                         (tenant_id, action_record["agent_id"], action_record["delegation_digest"]),
                     )
                     head_row = await head_cursor.fetchone()
@@ -1613,6 +1622,7 @@ class PostgresLedger:
                         "chain": chain.ledger_chain(),
                         "extra_subjects": extra,
                         "verification": verification,
+                        "verification_canonical": canonicalize_json(verification).decode("utf-8"),
                         "epoch_claim": None if request.epoch_claim is None else request.epoch_claim.as_json(),
                         "request_profile": request.request_profile,
                         "max_epoch_staleness_seconds": request.max_epoch_staleness_seconds,
@@ -1635,28 +1645,8 @@ class PostgresLedger:
                     row = await result_cursor.fetchone()
                     if not row or row[0] is None:
                         raise RuntimeError("PostgreSQL ledger returned no authorization receipt")
-                    await conn.execute(
-                        """INSERT INTO public.ada_action_receipt_context(
-                               tenant_id,action_jti,action_digest,action_record_json,
-                               parameters_json,parameters_digest,delegation_digests,
-                               verification_json,verification_digest,evidence_digest
-                           ) VALUES (
-                               %s::uuid,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,
-                               %s::jsonb,%s,%s
-                           )""",
-                        (
-                            tenant_id,
-                            action_record["jti"],
-                            action_record["action_digest"],
-                            json.dumps(action_record, separators=(",", ":"), ensure_ascii=False),
-                            json.dumps(parameters, separators=(",", ":"), ensure_ascii=False),
-                            parameters_digest,
-                            json.dumps(list(chain.digests), separators=(",", ":")),
-                            json.dumps(verification, separators=(",", ":"), ensure_ascii=False),
-                            sha256_json(verification),
-                            verification["result_digest"],
-                        ),
-                    )
+                    if row[0].get("receipt_context_stored") is not True:
+                        raise LedgerRejected("database migration for atomic v4 receipt context is required")
             except (LedgerRejected, RequestDenied):
                 raise
             except Exception as exc:

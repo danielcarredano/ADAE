@@ -81,7 +81,7 @@ class Env:
         )
 
 
-def run(coro_factory):
+def run(coro_factory, *, service_role=False):
     async def wrapper():
         ledger = PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=4)
         await ledger.open()
@@ -90,7 +90,16 @@ def run(coro_factory):
             root = KeySigner("root-key")
             add_trust_anchor(DSN, tenant, key_type="root_authority", subject="org:acme", jwk=root.public_jwk())
             ack = await register_consumer(ledger, tenant, CONSUMER)
-            await coro_factory(Env(ledger, tenant, root, ack))
+            if service_role:
+                runtime_dsn = psycopg.conninfo.make_conninfo(DSN, options="-c role=service_role")
+                runtime = PostgresLedger(runtime_dsn, receipt_signer=RECEIPT_SIGNER)
+                await runtime.open()
+                try:
+                    await coro_factory(Env(runtime, tenant, root, ack))
+                finally:
+                    await runtime.close()
+            else:
+                await coro_factory(Env(ledger, tenant, root, ack))
         finally:
             await ledger.close()
     asyncio.run(wrapper())
@@ -145,7 +154,7 @@ def test_hardened_path_accepts_and_records_binding_and_signed_ceilings():
         assert claim["status"] == "claimed"
         await env.ledger.complete_action_execution(tenant_id=env.tenant, action_jti=receipt["action_jti"],
                                                    status="succeeded", result={"ok": True})
-    run(body)
+    run(body, service_role=True)
 
 
 def test_sql_subject_digests_match_python_for_hostile_principals():

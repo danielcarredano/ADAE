@@ -34,6 +34,7 @@ HOSTED_MIGRATION_MIRROR = {
 
 
 PENDING_MIGRATION_MIRROR = {
+    "20261203041900_atomic_v4_receipt_context.sql": "migrations/20261203041900_atomic_v4_receipt_context.sql",
     "20261202001000_revocation_authority_subject_binding.sql": "migrations/20261202001000_revocation_authority_subject_binding.sql",
 }
 
