@@ -54,7 +54,7 @@ services:
       - >-
         mkdir -p /tmp/adae &&
         cp -r /src/pyproject.toml /src/README.md /src/LICENSE /src/NOTICE /src/src /src/conformance /src/database /src/schemas /src/migrations /tmp/adae/ &&
-        pip install --no-cache-dir --disable-pip-version-check -q /tmp/adae &&
+        pip install --no-cache-dir --disable-pip-version-check -q '/tmp/adae[mcp]' &&
         exec adae-demo --host 0.0.0.0 --port 8765
     ports:
       - "127.0.0.1:${ADAE_DEMO_PORT:-8765}:8765"
