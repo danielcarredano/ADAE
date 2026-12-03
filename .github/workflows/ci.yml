@@ -87,7 +87,7 @@ jobs:
       - name: Set up Node.js for official MCP conformance
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Install Cloudflare Durable Object test dependencies
         working-directory: cloudflare/adae-trust-coordinator
@@ -99,7 +99,7 @@ jobs:
 
       - name: Validate Cloudflare Worker deployment configuration
         working-directory: cloudflare/adae-trust-coordinator
-        run: npx wrangler deploy --dry-run
+        run: npm run deploy:dry-run
 
       - name: Run scoped official MCP server conformance
         shell: bash
