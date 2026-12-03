@@ -89,15 +89,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install pinned Python bootstrap tools
+        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+
       - name: Install package with all extras and pip-audit
         run: |
           python -m pip install ".[test,mcp,aws-kms,aws-rds]" "pip-audit==2.10.1"
 
       - name: Audit installed dependencies
         run: |
-          # Audit exactly the resolved third-party set. The project itself is not on PyPI yet,
-          # and pip/setuptools belong to the runner image, so both are excluded.
-          python -m pip freeze --exclude agent-delegation-attestation-ledger --exclude pip-audit > audit-requirements.txt
+          # The local project is not on PyPI. Audit every third-party package.
+          python -m pip check
+          python -m pip freeze --all --exclude agent-delegation-attestation-ledger > audit-requirements.txt
           pip-audit --strict --progress-spinner off --no-deps --disable-pip -r audit-requirements.txt
 
   dependency-review:

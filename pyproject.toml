@@ -12,7 +12,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
   "psycopg[binary,pool]>=3.2,<4",
-  "cryptography>=44,<47",
+  "cryptography>=51.0.0,<52",
   "PyJWT[crypto]>=2.10,<3",
   "jcs==0.3.0",
   "http-message-signatures==3.0.0",
