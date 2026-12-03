@@ -1,0 +1,1143 @@
+{
+  "configuration": "environment overrides supported; defaults are non-routable placeholders",
+  "corpus_hash": "a7e6695e5db444772992f79316b23be436ce86bd2880d3d288dafa2426887448",
+  "corpus_version": "1.0",
+  "execution_mode": "plan-only",
+  "generated_at": "2026-12-01T19:00:35.950288+00:00",
+  "live_vendor_results": "not-run",
+  "plans": [
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "identity.valid",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "identity.wrong_issuer",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "identity.wrong_subject",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "identity.wrong_audience",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "identity.expired",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "revocation.credential",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "rotation.ca_overlap",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "rotation.old_ca_pruned",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "authorization.revoked_before_execute",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "authorization.scope_attenuation",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "issuer and JWKS are pinned to the configured SPIFFE workload identity provider",
+        "subject and audience match the exact target trust policy",
+        "token expiry and signature are validated by the target",
+        "gateway service role remains independently least-privileged",
+        "denied invocations produce no target side effects"
+      ],
+      "credential_kind": "agentcore-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "AgentCore Gateway configured with IAM Agent and workload identity (Preview)",
+        "SPIFFE-scheme IAM workload identity provider and attestation template",
+        "gateway service role allowed sts:GetWebIdentityToken",
+        "target configured to validate the AgentCore-issued JWT-SVID issuer and subject"
+      ],
+      "protocol": "spiffe-jwt-svid",
+      "provider": "aws-bedrock-agentcore",
+      "scenario_id": "replay.one_time",
+      "target": "gateway:adae-interop-gateway-placeholder@us-west-2",
+      "transport": "agentcore-gateway-outbound-jwt"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "identity.valid",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "identity.wrong_issuer",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "identity.wrong_subject",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "identity.wrong_audience",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "identity.expired",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "revocation.credential",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "rotation.ca_overlap",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "rotation.old_ca_pruned",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "authorization.revoked_before_execute",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "authorization.scope_attenuation",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "external OIDC issuer and JWKS are reachable and pinned",
+        "Federated Identity Credential subject exactly matches the SPIFFE ID",
+        "JWT-SVID audience is api://AzureADTokenExchange",
+        "token is signed with an Entra-supported RS256 key and has not expired",
+        "Entra application permissions are least-privileged",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Microsoft Entra tenant and app registration",
+        "Federated Identity Credential with exact issuer, subject, and token-exchange audience",
+        "public SPIRE OIDC discovery and JWKS endpoints with signing-key use metadata",
+        "resource API scope and least-privilege app permissions"
+      ],
+      "protocol": "oauth2-client-credentials-jwt-client-assertion",
+      "provider": "microsoft-entra",
+      "scenario_id": "replay.one_time",
+      "target": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token",
+      "transport": "spire-jwt-svid-token-exchange"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "identity.valid",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "identity.wrong_issuer",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "identity.wrong_subject",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "identity.wrong_audience",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "identity.expired",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "revocation.credential",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "rotation.ca_overlap",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "rotation.old_ca_pruned",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "authorization.revoked_before_execute",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "authorization.scope_attenuation",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "OIDC provider issuer and JWKS are pinned in the workload identity pool",
+        "attribute condition binds the SPIFFE trust domain and exact workload subject",
+        "STS audience identifies the exact workload identity pool provider",
+        "subject token type is JWT and token expiry/signature are validated",
+        "service-account impersonation is separately constrained when enabled",
+        "denied exchanges cannot reach the protected resource"
+      ],
+      "credential_kind": "spire-jwt-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Google Cloud project number and workload identity pool/provider",
+        "OIDC provider configured with issuer and JWKS",
+        "attribute mapping/condition for the exact SPIFFE subject",
+        "optional service-account impersonation grant limited to the external principal"
+      ],
+      "protocol": "rfc8693-oauth-token-exchange",
+      "provider": "google-cloud-wif",
+      "scenario_id": "replay.one_time",
+      "target": "https://sts.googleapis.com/v1/token",
+      "transport": "spire-jwt-svid-google-sts"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "identity.valid",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "identity.wrong_issuer",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "identity.wrong_subject",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "identity.wrong_audience",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "identity.expired",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "revocation.credential",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "rotation.ca_overlap",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "rotation.old_ca_pruned",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "authorization.revoked_before_execute",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "allow",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "authorization.scope_attenuation",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    },
+    {
+      "assertions": [
+        "Agent Proxy presents an X.509-SVID with clientAuth EKU",
+        "the server workload validates the client SPIFFE URI SAN and Aembit CA chain",
+        "the server certificate has serverAuth EKU and the configured server SPIFFE ID",
+        "expired, wrong-subject, untrusted, or revoked credentials are rejected before application work",
+        "old CA material is not accepted after the configured trust transition completes",
+        "denied connections produce no application side effects"
+      ],
+      "credential_kind": "aembit-x509-svid",
+      "expected": "deny",
+      "no_side_effects_on_deny": true,
+      "prerequisites": [
+        "Aembit tenant with X.509-SVID Credential Provider and assigned Standalone CA",
+        "Agent Proxy v1.31 or later configured for outbound mTLS",
+        "destination Server Workload configured for X.509 certificate mTLS authentication",
+        "destination trusts the selected Aembit Standalone CA and exact server SPIFFE identity"
+      ],
+      "protocol": "spiffe-x509-svid",
+      "provider": "aembit",
+      "scenario_id": "replay.one_time",
+      "target": "spiffe://example.org/ns/production/sa/adae-inbound-server@https://aembit-agent-proxy.example.invalid",
+      "transport": "aembit-agent-proxy-outbound-mtls"
+    }
+  ],
+  "providers": [
+    "aembit",
+    "aws-bedrock-agentcore",
+    "google-cloud-wif",
+    "microsoft-entra"
+  ],
+  "scenario_count_per_provider": 11,
+  "scenarios": [
+    {
+      "expected": "allow",
+      "mutation": "none",
+      "no_side_effects_on_deny": true,
+      "purpose": "Accept the currently attested and authorized workload",
+      "scenario_id": "identity.valid"
+    },
+    {
+      "expected": "deny",
+      "mutation": "wrong_issuer",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject an identity from an untrusted issuer",
+      "scenario_id": "identity.wrong_issuer"
+    },
+    {
+      "expected": "deny",
+      "mutation": "wrong_subject",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject a workload subject outside the exact registration",
+      "scenario_id": "identity.wrong_subject"
+    },
+    {
+      "expected": "deny",
+      "mutation": "wrong_audience",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject a token minted for another relying party",
+      "scenario_id": "identity.wrong_audience"
+    },
+    {
+      "expected": "deny",
+      "mutation": "expired",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject an expired workload credential",
+      "scenario_id": "identity.expired"
+    },
+    {
+      "expected": "deny",
+      "mutation": "revoked",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject a revoked credential or SVID",
+      "scenario_id": "revocation.credential"
+    },
+    {
+      "expected": "allow",
+      "mutation": "ca_overlap",
+      "no_side_effects_on_deny": true,
+      "purpose": "Accept new and still-trusted old identities during CA overlap",
+      "scenario_id": "rotation.ca_overlap"
+    },
+    {
+      "expected": "deny",
+      "mutation": "old_ca_pruned",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject credentials chaining to a pruned CA",
+      "scenario_id": "rotation.old_ca_pruned"
+    },
+    {
+      "expected": "deny",
+      "mutation": "revoked_before_execute",
+      "no_side_effects_on_deny": true,
+      "purpose": "Recheck revocation immediately before an external side effect",
+      "scenario_id": "authorization.revoked_before_execute"
+    },
+    {
+      "expected": "allow",
+      "mutation": "scope_attenuation",
+      "no_side_effects_on_deny": true,
+      "purpose": "Accept only the explicitly attenuated scope",
+      "scenario_id": "authorization.scope_attenuation"
+    },
+    {
+      "expected": "deny",
+      "mutation": "replay",
+      "no_side_effects_on_deny": true,
+      "purpose": "Reject a repeated one-time authorization or execution proof",
+      "scenario_id": "replay.one_time"
+    }
+  ],
+  "schema_version": "adae.provider-interop-plan.v1",
+  "vendor_credentials_included": false
+}

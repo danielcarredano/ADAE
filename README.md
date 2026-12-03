@@ -1,18 +1,91 @@
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
 
-This repository contains the Agent Delegation Attestation Engine (ADAE): a delegated-authority verification service, PostgreSQL-backed revocation and acceptance ledger, MCP authorization gateway, tool-execution enforcement boundary, reference simulators, and an independently verifiable evidence workflow. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
+> **ADAE 0.21.0 open-protocol integration candidate — 2 December 2026.** Licensed under Apache-2.0. This branch integrates the distributed 0.20 runtime with a single server-validated v4 action-acceptance path, scoped cascading revocation, dual-layer identity proof, signed receipts, tamper-evident provenance, and cross-organization responsibility binding. It is an engineering candidate, not a security certification or a customer production release. See [the 0.21 verification record](docs/verification-record-2026-12-02-adae-021-integration-hardening.md) for tested scope and remaining external gates.
+
+This repository contains the Agent Delegation Attestation Engine (ADAE): an open, dual-layer (network + application) multi-hop delegation attestation and cascading-revocation layer with independently verifiable provenance and liability binding. It combines a PostgreSQL-backed acceptance/revocation ledger, MCP authorization gateway, Cloudflare trust coordinator, customer-host runtime, SPIRE JWT/X.509 identity integrations, receipt/transparency evidence, and reference simulators. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
+
+## Quickstart
+
+With Git, Make and Docker Compose installed, clone this repository and run:
+
+```sh
+make quickstart
+```
+
+Open <http://127.0.0.1:8765> for the in-memory demo. Compose also creates a disposable PostgreSQL 17 database and applies the baseline and migrations. Demo actions do not spend money or call a cloud provider. Run `make down` to stop the containers.
+
+## Verification status
+
+From a clean checkout, run `make proof-pack` (Docker, Git, Bash, Make and Python 3). It writes `build/proof-pack/scorecard.json` and `scorecard.md` with the tested commit, dependency versions, outcomes and measured latency. The ledger soak and live SPIRE CA rollover are separate checks. A sustained same-request-path mTLS rollover soak, server-wide FD leak measurement, real third-party witnesses and external deployments are **untested**. Reported latencies are measurements for the particular runner.
+
+## Local validation entrypoints
+
+```bash
+# Existing 0.20 distributed-runtime conformance profiles
+adae-conformance --profile spiffe-jwt-svid
+adae-conformance --profile delegation-chain
+adae-conformance --profile cross-layer-binding
+adae-conformance --profile revocation-freshness
+adae-conformance --profile revocation-event
+adae-conformance --profile revocation-request
+
+# 0.21 protocol-vector and red-team suites
+adae-conformance-021 check-vectors
+adae-conformance-021 run --target local --report conformance-report.json
+adae-redteam --bootstrap --report redteam-report.json
+```
+
+The 0.20 and 0.21 commands are intentionally separate so the new protocol vectors do not silently replace the existing distributed-runtime conformance profiles.
+
+### Self-hosted security-engineer evaluation
+
+To let an independent engineer reproduce the database-backed tests and adversarial checks on their own machine, run `scripts/evaluate_security_engineers.sh`. It starts a private, disposable PostgreSQL 17.12 container, runs the full Python/PostgreSQL and conformance verification, the migrated-schema integration suite and the red-team harness, writes a hashed machine-readable report under `build/security-engineer-eval/`, and removes the database/container on exit. It requires Docker Compose but no cloud accounts or production credentials. See [the security-engineer evaluation guide](docs/security-engineer-evaluation.md).
+
+The optional dashboard remains a visual local simulation with an in-memory fixture ledger and synthetic workload identity; it is not the production host or proof of live SPIFFE authentication.
+
+### Independent Go verifier (0.23 interoperability work)
+
+The repository now includes an experimental, separately implemented Go verifier for `adae-delegation/1` signed chains, `adae-cross-layer-binding/1` SPIFFE-to-application binding, `adae-revocation-request/1` scoped revoker authorization, `adae.revocation-epoch-chain.v1` durable epoch/event history verification, `ada-revocation/1` signed events and a local cascading-impact graph, plus `adae-revocation-ack/1` consumer acknowledgement/freshness checks. The signed-event and graph test record is [preserved here](docs/benchmark-evidence/2026-12-02/go-revocation-event-cascade-v1.json); the scoped-request and epoch-chain verifier results are in the [local evidence pack](docs/benchmark-evidence/2026-12-02/README.md). It uses Go Ed25519, the official SPIFFE Go SDK for X.509-SVID/JWT-SVID verification, and a pinned RFC 8785 JCS implementation; it does not call the Python verifier. The cross-layer tests create a real local mTLS handshake, verify JWT-SVID and X.509-SVID credentials, and compare a shared binding digest with Python. Run the package independently:
+
+```bash
+cd interop/go
+go test -count=1 ./...
+go vet ./...
+go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
+go run ./cmd/adae-verify --profile revocation-freshness -input revocation-probe.json
+go run ./cmd/adae-verify --profile revocation-event -input revocation-event-probe.json
+go test -run '^TestPublishedRevocationRequestConformance$' -count=1 -v ./...
+go run ./cmd/adae-verify --profile revocation-request -input revocation-request-probe.json
+go test -run '^TestPublishedRevocationEpochChainConformance$' -count=1 -v ./...
+go run ./cmd/adae-verify --profile revocation-epoch-chain -input epoch-chain-snapshot.json
+```
+
+The Go suite checks all 16 published delegation and 9 attenuation vectors, 35 published revocation-freshness probes (22 Ed25519 acknowledgement JWS cases and 13 database-watermark freshness cases), 22 shared scoped revocation-request cases, and 16 shared durable epoch-chain cases (including Python/Go chain-digest parity), along with parser, signature, canonicalization and tamper regressions. It now also checks all 33 signed revocation-event vectors, and graph tests cover root/child/key dependency cascades, cycle/tenant/JTI rejection and mutation of verified claims. The local 2026-12-02 Go run passed all 35 revocation probes and standalone CLI smoke tests for a valid signed acknowledgement, a fresh consumer watermark and a tampered-signature rejection; see [`go-revocation-freshness-v1.json`](docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). Run an individual revocation probe using `go run ./cmd/adae-verify --profile revocation-freshness -input revocation-probe.json`. The event verifier binds `ada-revocation/1` JWS to a host-selected authority key, tenant, target, reason and effective time; `ComputeRevocationCascade` evaluates a local delegation parent/dependency graph. The request verifier checks tenant-authority subject/key binding, delegated-hop key binding and subtree target containment; it does not append the request or consume its JTI. The matching PostgreSQL subject-binding migration is staged as pending source and validated in the disposable evaluator; it has not been applied to the hosted Supabase project. The restricted PostgreSQL append transaction persists the event and authorization atomically and enforces tenant-scoped JTI uniqueness. Neither the Go request verifier nor the local cascade graph delivers revocations to consumers, proves application by every consumer, consumes consumer acknowledgements, or establishes cross-process propagation. A shared vector verifies that Go and Python produce identical cross-layer binding digests. The disposable live SPIRE script additionally runs the Go verifier against the actual Workload API socket with separate UID-attested server/client workloads, fetches the client's JWT-SVID, verifies peer identity on the live TLS server connection, and rejects reliance on caller-supplied identity headers. See the recorded [live Go/SPIRE evidence](docs/benchmark-evidence/2026-12-02/live-spire-go-cross-layer-v1.json). This is still an experimental interoperability slice: the host must supply genuine TLS connection state, authenticated application principal, trusted roots and fresh SPIFFE bundle sources. The live harness uses a fixed trusted application-principal fixture rather than OAuth. It does not yet independently implement live cascading revocation, atomic replay/budget state, receipts, transparency witnesses or responsibility statements. See [the Go verifier guide](interop/go/README.md) and [the 0.23 interoperability record](docs/independent-implementation-go-v1.md).
+
+## Open protocol, specification and governance
+
+ADAE is released under the [Apache License 2.0](LICENSE), with project notices in [NOTICE](NOTICE). The complete 0.21 composition is documented in the [ADAE 0.21 dual-layer attestation and cascading-revocation profile](docs/protocol-profile-adae-021-v1.md). The application delegation envelope remains separately specified as [`adae-delegation/1`](docs/protocol-profile-adae-delegation-v1.md).
+
+The implementation status and residual risks are in the [threat model](docs/threat-model.md); the [standards alignment](docs/standards-alignment.md) describes alignment, not certification. Review the [security policy](SECURITY.md), [contribution guide](CONTRIBUTING.md), and [code of conduct](CODE_OF_CONDUCT.md) before contributing or reporting a vulnerability.
+
+Independent implementers can run the [0.21 conformance corpus](conformance/PROFILE.md). Its per-file hashes, suite counts and vector IDs are recorded in [`conformance/manifest.json`](conformance/manifest.json) and checked by `python tools/check_021_conformance_manifest.py`. The Python package is the reference implementation and SDK; the HTTP adapter contract permits other languages to test against the same vectors.
+
 
 ## Transaction model
 
-`PostgresLedger.consume_bundle()` performs one call to `public.ada_consume_action_bundle_v3` and requires the authenticated workload `consumer_id`. The PostgreSQL function is the atomic commit boundary. It shares a tenant-scoped advisory lock with revocation writes, requires exact acknowledgements for every current revocation epoch, rechecks the SVID and signed nonce expiry under that lock, consumes the tenant-scoped one-time nonce, locks action-chain heads in deterministic order, persists signed call/spend ceilings on first use, enforces cumulative ceilings across verifier instances, appends action receipts, and stores evidence and verification records. The existing audit trigger appends the audit event.
+ADAE 0.21 uses one server-validated action-acceptance path: `PostgresLedger.accept_request()` calls `public.ada_accept_action_v4(jsonb)`. The caller supplies signed delegation envelopes, a one-time proof identifier, and the last revocation epoch it observed; it does **not** supply trusted digest/ceiling records or a list of “already checked” revoked digests. PostgreSQL and the verifier derive the hop digests, root-key bindings, attenuation limits, action scope, tenant, and time bounds from the signed chain and registered policy.
 
-Any error rolls back all writes made by that function invocation. The database, not process-local Python state, arbitrates concurrent workers.
+The v4 SQL function is the atomic commit boundary. It shares the tenant lock with revocation updates, checks the observed/current revocation epoch and required executor acknowledgements, checks scoped revocation subjects, consumes the tenant-scoped one-time nonce, enforces replay protection, writes the accepted action and immutable receipt/evidence/liability associations, and persists the signed receipt/transparency references. The database, not process-local Python state, arbitrates concurrent requests. Any error rolls back that acceptance transaction. The legacy v3 acceptance RPC remains present for upgrade-history compatibility, but its `service_role` EXECUTE privilege is revoked; the runtime readiness gate fails if the v4 grant is missing or v3 is still executable.
+
+At execution time, the existing 0.20 execution-claim RPC rechecks receipt context, principal, executor, delegation revocation, and exact acknowledgement of current revocation history before the customer tool adapter can proceed. Acceptance and execution are separate authorization boundaries: a previously accepted action is not an unconditional right to execute after revocation.
 
 ## Security boundary
 
-The calling verifier must complete signature verification, issuer/trust-anchor validation, principal authorization, capability attenuation, SVID signature/tenant/audience validation, and revocation JWS verification before calling the ledger. A five-second database freshness preflight rejects stale consumers early; the v3 SQL function then rechecks every exact event acknowledgement under the same tenant lock as revocation append, so the final action/revocation ordering is enforced by PostgreSQL. The service-role database credential is backend-only and must never be shipped to a client. The SQL function is `SECURITY INVOKER`, and execution is granted only to `service_role`.
+The 0.20 network identity layer remains intact: configured OIDC issuer/audience verification, SPIFFE JWT-SVID verification, trusted TLS peer X.509-SVID verification, and the existing cross-layer host/relay policy checks continue to run. In 0.21 the application request adds a terminal-delegatee proof-of-possession bound to the exact tenant, action, resource, audience, and signed delegation-chain digests. When the access token carries `cnf.x5t#S256`, that thumbprint must match the verified transport certificate; the certificate identity is taken only from trusted server TLS state, never from caller-supplied identity headers. The MCP request also carries the caller-observed revocation epoch; missing, malformed, stale, or future claims fail closed.
 
-The nonce is a tenant-scoped, one-time replay/idempotency token with a maximum ten-minute lifetime. Generate it with a cryptographically secure random source and bind it to the signed request context. Expired nonce rows require a controlled retention/partitioning policy; do not grant clients DELETE access to the append-only ledger.
+The production host requires an injected durable Ed25519 receipt signer with a stable key ID. It does not generate an ephemeral production receipt key. The `aws-kms` extra supplies `KmsEd25519Signer`; a customer-managed signing service can provide the same interface. The optional connection-level revocation guard is disabled by default to preserve existing 0.20 host deployments; enabling it requires mTLS and a registered SPIFFE trust-domain-to-tenant mapping, then checks revocation on every HTTP request and closes a connection when the target ASGI server exposes the `adae.close_connection` extension. Server-specific in-flight HTTP/2 stream termination must be validated against the actual deployment.
+
+The service-role database credential is backend-only and must never be shipped to a client. API roles receive no direct write access to tenant ledgers, receipt, witness, or liability tables. New SECURITY DEFINER functions pin `search_path` to `pg_catalog, pg_temp` and are granted only to intended runtime roles. The 0.21 SQL schema was checked on PostgreSQL 17 with the Supabase `extensions` layout; no production database was modified during this milestone.
 
 ## HTTP request signatures (RFC 9421)
 
@@ -33,9 +106,11 @@ verified_svid = verify_jwt_svid(
     audience="adae-action-api",
 )
 await ledger.verify_and_consume_http_bundle(
-    message=prepared_request, body=body, verified_svid=verified_svid,
-    tenant_id=tenant_id, actions=actions, delegations=delegations,
-    evidence=evidence, verification=verification,
+    message=prepared_request,
+    body=body,
+    transport=verified_transport_identity,
+    verified_svid=verified_svid,
+    access_token_claims=verified_access_token_claims,
 )
 ~~~
 
@@ -102,7 +177,7 @@ binding = verify_cross_layer_binding(
 )
 ```
 
-A gateway may carry an application principal different from its own network identity only when that exact pair is authorized by the relay policy. The resulting binding digest should be included in the exact request body protected by the existing RFC 9421 HTTP Message Signature path. This module does not implement TLS, extract certificate SANs, or provide an unforgeable Python object boundary; callers must supply the peer identity from the live TLS adapter and the SVID object from the trusted verifier. See `docs/cross-layer-binding-v1.md` and `schemas/cross-layer-binding-v1.schema.json`.
+A gateway may carry an application principal different from its own network identity only when that exact pair is authorized by the server-owned relay policy. The cross-layer verifier itself checks the separately verified JWT-SVID, workload peer, OAuth subject and signed delegation chain; the production Anycorn ASGI host now extracts the live client certificate chain and attaches the verified SPIFFE peer to request state. The MCP authorization/revocation/execute handlers use that trusted state and never accept a caller-supplied `X-SPIFFE-ID`. The transport identity binding and signed delegation digest are included in durable authorization evidence and checked again before an adapter call. See `docs/cross-layer-binding-v1.md`, `docs/cross-layer-identity-and-spire-workload-api-v1.md` and `schemas/cross-layer-binding-v1.schema.json`.
 
 ## Merkle transparency and witness checkpoints
 
@@ -198,9 +273,9 @@ Rotation is two-person: the proposer cannot approve or activate their own anchor
 pip install .
 ```
 
-Use the direct PostgreSQL endpoint for long-lived workers, or the Supabase transaction pooler for short-lived/serverless workers. Transaction-pooler compatibility is supported by disabling psycopg prepared statements (`prepare_threshold=None`). Configure `sslmode=verify-full` and a trusted CA certificate in production.
+Use the direct PostgreSQL endpoint or Supavisor session pooler on port 5432 for the persistent ADAE host. The host rejects the transaction pooler on port 6543 because its long-lived psycopg pools require session semantics. Configure `sslmode=verify-full` and a trusted CA certificate in production.
 
-Apply migrations `202611300001_shared_postgres_ledger_v2.sql` through `202611300006_execution_enforcement_v1.sql` in order through the controlled migration pipeline before deploying this adapter. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. Deploy the new adapter and migrations as one coordinated release. Do not apply these migrations to the connected Supabase project as part of this repository work.
+The connected ADAE Supabase project has been bootstrapped with the reviewed baseline, the ordered ledger migrations, and sequence/default-privilege plus trigger-search-path hardening. The exact hosted migration history is mirrored under `supabase/migrations/`; use that CLI migration chain for subsequent schema changes. Migration 004 grants `service_role` the v3 atomic revocation/action function and revokes its execution grant on v2; migration 005 adds durable consumer registration and outbox RPCs. The production host still requires its database URL as a deployment secret and performs no schema changes at startup.
 
 ## Concurrency verification
 
@@ -218,16 +293,65 @@ AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. 
 
 ## Production OIDC, SPIFFE and PostgreSQL host runtime
 
-ADAE 0.17.0 adds a composable production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
+ADAE 0.20.0 includes the production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
 
 `PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 in order through the customer's reviewed change process before startup.
 
 See `docs/production-host-integration-v1.md` for environment configuration, the SPIRE projected-file source, customer adapter wiring, deployment example and preflight checklist. Production composition rejects ADAE's local payment/cloud simulators and requires explicit customer-owned adapters. It creates an ASGI app but does not provision cloud services, deploy a container, create credentials, or send real payments.
 
+## Python container host
+
+ADAE 0.20.0 adds `adae-host`, a managed ASGI lifecycle wrapper, database-backed readiness checks, and a non-root Dockerfile for a persistent Python service. The host forwards MCP startup/shutdown, closes the pool during shutdown, and exposes `/health/live` and `/health/ready`. Customer-owned identity sources and execution adapters are supplied through a trusted `ADAE_HOST_FACTORY=module:function` package; the container fails closed when that factory is absent or invalid. See `docs/python-container-hosting-v1.md`.
+
+The Dockerfile is intended for a new standalone Railway service or another persistent Python container host. It does not create the Railway project, expose a public domain, configure customer secrets, or deploy automatically.
+
 ### AWS RDS IAM authentication
 
 The optional `aws-rds` extra provides a Psycopg pool password callback that mints a fresh RDS IAM auth token for each new database connection using the host's AWS role. It requires the exact RDS endpoint, no static password, and `sslmode=verify-full`; it does not provision RDS or configure database IAM grants. See `docs/production-host-integration-v1.md`.
 
-## Verification status
+## Historical verification reports
 
-The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed **223 tests**. This includes actual PostgreSQL claim/completion/replay/revocation integration, MCP execution-scope tests, both reference executors, tamper/replay tests, and offline evidence verification. Ruff and Python compile checks pass. These are software tests, not an independent security certification or proof of a deployed production service. GitHub Actions remains the publication gate for the current source commit. No production AWS or Supabase resource was changed by these tests.
+The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets and fail-closed behavior. The latest reproducible local clean-database run on **2026-12-02**, bound to commit `783bd60`, passed **529 tests, 13 skipped and 2 warnings** against disposable PostgreSQL 17.12. All eight evaluator stages passed, including **97/97** fresh-schema integration tests and **58/58** open 0.21 protocol vectors. The six versioned conformance profiles ran three times for **474/474 vector executions** with zero failures or adapter errors; the new scoped revocation-request profile contributed **66/66** executions (22 cases × 3 runs). The database-backed red-team suite blocked **16/16** attacks with zero escapes. The same clean bootstrap verifier applied the hosted baseline plus the explicitly pending local migration and confirmed 32 RLS-enabled tables, 32 policies and hardened ACLs. The run includes independent-OS-process claim contention, worker termination after downstream effects, and deterministic TCP network-fault injection. The current evaluator, repeated benchmark and red-team reports are [preserved here](docs/benchmark-evidence/2026-12-02/security-engineer-evaluation-0.23.json), [here](docs/benchmark-evidence/2026-12-02/security-engineer-benchmark-0.23.json) and [here](docs/benchmark-evidence/2026-12-02/security-engineer-redteam-0.23.json). The complete [2026-12-02 evidence-pack index](docs/benchmark-evidence/2026-12-02/README.md) also links the independent Go request and local SPIRE/CA-rotation reports.
+
+During the TCP partition, one consumer remained at acknowledgement epoch 0 and failed the freshness gate while a second consumer advanced through epochs 1 and 2. After recovery, the delayed consumer received epoch 1 before epoch 2; the lost-ack retry did not duplicate the event-keyed downstream effect. These are local software tests, not independent security certification or proof of a deployed production service. The production ASGI host can require mTLS through pinned Anycorn 0.20.1, independently verify the peer certificate chain and SPIFFE allowlist, and attach verified identity to request state. SPIRE-backed X.509 listener rotation now selects a complete, immutable TLS context on each new SNI handshake and validates peers against the latest trust snapshot on each request. It supports old/new CA overlap, SVID rotation, trust-root pruning, server/peer CRL enforcement and fail-closed rollback without rebinding the listener. Customer SPIRE connectivity, live CRL publication/revocation, host restarts under sustained load, cross-region propagation and real customer execution adapters remain open. The ADAE Supabase project was intentionally bootstrapped; no customer records were inserted, and no production ADAE host, AWS resource or Cloudflare deployment was changed.
+
+GitHub Actions run #110 passed commit `58ecdc9` with 262 tests, all 103 conformance vectors and both scoped MCP scenarios. GitHub Actions run #111 passed commit `7aa5502` with **263 tests**, lint and compilation, all 103 conformance vectors, and both scoped official MCP scenarios (1/1 each, zero failures and zero warnings). GitHub Actions run #113 passed the prior X.509-SVID milestone (270 tests). GitHub Actions run #115 passed the prior 281-test ASGI mTLS/Supabase milestone, including the clean Supabase bootstrap security gate and all four conformance profiles. GitHub Actions run #117 passed the 300-test cross-layer/SPIRE milestone, including all four conformance profiles, the Supabase bootstrap security gate and both scoped official MCP checks.
+
+## Supabase deployment
+
+The standalone ADAE schema is mirrored under `supabase/migrations/` using the exact migration versions currently recorded by the connected ADAE Supabase project. The project is PostgreSQL 17 in `us-east-1`; the initial install now contains 32 ADAE tables, all with RLS enabled, and 32 tenant/deny policies. Internal sequence grants and future public-object defaults are hardened; Supabase security checks report no warnings after pinning execution trigger search paths.
+
+The repository includes `scripts/verify_supabase_bootstrap.sh` for clean local PostgreSQL 17 verification only. It rejects remote hosts and non-empty databases. The production Python host expects `SUPABASE_DB_URL` as a deployment secret with `sslmode=verify-full` and a direct/session endpoint on port 5432; it never applies schema migrations during startup.
+
+When `ADAE_REQUIRE_MTLS=true`, the host uses pinned Anycorn 0.20.1, requires a TLS client certificate, independently validates the SPIFFE certificate chain and exact workload allowlist, and places the verified peer in ASGI request state. The default Uvicorn path remains unchanged when mTLS is disabled.
+
+## Cross-layer identity enforcement and SPIRE Workload API
+
+The production MCP path can now require a cryptographic binding across the live mTLS peer certificate, a separate signed SPIFFE JWT-SVID, the verified OAuth subject, and the terminal principal in the signed delegation chain. `adae_authorize_action` and `adae_check_revocation` verify the full binding; `adae_execute_action` re-verifies the live peer/JWT-SVID/OAuth identity and compares it with the durable authorization receipt before an adapter can run. The PostgreSQL authorization backend has its own mandatory binding gate when configured for production. Caller-supplied `X-SPIFFE-ID` and forwarded certificate headers are ignored; the `X-SPIFFE-JWT-SVID` header is only an untrusted credential, cryptographically checked against the SPIRE trust bundle.
+
+The new `spire` optional dependency provides a client for the official SPIFFE Workload API gRPC service over a Unix socket. It fetches audience-bound JWT-SVIDs and streams full JWT trust-bundle snapshots; a new snapshot replaces the old one, and stale/unavailable bundle state fails closed. The client reconnects with bounded backoff and is closed with the host runtime.
+
+To enable production enforcement, configure `ADAE_REQUIRE_MTLS=true` and `ADAE_REQUIRE_CROSS_LAYER_BINDING=true`, the SPIRE UDS (`ADAE_SPIFFE_WORKLOAD_API_SOCKET`), transport trust domain/audience, a private root-delegation JWK file and a private relay-policy file. See [`docs/cross-layer-identity-and-spire-workload-api-v1.md`](docs/cross-layer-identity-and-spire-workload-api-v1.md) for formats and rollout steps. The JWT and X.509 Workload API clients were tested against a disposable official SPIRE v1.16.0 server/agent over a real Unix socket, in addition to local gRPC fixtures. The X.509 client validates SVID key binding, certificate paths, snapshot replacement and published CRLs. The inbound Anycorn listener now supports SPIRE-backed SNI context rotation without rebinding the listener, including CA overlap and old-root pruning. See [`docs/spiffe-x509-tls-rotation-v1.md`](docs/spiffe-x509-tls-rotation-v1.md) for configuration and the runbook. A disposable live SPIRE v1.16.0 + Anycorn 0.20.1 test passed with a DNS-SAN server SVID, verified request peer and connection binding; a no-certificate client was rejected during TLS handshake. The final fresh PostgreSQL 17.12 run passed **318 Python/PostgreSQL tests** and **309/309 conformance vector executions** (four profiles × three repetitions). Live customer CRL publication, OCSP and customer trust-domain deployment remain open.
+
+A fresh 2026-12-02 live test exercises **independent** SPIRE-issued client and server workloads (separate Unix UIDs and distinct SPIFFE IDs), mutual-TLS verification in both directions and a protected HTTP 200 response. The same disposable SPIRE run exercises the independent Go cross-layer verifier against the real Workload API: it fetches an X.509-SVID and JWT-SVID for the client, verifies both on the server, binds the peer SPIFFE ID to the terminal three-hop delegation principal and ignores deliberately forged identity/principal headers. It then rotates SPIRE's disk upstream CA through the real prepare/activate/taint/revoke lifecycle, verifies a two-root overlap and one-root post-prune bundle, re-attests the agent, and proves that the old client credential is rejected before the server dispatches the request to its HTTP handler, the fresh client succeeds, and the old server credential fails certificate verification. The Go cross-layer verifier also passes again after rotation. The full disposable workload/CA-rotation output is preserved in [the independent SPIRE workload evidence](docs/benchmark-evidence/2026-12-02/live-spire-independent-workloads-0.23.json); the scoped revocation-request Go/Python and database evidence is in [the request-profile evidence](docs/benchmark-evidence/2026-12-02/scoped-revocation-request-0.23.json). Reproduce it with [`scripts/run_live_spire_independent_workloads.sh`](scripts/run_live_spire_independent_workloads.sh); see the [Go/SPIRE/CA-rotation evidence](docs/benchmark-evidence/2026-12-02/live-spire-go-ca-rotation-v1.json), the [focused CA-rotation evidence](docs/benchmark-evidence/2026-12-02/live-spire-ca-rotation-v1.json), the [earlier Go cross-layer run](docs/benchmark-evidence/2026-12-02/live-spire-go-cross-layer-v1.json), the [full SPIRE validation report](docs/spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md), and the [commit-bound PostgreSQL/red-team evaluator run](docs/benchmark-evidence/2026-12-02/security-engineer-evaluation-0.23-live-spire.json). This live run received zero CRLs from the Workload API, so SPIRE-published CRL/leaf revocation remains a separate gate. The lab's application principal is a fixed trusted test fixture, not a live OAuth integration; no customer or hosted trust domain was used.
+
+For shared multi-host X.509 CRL anti-rollback, ADAE now offers a PostgreSQL state backend alongside the protected local POSIX file store. It requires the reviewed 20261203011500 migration, guarded function grants and sslmode=verify-full; each issuer's high-water update is serialized in a database transaction. The stable issuer-name plus Subject Key Identifier digest prevents same-key CA reissuance from resetting the counter, while dual-writing the earlier certificate-fingerprint alias preserves existing draft state. The 11-test PostgreSQL suite includes 12 simultaneous independent database clients, atomic multi-issuer conflict handling and restricted service_role/anon boundaries. See [the shared CRL state runbook](docs/x509-crl-shared-state-v1.md) and [machine-readable CRL evidence](docs/benchmark-evidence/2026-12-02/x509-crl-validation-v1.json). This does not claim protection against a privileged database snapshot rollback or prove that the tested live SPIRE Workload API publishes CRLs; that live lab returned zero CRLs.
+
+## Open identity and delegation conformance
+
+ADAE's independently usable Apache-2.0 `adae_conformance` package now has seven versioned profiles: `adae.spiffe-jwt-svid.v1` (22 vectors), `adae.delegation-chain.v1` (29 vectors), `adae.cross-layer-binding.v1` (17 vectors), `adae.revocation-freshness.v1` (35 vectors), `adae.revocation-event.v1` (33 vectors), `adae.revocation-request.v1` (22 vectors), and `adae.revocation-epoch-chain.v1` (16 vectors). The profiles use a sync/async adapter contract and emit redacted JSON/JUnit reports. See [CONFORMANCE.md](CONFORMANCE.md), the [delegation-chain profile specification](docs/delegation-chain-conformance-v1.md), the [cross-layer binding profile specification](docs/cross-layer-binding-conformance-v1.md), the [revocation freshness profile specification](docs/revocation-freshness-conformance-v1.md), the [signed revocation-event profile specification](docs/revocation-event-conformance-v1.md), the [scoped revocation-request profile](docs/revocation-request-conformance-v1.md), the [durable epoch-chain profile](docs/revocation-epoch-chain-conformance-v1.md), and the [benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md).
+
+CI now runs all seven profiles alongside the Python/PostgreSQL tests and selected official MCP scenarios using the pinned upstream runner `@modelcontextprotocol/conformance@0.1.11`. The 2026-12-01 historical four-profile run used a fresh PostgreSQL 17.12 database, passed 309 Python/PostgreSQL tests and all 103 then-published profile vectors in each of three repetitions (309/309 measured executions); the signed revocation-event profile was added on 2026-12-02 and has its own 33-case reference/Go validation. A separate MCP active-suite run had 9 fully passing scenarios and 21 failing scenarios (11 successful checks and 21 failed checks); the all-suite run had 9 fully passing scenarios and 23 failing scenarios. Most failures exercise optional/general MCP features not exposed by ADAE’s constrained authorization server. See [`docs/spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md`](docs/spire-x509-live-validation-and-competitive-benchmark-2026-12-01.md) for full pass/fail breakdown, live SPIRE evidence, and vendor-test status. This is scoped interoperability evidence only—not full MCP certification, a commercial vendor comparison, independent security certification, or a production assessment.
+
+The conformance runner now emits report schema v1.2: per-vector elapsed time, p50/p95/p99 latency, and a SHA-256 corpus fingerprint, plus target/version/region/environment metadata. On the local 2-vCPU/8-GiB sandbox, three warmed repetitions of the in-process ADAE reference verifier passed all 309 measured vectors: SPIFFE JWT-SVID (p50 0.132 ms / p95 0.202 ms / p99 0.490 ms), delegation chain (0.352 / 0.446 / 0.660 ms), cross-layer binding (0.158 / 0.574 / 0.685 ms), and revocation freshness (0.026 / 0.163 / 0.215 ms). These are sequential in-process reference measurements, not end-to-end service latency or a comparison against AWS, Google, Microsoft, Aembit or another vendor. Use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` set to a fresh disposable PostgreSQL database to reproduce the full test and benchmark run; it writes the aggregate report under `build/verification/`.
+
+## Standards and community review
+
+ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only; no community message has been posted.
+
+- [RFCXML Internet-Draft source](ietf/draft-adae-agent-delegation-attestation-00.xml)
+- [Reproducible IETF draft renderer](ietf/render.sh)
+- [IETF preparation and submission checklist](ietf/README.md)
+- [Draft SPIFFE community review message](community/SPIFFE-SLACK-ANNOUNCEMENT.md)
+
+The RFCXML author block is a preparation placeholder. Replace it with the accountable author(s), organization, and monitored contact address, and complete the IETF rights/IPR and submission checks in `ietf/README.md` before uploading to the Datatracker.

@@ -1,0 +1,20 @@
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+# The package's wheel metadata force-includes conformance, schema and migration
+# assets; copying the full source context keeps the demo image build reproducible.
+COPY . /app
+
+RUN python -m pip install --upgrade pip==26.3 setuptools==84.2.1 \
+    && python -m pip install --no-cache-dir '.[host]' \
+    && groupadd --gid 10001 adae-demo \
+    && useradd --uid 10001 --gid adae-demo --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin adae-demo
+
+USER 10001:10001
+EXPOSE 8765
+CMD ["adae-demo"]

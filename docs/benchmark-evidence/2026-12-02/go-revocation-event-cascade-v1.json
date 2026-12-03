@@ -1,0 +1,117 @@
+{
+  "cascade_graph_tests": {
+    "behaviors": [
+      "root delegation revocation marks node and descendants with cascade depth",
+      "child delegation revocation preserves root and sibling branches",
+      "key dependency revocation marks only indexed dependent branches and descendants",
+      "malformed, cyclic, missing-parent and unknown-dependency graphs fail closed",
+      "cross-tenant, duplicate-JTI, unverified and post-verification-mutated events fail closed",
+      "sha256-prefixed digests normalize and impacts are sorted by effective time then JTI"
+    ],
+    "execution_model": "in-memory graph evaluation over host-supplied verified event and graph inputs",
+    "test_groups_passed": 5
+  },
+  "cli_smoke": {
+    "tampered_signature_event": {
+      "decision": "reject",
+      "status": "passed"
+    },
+    "valid_authority_signed_event": {
+      "decision": "accept",
+      "status": "passed"
+    }
+  },
+  "commands": [
+    "cd interop/go && go mod verify",
+    "cd interop/go && go test -count=1 -race -cover ./...",
+    "cd interop/go && go vet ./...",
+    "cd interop/go && go test -run='^TestPublishedRevocationEventConformance$' -count=1 ./...",
+    "cd interop/go && go test -run='^TestPublishedRevocationFreshnessConformance$' -count=1 ./...",
+    "cd interop/go && go test -run='^$' -fuzz=FuzzRevocationEventProbeNeverPanics -fuzztime=5s -parallel=2",
+    "PYTHONPATH=src pytest -q",
+    "adae-conformance --profile revocation-event --verbose"
+  ],
+  "generated_at": "2026-12-02T19:37:39+00:00",
+  "go_quality_gates": {
+    "fuzz": {
+      "delegation_request_parser": {
+        "duration_seconds": 2,
+        "executions": 14877,
+        "status": "passed"
+      },
+      "duplicate_json_member_detector": {
+        "duration_seconds": 2,
+        "executions": 7707,
+        "status": "passed"
+      },
+      "revocation_event_probe": {
+        "duration_seconds": 5,
+        "executions": 6192,
+        "status": "passed"
+      }
+    },
+    "go_vet": "passed",
+    "module_verification": "passed",
+    "package_statement_coverage_percent": 81.9,
+    "race_test_suite": "passed"
+  },
+  "independent_acknowledgement_freshness_regression": {
+    "acknowledgement_jws_vectors": 22,
+    "failed": 0,
+    "passed": 35,
+    "suite_id": "adae.revocation-freshness.v1",
+    "watermark_freshness_vectors": 13
+  },
+  "open_event_profile": {
+    "case_count": 32,
+    "go_test_manifest_matches_apache_source": true,
+    "independent_go": {
+      "failed": 0,
+      "passed": 32
+    },
+    "manifest_sha256": "0d6d9c96deccf4d6df5bddda46aab5a48acdd8134e770ba721472da86061cd99",
+    "protocol": "adae-conformance/revocation-event/1",
+    "python_reference": {
+      "errors": 0,
+      "failed": 0,
+      "passed": 32
+    },
+    "suite_id": "adae.revocation-event.v1"
+  },
+  "packaging": {
+    "included_event_builder_and_manifest": true,
+    "included_revocation_freshness_manifest": true,
+    "wheel_build": "passed"
+  },
+  "python_quality_gates": {
+    "full_pytest": {
+      "failed": 0,
+      "passed": 495,
+      "skipped": 17
+    },
+    "python_compileall": "passed",
+    "reference_event_profile": "32/32 passed",
+    "repository_ruff": "passed"
+  },
+  "schema_version": "adae.independent-go-revocation-event-cascade-evidence.v1",
+  "scope_limitations": [
+    "The verifier checks ada-revocation/1 signatures and claims against host-supplied authority, tenant, target, reason and effective-time context; it does not authorize a revoker scope under adae-revocation-request/1.",
+    "The cascade graph is an in-memory impact calculation; it is not durable event persistence or a distributed propagation service.",
+    "This milestone does not derive or validate the durable ledger event_digest, the previous-epoch digest chain, contiguous tenant epochs or atomic JTI uniqueness in PostgreSQL.",
+    "It does not deliver revocations to consumers, verify consumer acknowledgements end to end, prove applied-before-ack, or linearize a concurrent action with a revocation append.",
+    "The separate live SPIRE CA rotation lab previously reported zero Workload API CRLs; no CRL-based leaf revocation is claimed here.",
+    "These local results are not third-party certification, an IETF endorsement or a production security audit."
+  ],
+  "signed_event_hash_semantics": {
+    "field": "SignedJWSHash",
+    "is_durable_ledger_event_digest": false,
+    "ledger_event_digest": "separate host-supplied canonical event-row digest; not derived or verified by this Go function",
+    "meaning": "SHA-256 of exact compact JWS bytes"
+  },
+  "source_commit": "1938346b0800ac083b2ed59a0e7b512c5e8653537c0881d4b7e1f605740f53fa",
+  "source_tree": "9fb77c18cbeffa7e32feae93b1f5800c754185e10f4d28b03d09a995f2693ea9",
+  "toolchains": {
+    "go": "go version go1.25.14 linux/amd64",
+    "python": "3.11.2"
+  }
+}

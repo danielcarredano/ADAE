@@ -70,6 +70,27 @@ def canonicalize_json(value: Any) -> bytes:
     return result
 
 
+def _parse_json_integer(token: str) -> int | float:
+    """Interpret JSON integer tokens using RFC 8785's IEEE-754 number model.
+
+    Keep safe integers as Python ints for application-level claim validation.
+    Larger integer tokens are parsed as binary64 values, matching JavaScript/JCS
+    semantics; callers that need exact large identifiers or amounts must encode
+    them as strings. This also makes canonical JSON emitted from an integral
+    float stable when it is parsed and canonicalized again.
+    """
+    value = int(token)
+    if abs(value) <= (2**53 - 1):
+        return value
+    try:
+        rounded = float(token)
+    except (OverflowError, ValueError) as exc:
+        raise CanonicalizationError("JSON integer exceeds the IEEE-754 number range") from exc
+    if not math.isfinite(rounded):
+        raise CanonicalizationError("JSON integer exceeds the IEEE-754 number range")
+    return rounded
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -99,6 +120,7 @@ def parse_json_strict(document: str | bytes) -> Any:
             source,
             object_pairs_hook=_reject_duplicate_keys,
             parse_constant=_reject_nonstandard_constant,
+            parse_int=_parse_json_integer,
         )
     except CanonicalizationError:
         raise

@@ -221,126 +221,57 @@ def make_verified_svid(audience=("adae-action-api",)):
     )
 
 
-def test_verified_http_signature_nonce_is_consumed_with_exact_signed_bundle():
-    actions = [{
-        "jti": "action-1", "action_digest": "a" * 64,
-        "agent_id": "agent-1", "delegation_digest": "del-1",
-    }]
-    tenant_id, delegations, evidence, verification, body, message, signer, signed = make_signed_bundle(actions)
-    ledger = CapturingLedger(
-        "postgresql://test", pool_factory=lambda *a, **k: FakePool(),
-        public_keys={signer.key_id: signer.public},
-    )
-    result = asyncio.run(ledger.verify_and_consume_http_bundle(
-        message=message, body=body, verified_svid=make_verified_svid(),
-        tenant_id=tenant_id, actions=actions, delegations=delegations,
-        evidence=evidence, verification=verification,
-    ))
-    assert result["accepted_actions"] == 1
-    assert ledger.revocation_subject == (tenant_id, "spiffe://example.org/agents/agent-a", 5)
-    assert ledger.captured["nonce"] == signed.nonce
-    assert ledger.captured["nonce_expires_at"].timestamp() == signed.expires
-    assert ledger.captured["verification"]["http_signature"]["key_id"] == signer.key_id
-    assert ledger.captured["verification"]["http_signature"]["body_sha256"] == signed.body_sha256
-    assert ledger.captured["verification"]["spiffe_identity"]["spiffe_id"] == "spiffe://example.org/agents/agent-a"
-    assert ledger.resolved_subject == (tenant_id, "spiffe://example.org/agents/agent-a")
+
+def test_http_acceptance_requires_verified_transport_and_no_caller_built_action_lists():
+    import inspect
+
+    signature = inspect.signature(PostgresLedger.verify_and_consume_http_bundle)
+    assert "transport" in signature.parameters
+    assert "verified_svid" in signature.parameters
+    assert "tenant_id" not in signature.parameters
+    assert "actions" not in signature.parameters
+    assert "delegations" not in signature.parameters
+
+    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: FakePool())
+    with pytest.raises(TypeError, match="unexpected keyword argument 'tenant_id'"):
+        asyncio.run(
+            ledger.verify_and_consume_http_bundle(
+                message=object(),
+                body=b"{}",
+                verified_svid=object(),
+                tenant_id="00000000-0000-0000-0000-000000000001",
+                actions=[{"jti": "caller-controlled"}],
+                delegations=[{"max_calls": 10**9}],
+            )
+        )
 
 
-def test_verified_http_signature_cannot_authorize_a_different_action_bundle():
-    actions = [{"jti": "action-original", "action_digest": "a" * 64}]
-    tenant_id, delegations, evidence, verification, body, message, signer, _ = make_signed_bundle(actions)
-    ledger = CapturingLedger(
-        "postgresql://test", pool_factory=lambda *a, **k: FakePool(),
-        public_keys={signer.key_id: signer.public},
-    )
-    different_actions = [{"jti": "action-substituted", "action_digest": "b" * 64}]
-    with pytest.raises(ValueError, match="does not represent"):
-        asyncio.run(ledger.verify_and_consume_http_bundle(
-            message=message, body=body, verified_svid=make_verified_svid(),
-            tenant_id=tenant_id, actions=different_actions, delegations=delegations,
-            evidence=evidence, verification=verification,
-        ))
-    assert not hasattr(ledger, "captured")
-
-
-def test_verified_svid_requires_single_service_specific_audience():
-    actions = [{"jti": "action-1", "action_digest": "a" * 64}]
-    tenant_id, delegations, evidence, verification, body, message, signer, _ = make_signed_bundle(actions)
-    ledger = CapturingLedger(
-        "postgresql://test", pool_factory=lambda *a, **k: FakePool(),
-        public_keys={signer.key_id: signer.public},
-    )
-    with pytest.raises(LedgerRejected, match="only the ADAE action API audience"):
-        asyncio.run(ledger.verify_and_consume_http_bundle(
-            message=message, body=body,
-            verified_svid=make_verified_svid(("adae-action-api", "other-service")),
-            tenant_id=tenant_id, actions=actions, delegations=delegations,
-            evidence=evidence, verification=verification,
-        ))
-    assert not hasattr(ledger, "resolved_subject")
-
-
-def test_adapter_uses_one_atomic_database_function_call():
+def test_http_acceptance_rejects_unverified_transport_before_database_access():
     pool = FakePool()
     ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: pool)
-
-    import asyncio
-
-    result = asyncio.run(ledger.consume_bundle(
-        tenant_id="00000000-0000-0000-0000-000000000001",
-        nonce="n" * 32,
-        nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        actions=[{"jti": "a1", "action_digest": "d1", "agent_id": "agent-1", "delegation_digest": "del-1"}],
-        delegations=[{"delegation_digest": "del-1", "max_calls": 3}],
-        consumer_id="spiffe://example.org/agent-a",
-        verification={
-            "bundle_digest": "bundle-test-digest",
-            "profile_version": "adae-test-v1",
-            "trust_policy_version": "policy-test-v1",
-            "result_digest": "verification-test-digest",
-            "result_json": {},
-            "spiffe_identity": {
-                "spiffe_id": "spiffe://example.org/agent-a",
-                "svid_expires_at": int((datetime.now(UTC) + timedelta(minutes=5)).timestamp()),
-                "svid_audience": ["adae-action-api"],
-            },
-        },
-    ))
-
-    assert result["accepted_actions"] == 1
-    assert len(pool.conn.calls) == 1
-    statement, params = pool.conn.calls[0]
-    assert "ada_consume_action_bundle_v3" in statement
-    assert params[1] == "n" * 32
-    assert params[5] == "spiffe://example.org/agent-a"
+    with pytest.raises(TypeError, match="verified TransportIdentity"):
+        asyncio.run(
+            ledger.verify_and_consume_http_bundle(
+                message=object(), body=b"{}", transport="spiffe://untrusted/header",
+                verified_svid=object(),
+            )
+        )
+    assert pool.conn.calls == []
 
 
-def test_rejects_naive_nonce_expiry():
+def test_legacy_consume_bundle_cannot_accept_caller_built_delegation_ceilings():
     pool = FakePool()
     ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: pool)
-    with pytest.raises(ValueError, match="timezone-aware"):
-        import asyncio
-        asyncio.run(ledger.consume_bundle(
-            tenant_id="00000000-0000-0000-0000-000000000001",
-            nonce="n" * 32,
-            nonce_expires_at=datetime.now(),
-            actions=[{"jti": "a1"}],
-            consumer_id="spiffe://example.org/agent-a",
-            delegations=[{"delegation_digest": "del-1"}],
-        ))
-
-
-def test_rejects_expired_or_long_lived_nonce():
-    pool = FakePool()
-    ledger = PostgresLedger("postgresql://test", pool_factory=lambda *a, **k: pool)
-    with pytest.raises(ValueError, match="next 10 minutes"):
-        import asyncio
-        asyncio.run(ledger.consume_bundle(
-            tenant_id="00000000-0000-0000-0000-000000000001",
-            nonce="n" * 32,
-            nonce_expires_at=datetime.now(UTC) + timedelta(hours=1),
-            actions=[{"jti": "a1"}],
-            consumer_id="spiffe://example.org/agent-a",
-            delegations=[{"delegation_digest": "del-1"}],
-        ))
-
+    with pytest.raises(TypeError, match="unexpected keyword argument 'delegations'"):
+        asyncio.run(
+            ledger.consume_bundle(
+                tenant_id="00000000-0000-0000-0000-000000000001",
+                nonce="n" * 32,
+                nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                actions=[{"jti": "caller-controlled"}],
+                delegations=[{"delegation_digest": "a" * 64, "max_calls": 10**9}],
+                consumer_id="spiffe://example.org/agent-a",
+                verification={"trust_policy_version": "test"},
+            )
+        )
+    assert pool.conn.calls == []

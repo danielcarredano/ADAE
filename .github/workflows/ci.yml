@@ -1,10 +1,12 @@
 name: ADAE CI
 
 on:
+  # Run on every target branch: milestone PRs are intentionally stacked and
+  # must receive the same required validation as PRs targeting main.
   push:
-    branches: [main]
+    branches: [main, milestone/audit-hardening-v1, milestone/0.21-integration-hardening-v1, milestone/0.22-open-conformance, milestone/0.23-independent-interoperability-assurance, milestone/0.24-release-assurance, milestone/0.25-multihost-revocation]
   pull_request:
-    branches: [main]
+    branches: [main, milestone/audit-hardening-v1, milestone/0.21-integration-hardening-v1, milestone/0.22-open-conformance, milestone/0.23-independent-interoperability-assurance, milestone/0.24-release-assurance, milestone/0.25-multihost-revocation]
 
 permissions:
   contents: read
@@ -31,30 +33,435 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
       ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/adae_test
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
 
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install package and test tools
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[test]" ruff
+          python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+          python -m pip install -e ".[test,host,spire]" ruff
+
+      - name: Install pinned Python dependency auditor and build tools
+        run: |
+          mkdir -p build/security build/recovery build/conformance build/dist
+          python -m pip install pip-audit==2.10.1 build
+
+      - name: Audit all installed Python dependencies and generate CycloneDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip check
+          python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
+
+      - name: Upload dependency audit and SBOM
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-python-security-${{ github.sha }}
+          path: |
+            build/security/pip-audit.json
+            build/security/python-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Lint
-        run: ruff check src tests
+        run: ruff check src tests conformance scripts tools
 
       - name: Compile
-        run: python -m compileall -q src tests
+        run: python -m compileall -q src tests conformance scripts tools
+
+      - name: Require PostgreSQL 17 test database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ADA_TEST_DATABASE_URL:-}" || { echo "ADA_TEST_DATABASE_URL is required in CI" >&2; exit 1; }
+          server_version_num="$(psql "$ADA_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')"
+          case "$server_version_num" in
+            17*) ;;
+            *) echo "ADA_TEST_DATABASE_URL must be PostgreSQL 17 (found server_version_num=$server_version_num)" >&2; exit 1 ;;
+          esac
+          echo "PostgreSQL 17 integration database verified."
+
+      - name: Parser/verifier property fuzzing and live TLS rotation stress
+        run: pytest -q -rs --hypothesis-show-statistics tests/test_parser_verifier_fuzz.py tests/test_x509_tls_rotation.py
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
+
+      - name: Create a fresh 0.21 Supabase-layout integration database
+        id: schema-db
+        env:
+          ADA_TEST_BASE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          schema_dsn="$(PYTHONPATH=tests python - <<'PY'
+          import os
+          from supabase_layout import create_layout_database
+          print(create_layout_database(os.environ["ADA_TEST_BASE_DATABASE_URL"], prefix="adae_021_ci"))
+          PY
+          )"
+          echo "ADA_TEST_INTEGRATION_DATABASE_URL=$schema_dsn" >> "$GITHUB_ENV"
+          echo "Fresh 0.21 Supabase-layout database created."
+
+      - name: Run 0.21 H1-H6, v4, dual-layer binding, RLS/ACL and evidence tests
+        env:
+          ADA_TEST_BASE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          export ADA_TEST_SCHEMA_DSN="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          export ADAE_CRL_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          pytest -q -rs \
+            tests/test_h1_supabase_layout.py \
+            tests/test_supabase_migration_mirror.py \
+            tests/test_request_path_postgres.py \
+            tests/test_binding_postgres.py \
+            tests/test_integrated_schema_security.py \
+            tests/test_revocation_authority.py \
+            tests/test_connection_guard.py \
+            tests/test_x509_crl_postgres.py \
+            tests/test_liability.py \
+            tests/test_provenance.py \
+            tests/test_verify_evidence_cli.py \
+            tests/test_conformance.py
+
+      - name: Verify encrypted PostgreSQL PITR with disposable containers
+        run: python scripts/run_postgres_pitr_drill.py --json-out build/recovery/postgres-pitr-drill.json
+
+      - name: Verify clean Supabase bootstrap, RLS, and default ACLs
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h 127.0.0.1 -p 5432 -U postgres adae_bootstrap_test
+          ADAE_BOOTSTRAP_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/adae_bootstrap_test scripts/verify_supabase_bootstrap.sh
+
+      - name: Run open SPIFFE JWT-SVID conformance suite
+        run: adae-conformance --profile spiffe-jwt-svid --verbose --json-out build/adae-spiffe-conformance.json --junit-out build/adae-spiffe-conformance.xml
+
+      - name: Run open delegation-chain conformance suite
+        run: adae-conformance --profile delegation-chain --verbose --json-out build/adae-delegation-conformance.json --junit-out build/adae-delegation-conformance.xml
+
+      - name: Run open cross-layer binding conformance suite
+        run: adae-conformance --profile cross-layer-binding --verbose --json-out build/adae-cross-layer-conformance.json --junit-out build/adae-cross-layer-conformance.xml
+
+      - name: Run open revocation freshness conformance suite
+        run: adae-conformance --profile revocation-freshness --verbose --json-out build/adae-revocation-conformance.json --junit-out build/adae-revocation-conformance.xml
+
+      - name: Run open signed revocation-event conformance suite
+        run: adae-conformance --profile revocation-event --verbose --json-out build/adae-revocation-event-conformance.json --junit-out build/adae-revocation-event-conformance.xml
+
+      - name: Run open scoped revocation-request conformance suite
+        run: adae-conformance --profile revocation-request --verbose --json-out build/adae-revocation-request-conformance.json --junit-out build/adae-revocation-request-conformance.xml
+
+      - name: Run open durable revocation epoch-chain conformance suite
+        run: adae-conformance --profile revocation-epoch-chain --verbose --json-out build/adae-revocation-epoch-chain-conformance.json --junit-out build/adae-revocation-epoch-chain-conformance.xml
+
+      - name: Set up Go for the independent delegation verifier
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: true
+          cache-dependency-path: interop/go/go.sum
+
+      - name: Run independent Go delegation and SPIFFE cross-layer conformance
+        working-directory: interop/go
+        run: |
+          go mod verify
+          go test -count=1 -race -v ./...
+          go vet ./...
+          go test -run='^$' -fuzz=FuzzJSONDuplicateDetector -fuzztime=2s -parallel=2
+          go test -run='^$' -fuzz=FuzzRequestParserNeverPanics -fuzztime=2s -parallel=2
+          go run ./cmd/adae-verify -input testdata/three-hop-valid-request.json
+
+      - name: Verify all 35 independent Go revocation acknowledgement and freshness probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...
+
+      - name: Verify all 33 independent Go signed revocation-event probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationEventConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go revocation-event parser and verifier
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationEventProbeNeverPanics -fuzztime=2s -parallel=2
+
+      - name: Verify all 22 independent Go scoped revocation-request probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationRequestConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go scoped revocation-request parser
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationRequestJSONNeverPanics -fuzztime=2s -parallel=2
+
+      - name: Verify all 16 independent Go revocation epoch-chain probes
+        working-directory: interop/go
+        run: go test -run='^TestPublishedRevocationEpochChainConformance$' -count=1 -v ./...
+
+      - name: Fuzz the independent Go revocation epoch-chain parser
+        working-directory: interop/go
+        run: go test -run='^$' -fuzz=FuzzRevocationEpochChainJSONNeverPanics -fuzztime=2s -parallel=2
+
+      - name: Run live SPIRE Workload API, CA rollover and Go cross-layer verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/run_live_spire_independent_workloads.sh scripts/lib_live_spire_ca_rotation.sh
+          python -m compileall -q scripts/check_live_spire_ca_rotation.py scripts/check_live_spire_durable_revocation.py
+          sudo env "PATH=$PATH" "GOPATH=$(go env GOPATH)" "GOMODCACHE=$(go env GOMODCACHE)" "ADA_TEST_DATABASE_URL=$ADA_TEST_DATABASE_URL" scripts/run_live_spire_independent_workloads.sh build/verification/live-spire-independent-workloads-go-cross-layer.json
+
+      - name: Verify the published 0.21 JSON Schema against the reference verifier
+        run: python tools/check_delegation_schema.py
+
+      - name: Verify the independently consumable 0.21 conformance manifest
+        run: python tools/check_021_conformance_manifest.py
+
+      - name: Verify ADAE 0.21 protocol vector fingerprints
+        run: adae-conformance-021 check-vectors
+
+      - name: Run ADAE 0.21 protocol conformance suite
+        run: adae-conformance-021 run --target local --report build/conformance/adae-021-conformance-report.json
+
+      - name: Run ADAE 0.21 database-backed red-team suite
+        env:
+          ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: adae-redteam --bootstrap --report build/conformance/adae-021-redteam-report.json
+
+      - name: Build 0.21 wheel and source distribution
+        run: python -m build --wheel --sdist --outdir build/dist
+
+      - name: Verify packaged migrations, schemas, CLIs and both conformance suites
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("build/dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+              required = (
+                  "ada_ledger/py.typed",
+                  "ada_ledger/sql/database/baselines/adae_public_schema_snapshot.sql",
+                  "ada_ledger/sql/migrations/20261202000100_h1_qualify_digest_pin_search_paths.sql",
+                  "ada_ledger/sql/migrations/20261202000900_accept_action_v4.sql",
+                  "conformance/runner.py",
+                  "conformance/manifest.json",
+                  "conformance/PROFILE.md",
+                  "conformance/redteam/harness.py",
+                  "conformance/redteam/supabase_platform_stub.sql",
+                  "conformance/vectors/revocation.json",
+                  "conformance/vectors/liability.json",
+                  "adae_conformance/runner.py",
+              )
+              missing = [path for path in required if path not in names]
+              if missing:
+                  raise SystemExit(f"wheel missing release files: {missing}")
+              sources = sorted(Path("migrations").glob("*.sql"))
+              prefix = "ada_ledger/sql/migrations/"
+              actual = sorted(n for n in archive.namelist() if n.startswith(prefix) and n.endswith(".sql"))
+              if actual != [prefix + path.name for path in sources]:
+                  raise SystemExit("wheel migration names differ from repository")
+              for path, name in zip(sources, actual, strict=True):
+                  if path.read_bytes() != archive.read(name):
+                      raise SystemExit(f"wheel migration differs from repository: {name}")
+              metadata_path = next(path for path in names if path.endswith(".dist-info/METADATA"))
+              metadata = archive.read(metadata_path).decode()
+              if "Version: 0.21.0" not in metadata:
+                  raise SystemExit("wheel metadata version is not 0.21.0")
+              if "License-Expression: Apache-2.0" not in metadata:
+                  raise SystemExit("wheel metadata does not declare Apache-2.0")
+              license_paths = [path for path in names if ".dist-info/licenses/" in path]
+              required_licenses = {"LICENSE", "NOTICE"}
+              packaged_licenses = {Path(path).name for path in license_paths}
+              if not required_licenses.issubset(packaged_licenses):
+                  raise SystemExit(f"wheel missing license files: {sorted(required_licenses - packaged_licenses)}")
+              entry_path = next(path for path in names if path.endswith(".dist-info/entry_points.txt"))
+              entries = archive.read(entry_path).decode()
+              for script in ("adae-conformance =", "adae-conformance-021 =", "adae-redteam =", "adae-verify =", "adae-witness ="):
+                  if script not in entries:
+                      raise SystemExit(f"wheel missing console entrypoint: {script}")
+          print(f"Verified {wheel.name}, {len(sources)} migrations matching the repository, both conformance suites, 0.21 metadata and all required entrypoints.")
+          PY
+
+      - name: Set up Node.js for official MCP conformance
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+
+      - name: Validate IETF Internet-Draft source and submission rendering
+        shell: bash
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/ietf-xml2rfc"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --disable-pip-version-check xml2rfc==3.35.0
+          PATH="$venv/bin:$PATH" sh ietf/render.sh
+          npx --yes @ietf-tools/idnits@3.1.0 --mode submission --output json ietf/draft-adae-agent-delegation-attestation-00.txt
+
+      - name: Validate self-hosted security-engineer evaluator
+        shell: bash
+        env:
+          ADAE_EVAL_POSTGRES_PASSWORD: compose-config-validation-only
+          ADAE_EVAL_UID: "10001"
+          ADAE_EVAL_GID: "10001"
+        run: |
+          set -euo pipefail
+          bash -n scripts/evaluate_security_engineers.sh
+          docker compose -f compose.security-eval.yml --profile evaluate config --quiet
+          docker compose -f compose.security-eval.yml --profile demo config --quiet
+          python -m compileall -q tools/security_engineer_eval.py
+          ruff check tools/security_engineer_eval.py tests/test_security_engineer_eval.py
+          pytest -q tests/test_security_engineer_eval.py
+
+      - name: Pin npm resolver for reproducible Worker lockfile installs
+        run: npm install --global npm@11.6.4
+
+      - name: Install Cloudflare Durable Object test dependencies
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npm ci --no-fund
+
+      - name: Audit Worker dependencies and generate CycloneDX SBOM
+        working-directory: cloudflare/adae-trust-coordinator
+        run: |
+          npm audit --audit-level=high --json > ../../build/security/npm-audit.json
+          npm sbom --sbom-format cyclonedx > ../../build/security/worker-sbom.cdx.json
+
+      - name: Run Cloudflare Durable Object conformance tests
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npm test
+
+      - name: Validate Cloudflare Worker deployment configuration
+        working-directory: cloudflare/adae-trust-coordinator
+        run: npm run deploy:dry-run
+
+      - name: Run scoped official MCP server conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          python tests/mcp_conformance_host.py > build/adae-mcp-conformance-host.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          python - <<'PY'
+          import socket
+          import time
+
+          deadline = time.monotonic() + 30
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection(("127.0.0.1", 3001), timeout=1):
+                      break
+              except OSError:
+                  time.sleep(0.25)
+          else:
+              raise SystemExit("ADAE MCP conformance host did not start")
+          PY
+
+          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario server-initialize --verbose
+          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario tools-list --verbose
+
+      - name: Upload dependency audit and SBOM evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-security-evidence-${{ github.sha }}
+          path: |
+            build/security/
+            build/recovery/
+            build/verification/
+            build/conformance/
+            build/adae-*-conformance.json
+            build/adae-*-conformance.xml
+            build/dist/
+          retention-days: 14
+          if-no-files-found: warn
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install pinned Python bootstrap tools
+        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+
+      - name: Install package with all extras and pip-audit
+        run: |
+          python -m pip install ".[test,mcp,aws-kms,aws-rds]" "pip-audit==2.10.1"
+
+      - name: Audit installed dependencies
+        run: |
+          # The local project is not on PyPI. Audit every third-party package.
+          python -m pip check
+          python -m pip freeze --all --exclude agent-delegation-attestation-ledger > audit-requirements.txt
+          pip-audit --strict --progress-spinner off --no-deps --disable-pip -r audit-requirements.txt
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
+  proof-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the isolated proof pack
+        run: make proof-pack
+      - name: Upload measured scorecards
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adae-proof-pack-${{ github.sha }}
+          path: build/proof-pack/scorecard.*
+          if-no-files-found: error

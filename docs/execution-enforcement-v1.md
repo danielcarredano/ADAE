@@ -83,9 +83,15 @@ Open `http://127.0.0.1:8765`. The dashboard offers payment simulation, cloud sim
 
 Export the bundle using the dashboard's **Export evidence JSON** link or `GET /api/evidence`. Verify it with the standalone command:
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:12a51f3c6023c178c79afcb7b35973a0903562f5a018ac2ef40aaa1e9bd2660c -->
+
 ```bash
-adae-verify-evidence adae-demo-evidence.json
+adae-verify-evidence --consistency-only adae-demo-evidence.json
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The verifier uses only the exported file and the local JCS/SHA-256 implementation. It does not call ADAE, use database credentials, or make a network request. It checks the canonical receipt/action digest, parameter and verification digests, each event's exact canonical JSON, event sequence and previous-digest links, revocation events, and the demo bundle digest. Any changed byte in the canonical evidence material invalidates the affected hash.
 

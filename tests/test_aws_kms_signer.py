@@ -71,3 +71,16 @@ def test_rejects_messages_over_kms_raw_sign_limit():
         signer.sign(b"x" * 4097)
     assert signer._client.sign_calls == []
 
+
+
+def test_kms_public_jwk_is_strict_and_kid_does_not_leak_the_account():
+    from ada_ledger.delegation import _public_key
+
+    signer = KmsEd25519Signer("arn:aws:kms:us-west-2:123456789012:key/test-key-id", kms_client=FakeKms())
+    jwk = signer.public_jwk()
+    assert set(jwk) == {"kty", "crv", "kid", "x"}
+    assert "123456789012" not in jwk["kid"]
+    _public_key(jwk)  # accepted by the strict delegation verifier (L10)
+    assert signer.public_jwk(include_alg=True)["alg"] == "EdDSA"
+    signer.sign(b"payload")
+    assert signer._client.sign_calls[-1]["KeyId"].startswith("arn:aws:kms:")

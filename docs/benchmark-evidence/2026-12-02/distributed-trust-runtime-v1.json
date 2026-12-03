@@ -1,0 +1,85 @@
+{
+  "milestone": "ADAE Milestone 10 — Distributed Trust Runtime v1",
+  "protocol_version": "1.0",
+  "branch": "milestone/distributed-trust-runtime-v1",
+  "base_branch": "milestone/supabase-tus-checkpoints-v1",
+  "validation_date": "2026-12-02",
+  "validation": {
+    "python_full_suite": {
+      "command": "python -m pytest -q -rs",
+      "passed": 387,
+      "failed": 0,
+      "skipped": 4,
+      "status": "passed_with_database_integration_skips",
+      "skip_reason": "The sandbox was not configured with ADA_TEST_DATABASE_URL; two PostgreSQL concurrency tests and two PostgreSQL TUS checkpoint tests did not execute."
+    },
+    "python_cloudflare_and_execution_slice": {
+      "command": "python -m pytest -q tests/test_cloudflare_trust.py tests/test_execution_gateway.py",
+      "passed": 24,
+      "failed": 0,
+      "status": "passed"
+    },
+    "cloudflare_worker_runtime": {
+      "command": "npm test",
+      "passed": 15,
+      "failed": 0,
+      "runtime": "Cloudflare Workers Vitest / SQLite Durable Objects",
+      "status": "passed"
+    },
+    "wrangler_dry_run": {
+      "command": "npx wrangler deploy --dry-run",
+      "status": "passed",
+      "uploaded_bytes": 25770,
+      "gzip_bytes": 6190,
+      "bindings": ["TENANT_TRUST (TenantTrustCoordinator)"],
+      "production_deployed": false
+    },
+    "ruff": {
+      "command": "ruff check src tests",
+      "status": "passed"
+    },
+    "compileall": {
+      "command": "python -m compileall -q src tests scripts",
+      "status": "passed"
+    },
+    "json_schemas": {
+      "count": 3,
+      "dialect": "JSON Schema Draft 2020-12",
+      "meta_validation": "passed"
+    },
+    "key_generation": {
+      "status": "passed",
+      "private_file_mode": "0600",
+      "public_jwk_only": true,
+      "private_material_logged": false
+    },
+    "operator_cli": {
+      "command": "python scripts/register_cloudflare_revocation_consumer.py --help",
+      "status": "passed",
+      "live_registration": false
+    },
+    "git_diff_check": {
+      "command": "git diff --check",
+      "status": "passed"
+    }
+  },
+  "live_services": {
+    "supabase_project_inspected": "xmqsatzatgzblfjmzexe",
+    "supabase_schema_changed": false,
+    "supabase_migrations_applied": false,
+    "supabase_test_rows_written": false,
+    "cloudflare_account_inspected": "bc57f3c5731fc9caf371e8fa27ee323c",
+    "cloudflare_durable_object_namespaces_found_before_work": 0,
+    "cloudflare_workers_created": false,
+    "cloudflare_production_deployed": false,
+    "cloudflare_secrets_created": false,
+    "cloudflare_hostname_or_access_application_created": false
+  },
+  "limitations": [
+    "The Durable Object runtime tests exercise the local Cloudflare Workers test environment, not a deployed production Worker.",
+    "PostgreSQL-backed integration tests were skipped because ADA_TEST_DATABASE_URL was not provided.",
+    "The distributed replay claim is an additional fail-closed gate; PostgreSQL remains the canonical action and revocation linearization authority.",
+    "No global cross-region atomicity is claimed.",
+    "External security review, deployed failure-injection testing, operational monitoring, and customer-specific Cloudflare Access setup remain required before production use."
+  ]
+}

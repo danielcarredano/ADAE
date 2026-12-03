@@ -37,6 +37,9 @@ class OidcJwksTokenVerifier:
         jwks_cache_seconds: int = 300,
         jwks_timeout_seconds: float = 5.0,
         key_resolver: Any | None = None,
+        tenant_resolver: Any | None = None,
+        require_certificate_bound: bool = False,
+        require_at_jwt_typ: bool = False,
     ) -> None:
         for label, value in (("issuer", issuer), ("JWKS URL", jwks_url), ("audience", audience)):
             parts = urlsplit(value) if isinstance(value, str) else None
@@ -70,6 +73,11 @@ class OidcJwksTokenVerifier:
                 ssl_context=ssl.create_default_context(),
             )
         self._key_resolver = key_resolver
+        # M3: when set, (iss, sub, claims) -> tenant UUID from an admin-managed
+        # registry; a raw tenant claim, if present, must agree with it.
+        self.tenant_resolver = tenant_resolver
+        self.require_certificate_bound = require_certificate_bound
+        self.require_at_jwt_typ = require_at_jwt_typ
 
     async def verify_token(self, token: str):
         """Return a verified MCP AccessToken, or None for any invalid credential."""
@@ -90,7 +98,8 @@ class OidcJwksTokenVerifier:
         algorithm, key_id = header.get("alg"), header.get("kid")
         if algorithm not in self.algorithms or not isinstance(key_id, str) or not key_id:
             raise OidcTokenVerificationError("algorithm or key ID is not trusted")
-        if header.get("typ") not in (None, "JWT", "at+jwt", "application/at+jwt"):
+        allowed_typ = ("at+jwt", "application/at+jwt") if self.require_at_jwt_typ else (None, "JWT", "at+jwt", "application/at+jwt")
+        if header.get("typ") not in allowed_typ:
             raise OidcTokenVerificationError("unexpected access-token type")
         signing_key = self._key_resolver.get_signing_key_from_jwt(token)
         claims = jwt.decode(
@@ -107,8 +116,20 @@ class OidcJwksTokenVerifier:
         client_id = claims.get(self.client_id_claim)
         if not isinstance(subject, str) or not subject or len(subject) > 256 or any(ord(ch) < 0x20 for ch in subject):
             raise OidcTokenVerificationError("subject claim is invalid")
+        if self.tenant_resolver is not None:
+            resolved = self.tenant_resolver(claims.get("iss"), subject, claims)
+            if not isinstance(resolved, str) or not resolved:
+                raise OidcTokenVerificationError("principal is not mapped to a tenant")
+            if tenant is not None and tenant != resolved:
+                raise OidcTokenVerificationError("tenant claim conflicts with the registered tenant mapping")
+            tenant = resolved
         if not isinstance(tenant, str) or len(tenant) > 64:
             raise OidcTokenVerificationError("tenant claim is missing or invalid")
+        cnf = claims.get("cnf")
+        if self.require_certificate_bound and not (
+            isinstance(cnf, dict) and isinstance(cnf.get("x5t#S256"), str) and len(cnf["x5t#S256"]) == 43
+        ):
+            raise OidcTokenVerificationError("access token must be certificate-bound (RFC 8705 cnf.x5t#S256)")
         try:
             tenant_id = str(uuid.UUID(tenant))
         except (ValueError, AttributeError) as exc:

@@ -1,0 +1,225 @@
+"""The single hardened ADAE request path.
+
+Every acceptance entry point (MCP ``authorize_action``, the RFC 9421 HTTP
+bundle, and the low-level ``consume_*`` adapters) funnels into
+:meth:`ada_ledger.postgres.PostgresLedger.accept_request`, which runs the steps
+below in order and never trusts a caller-supplied digest, ceiling or
+dependency list:
+
+1. resolve tenant-scoped, active root-authority keys for the chain's root issuer;
+2. verify every Ed25519 signature, parent binding and attenuation rule
+   (:func:`ada_ledger.delegation.verify_delegation_chain`) at the request time;
+3. derive the revocation dependency set (delegations, principals, keys, the
+   root key, the consumer/executor workload and any bound transport identity);
+4. call ``public.ada_accept_action_v4`` which, under the tenant revocation lock,
+   recomputes the delegation digests from the signed bytes, enforces signed
+   ceilings, expiry, the per-request revocation epoch and revocation of every
+   subject, consumes the nonce and records the receipt binding.
+
+This module holds the transport-independent pieces (verification and the
+request data model). Database execution lives in ``postgres.py``.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from .canonical_json import canonicalize_json
+from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
+from .revocation_subjects import (
+    SUBJECT_KEY,
+    RevocationSubject,
+    chain_revocation_subjects,
+    key_subject_digest,
+    legacy_trust_anchor_subject,
+)
+
+REQUEST_PROFILE = "adae-hardened-request/1"
+MAX_CHAIN_LENGTH = 16
+_REASON = re.compile(r"adae:([a-z_]{1,64})")
+
+
+class RequestDenied(RuntimeError):
+    """The hardened request path refused a request; ``reason`` is a stable code."""
+
+    def __init__(self, reason: str, detail: str | None = None) -> None:
+        super().__init__(detail or reason)
+        self.reason = reason
+
+
+def reason_from_database_error(exc: BaseException, default: str) -> str:
+    """Extract the stable ``adae:<reason>`` code raised by the hardened SQL."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        match = _REASON.search(str(current))
+        if match:
+            return match.group(1)
+        current = current.__cause__ or current.__context__
+    return default
+
+
+class RootKeyResolver(Protocol):
+    async def resolve_delegation_root_keys(self, *, tenant_id: str, issuer: str) -> dict[str, dict[str, str]]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RevocationEpochClaim:
+    """The revocation epoch a caller last observed, and when (Unix seconds)."""
+
+    epoch: int
+    observed_at: int
+
+    def __post_init__(self) -> None:
+        for name in ("epoch", "observed_at"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise RequestDenied("revocation_epoch_required", f"{name} must be a non-negative integer")
+
+    def as_json(self) -> dict[str, int]:
+        return {"epoch": self.epoch, "observed_at": self.observed_at}
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedDelegationChain:
+    tenant_id: str
+    envelopes: tuple[Mapping[str, Any], ...]
+    canonical_envelopes: tuple[str, ...]
+    digests: tuple[str, ...]
+    delegation_ids: tuple[str, ...]
+    root_issuer: str
+    root_key: Mapping[str, str]
+    terminal: Mapping[str, Any]
+    not_before: int
+    not_after: int
+    subjects: tuple[RevocationSubject, ...]
+
+    @property
+    def terminal_digest(self) -> str:
+        return self.digests[-1]
+
+    def ledger_chain(self) -> list[dict[str, str]]:
+        return [
+            {"delegation_digest": digest, "envelope_canonical": canonical}
+            for digest, canonical in zip(self.digests, self.canonical_envelopes, strict=True)
+        ]
+
+    def subject_digests(self) -> list[str]:
+        return sorted({item.digest for item in self.subjects})
+
+
+@dataclass(frozen=True, slots=True)
+class AcceptanceRequest:
+    """Everything the ledger needs to accept one verified action."""
+
+    tenant_id: str
+    consumer_id: str
+    chain: VerifiedDelegationChain
+    action: Mapping[str, Any]
+    verification: Mapping[str, Any]
+    nonce: str
+    nonce_expires_at: datetime
+    epoch_claim: RevocationEpochClaim | None
+    extra_subjects: tuple[str, ...] = ()
+    request_profile: str = REQUEST_PROFILE
+    max_epoch_staleness_seconds: int = 5
+    execute_within_seconds: int = 300
+    attachments: Mapping[str, Any] = field(default_factory=dict)
+
+
+def validate_amount(amount_minor: Any, currency: Any, terminal_currency: str) -> tuple[int, str]:
+    if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or not 0 <= amount_minor <= 10**24 - 1:
+        raise RequestDenied("invalid_amount", "amount_minor must be a non-negative integer")
+    if currency is not None and (not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency)):
+        raise RequestDenied("invalid_currency")
+    if currency is not None and currency != terminal_currency:
+        raise RequestDenied("currency_mismatch")
+    if amount_minor > 0 and currency is None:
+        raise RequestDenied("currency_required")
+    return amount_minor, currency or terminal_currency
+
+
+async def verify_chain_for_request(
+    resolver: RootKeyResolver,
+    *,
+    tenant_id: str,
+    chain: Sequence[Mapping[str, Any]],
+    action: str,
+    resource: str,
+    audience: str,
+    now: datetime | None = None,
+) -> VerifiedDelegationChain:
+    """Verify a signed chain against tenant root keys for one exact action."""
+    if not isinstance(tenant_id, str) or not tenant_id:
+        raise RequestDenied("tenant_required")
+    if isinstance(chain, (str, bytes)) or not isinstance(chain, Sequence) or not 1 <= len(chain) <= MAX_CHAIN_LENGTH:
+        raise RequestDenied("invalid_delegation_chain", "chain must be 1..16 signed envelopes")
+    if any(not isinstance(item, Mapping) for item in chain):
+        raise RequestDenied("invalid_delegation_chain", "every envelope must be an object")
+    current = now or datetime.now(UTC)
+    root_payload = chain[0].get("payload")
+    if not isinstance(root_payload, Mapping) or not isinstance(root_payload.get("issuer"), str):
+        raise RequestDenied("invalid_delegation_chain")
+    root_issuer = root_payload["issuer"]
+    try:
+        root_keys = await resolver.resolve_delegation_root_keys(tenant_id=tenant_id, issuer=root_issuer)
+    except (LookupError, ValueError) as exc:
+        raise RequestDenied("root_authority_not_trusted") from exc
+    except Exception as exc:  # LedgerRejected and friends: fail closed
+        if type(exc).__name__ in {"LedgerRejected", "LedgerConflict"}:
+            raise RequestDenied("root_authority_not_trusted") from exc
+        raise
+    try:
+        ids = verify_delegation_chain(
+            chain,
+            trusted_root_keys=root_keys,
+            expected_root_issuer=root_issuer,
+            expected_audience=audience,
+            required_action=action,
+            required_resource=resource,
+            now=current,
+            max_chain_length=MAX_CHAIN_LENGTH,
+        )
+    except DelegationChainError as exc:
+        raise RequestDenied("invalid_delegation_chain", str(exc)) from exc
+    except ValueError as exc:
+        raise RequestDenied("invalid_delegation_chain", str(exc)) from exc
+    envelopes = tuple({"payload": dict(item["payload"]), "signature": item["signature"]} for item in chain)
+    canonical = tuple(canonicalize_json(item).decode("utf-8") for item in envelopes)
+    digests = tuple(delegation_digest(item) for item in envelopes)
+    root_key = root_keys[root_payload["issuer_key_id"]]
+    subjects = chain_revocation_subjects(envelopes) + (
+        RevocationSubject(SUBJECT_KEY, key_subject_digest(root_key), f"root_key:{root_key['kid']}", 0),
+        RevocationSubject(SUBJECT_KEY, legacy_trust_anchor_subject(root_key), f"root_key_legacy:{root_key['kid']}", 0),
+    )
+    payloads = [item["payload"] for item in envelopes]
+    return VerifiedDelegationChain(
+        tenant_id=tenant_id,
+        envelopes=envelopes,
+        canonical_envelopes=canonical,
+        digests=digests,
+        delegation_ids=tuple(ids),
+        root_issuer=root_issuer,
+        root_key=dict(root_key),
+        terminal=dict(payloads[-1]),
+        not_before=max(int(p["not_before"]) for p in payloads),
+        not_after=min(int(p["expires_at"]) for p in payloads),
+        subjects=subjects,
+    )
+
+
+__all__ = [
+    "REQUEST_PROFILE",
+    "AcceptanceRequest",
+    "RequestDenied",
+    "RevocationEpochClaim",
+    "RootKeyResolver",
+    "VerifiedDelegationChain",
+    "reason_from_database_error",
+    "validate_amount",
+    "verify_chain_for_request",
+]

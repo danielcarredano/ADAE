@@ -1,0 +1,31 @@
+{
+  "profile": "adae-cross-layer-binding/1",
+  "id": "cross-layer/valid/spiffe-x509-jwt-three-hop",
+  "source_delegation_vector": "delegation/valid/three-hop",
+  "now": 1800000000,
+  "transport_peer_spiffe_id": "spiffe://example.org/ns/prod/gateway",
+  "transport_connection_id": "tls-connection-cross-layer-001",
+  "jwt_svid": {
+    "key_id": "jwt-svid-key",
+    "algorithm": "RS256",
+    "audience": ["adae-gateway"],
+    "expires_at": 1800001800,
+    "jti": "jwt-svid-cross-layer-test-001"
+  },
+  "application_principal": "agent:c",
+  "expected_root_issuer": "org:acme",
+  "application_audience": "payments-api",
+  "action": "payment:read",
+  "resource": "account:123",
+  "relay_policy": {
+    "spiffe://example.org/ns/prod/gateway": ["agent:c"]
+  },
+  "relay_policy_id": "relay-policy-ci",
+  "relay_policy_version": "2026-12-02.1",
+  "expected": {
+    "valid": true,
+    "delegation_ids": ["node-0", "node-1", "node-2"],
+    "delegation_chain_digest": "0718fef707843181a415108b6a391ead88283afea1b0115e626bb56f879e1aea",
+    "binding_digest": "49c9c240f52a4c43ee2aead5703c340bdf30cb78b89356e58d5056194068e09d"
+  }
+}

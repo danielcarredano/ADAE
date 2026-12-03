@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adae.dev/schemas/cloudflare-status-claim-v1.schema.json",
+  "title": "ADAE Cloudflare revocation status JWS claims v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profile", "tenant_id", "consumer_id", "current_epoch", "latest_event_digest", "chain_digest", "issued_at", "expires_at", "jti"],
+  "properties": {
+    "profile": {"const": "adae-revocation-status/1"},
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "consumer_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "current_epoch": {"type": "integer", "minimum": 0},
+    "latest_event_digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "chain_digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "issued_at": {"type": "integer", "minimum": 0},
+    "expires_at": {"type": "integer", "minimum": 1},
+    "jti": {"type": "string", "minLength": 16, "maxLength": 128}
+  }
+}

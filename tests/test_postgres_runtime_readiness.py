@@ -14,11 +14,14 @@ class Cursor:
 
 
 class Connection:
-    def __init__(self, *, version=170000, tls=True, missing_relation=None, missing_function=None):
+    def __init__(self, *, version=170000, tls=True, missing_relation=None, missing_function=None,
+                 v4_service_role_exec=True, legacy_v3_service_role_exec=False):
         self.version = version
         self.tls = tls
         self.missing_relation = missing_relation
         self.missing_function = missing_function
+        self.v4_service_role_exec = v4_service_role_exec
+        self.legacy_v3_service_role_exec = legacy_v3_service_role_exec
         self.calls = []
 
     async def execute(self, statement, params=None):
@@ -30,6 +33,8 @@ class Connection:
             return Cursor((name != self.missing_relation,))
         if "pg_proc" in statement:
             return Cursor((params[0] != self.missing_function,))
+        if "has_function_privilege" in statement:
+            return Cursor((self.v4_service_role_exec, self.legacy_v3_service_role_exec))
         raise AssertionError(statement)
 
 
@@ -66,9 +71,9 @@ async def test_runtime_schema_preflight_checks_postgres_tls_relations_and_rpcs()
     report = await ledger.assert_runtime_schema_ready(require_tls=True)
     assert report["postgres_version_num"] == 170000
     assert report["tls_active"] is True
-    assert len(report["relations_checked"]) == 11
-    assert len(report["functions_checked"]) == 3
-    assert len(connection.calls) == 15
+    assert len(report["relations_checked"]) == 20
+    assert len(report["functions_checked"]) == 5
+    assert len(connection.calls) == 27
 
 
 @pytest.mark.asyncio
@@ -135,3 +140,17 @@ def test_postgres_ledger_rejects_static_password_when_dynamic_provider_is_used()
             pool_factory=lambda *_args, **_kwargs: Pool(Connection()),
             password_provider=lambda: "dynamic-secret",
         )
+
+
+@pytest.mark.asyncio
+async def test_runtime_schema_preflight_rejects_missing_v4_service_role_execute():
+    ledger, _connection = ledger_for(Connection(v4_service_role_exec=False))
+    with pytest.raises(LedgerRejected, match="ada_accept_action_v4"):
+        await ledger.assert_runtime_schema_ready(require_tls=False)
+
+
+@pytest.mark.asyncio
+async def test_runtime_schema_preflight_rejects_legacy_v3_service_role_execute():
+    ledger, _connection = ledger_for(Connection(legacy_v3_service_role_exec=True))
+    with pytest.raises(LedgerRejected, match="legacy_v3_still_executable"):
+        await ledger.assert_runtime_schema_ready(require_tls=False)

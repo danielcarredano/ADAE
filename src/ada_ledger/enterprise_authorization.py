@@ -5,6 +5,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .attestation import HostAttestation, attest
+from .binding import (
+    CrossLayerBindingError,
+    VerifiedCrossLayerBinding,
+    VerifiedTransportIdentityBinding,
+    verify_delegatee_proof,
+)
 from .canonical_json import sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
@@ -15,8 +22,17 @@ from .mcp_server import (
     McpRevocationRequest,
     McpRevocationStatus,
 )
-from .postgres import LedgerRejected, PostgresLedger
+from .postgres import LedgerRejected, PostgresLedger, ReplayDetected
+from .request_path import RevocationEpochClaim
 from .revocation_delivery import RevocationFreshnessError
+from .revocation_subjects import chain_revocation_subjects, principal_subject_digest
+from .trust import trust_anchor_subject_digest
+
+
+def _chain_dependencies(chain, root_keys):
+    root_key = root_keys[chain[0]["payload"]["issuer_key_id"]]
+    keys = [root_key, *(e["payload"]["delegatee_signing_key"] for e in chain)]
+    return {trust_anchor_subject_digest(key).removeprefix("sha256:") for key in keys}
 
 
 class EnterpriseAuthorizationError(RuntimeError):
@@ -46,14 +62,17 @@ class PostgresMcpAuthorizationBackend:
         executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
         policy_version: str = "adae-enterprise-policy/1",
         max_revocation_cache_age_seconds: int = 5,
+        attestation: HostAttestation | None = None,
         clock: Any | None = None,
+        require_cross_layer_binding: bool = False,
+        pop_audience: str = "adae-mcp",
     ) -> None:
         if not isinstance(ledger, PostgresLedger) and not all(
             hasattr(ledger, name)
             for name in (
                 "get_principal_policy",
                 "resolve_delegation_root_keys",
-                "get_effective_revoked_digests",
+                "get_effective_revoked_subjects",
                 "get_revocation_freshness",
                 "get_active_revocation_consumer_keys",
                 "consume_authorized_action",
@@ -75,6 +94,7 @@ class PostgresMcpAuthorizationBackend:
             or max_revocation_cache_age_seconds > 30
         ):
             raise ValueError("revocation freshness limit must be between 0 and 30 seconds")
+        self.attestation = attestation
         self.ledger = ledger
         self.executor_svid = executor_svid
         self.executor_svid_provider = executor_svid_provider
@@ -82,6 +102,12 @@ class PostgresMcpAuthorizationBackend:
         self.policy_version = policy_version
         self.max_revocation_cache_age_seconds = max_revocation_cache_age_seconds
         self.clock = clock or (lambda: datetime.now(UTC))
+        if not isinstance(require_cross_layer_binding, bool):
+            raise TypeError("require_cross_layer_binding must be boolean")
+        self.require_cross_layer_binding = require_cross_layer_binding
+        if not isinstance(pop_audience, str) or not pop_audience:
+            raise ValueError("pop_audience is required")
+        self.pop_audience = pop_audience
 
     @property
     def consumer_id(self) -> str:
@@ -109,6 +135,48 @@ class PostgresMcpAuthorizationBackend:
             raise EnterpriseAuthorizationError("ADAE execution workload SVID has expired")
         if self.executor_svid.audience != (self.executor_svid_audience,):
             raise EnterpriseAuthorizationError("ADAE execution workload SVID audience is invalid")
+
+    def _assert_cross_layer_binding(self, request: McpActionRequest | McpRevocationRequest) -> None:
+        identity = request.cross_layer_identity
+        binding = request.cross_layer_binding
+        if not self.require_cross_layer_binding:
+            return
+        if not isinstance(identity, VerifiedTransportIdentityBinding) or not isinstance(binding, VerifiedCrossLayerBinding):
+            raise _PolicyDenied("cross_layer_identity_required")
+        now = self.clock()
+        if now.tzinfo is None or identity.svid_expires_at <= now.astimezone(UTC):
+            raise _PolicyDenied("cross_layer_identity_expired")
+        if isinstance(request, McpActionRequest):
+            expected_action, expected_resource, expected_audience = request.action, request.resource, request.audience
+        else:
+            terminal = request.delegation_chain[-1].get("payload") if request.delegation_chain else None
+            if not isinstance(terminal, Mapping):
+                raise _PolicyDenied("cross_layer_delegation_chain_invalid")
+            actions, resources, audiences = terminal.get("actions"), terminal.get("resources"), terminal.get("audience")
+            if not all(isinstance(items, list) and items and all(isinstance(item, str) and item for item in items)
+                       for items in (actions, resources, audiences)):
+                raise _PolicyDenied("cross_layer_delegation_chain_invalid")
+            expected_action, expected_resource = min(actions), min(resources)
+            expected_audience = binding.audience
+            if expected_audience not in audiences:
+                raise _PolicyDenied("cross_layer_audience_not_delegated")
+        if (
+            identity.application_principal != request.principal.subject
+            or binding.application_principal != request.principal.subject
+            or identity.transport_peer_spiffe_id != binding.transport_peer_spiffe_id
+            or identity.transport_connection_id != binding.transport_connection_id
+            or identity.relay_policy_id != binding.relay_policy_id
+            or identity.relay_policy_version != binding.relay_policy_version
+            or binding.delegation_chain_digest != request.delegation_digest
+            or binding.action != expected_action
+            or binding.resource != expected_resource
+            or binding.audience != expected_audience
+            or not identity.binding_digest
+            or not binding.binding_digest
+        ):
+            raise _PolicyDenied("cross_layer_identity_binding_mismatch")
+        if not identity.svid_audience:
+            raise _PolicyDenied("cross_layer_svid_evidence_incomplete")
 
     async def _load_principal_policy(self, principal: McpPrincipal) -> dict[str, Any]:
         policy = await self.ledger.get_principal_policy(
@@ -150,7 +218,7 @@ class PostgresMcpAuthorizationBackend:
         action: str,
         resource: str,
         audience: str,
-    ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, Any], dict[str, Any]]:
+    ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, Any], dict[str, Any], Mapping]:
         root_payload = chain[0].get("payload")
         terminal_payload = chain[-1].get("payload")
         if not isinstance(root_payload, Mapping) or not isinstance(terminal_payload, Mapping):
@@ -182,7 +250,7 @@ class PostgresMcpAuthorizationBackend:
         digests = tuple(delegation_digest(envelope) for envelope in chain)
         if len(digests) != len(verified_ids):
             raise EnterpriseAuthorizationError("delegation verifier returned an unexpected chain length")
-        return verified_ids, digests, policy, dict(terminal_payload)
+        return verified_ids, digests, policy, dict(terminal_payload), root_keys
 
     async def _freshness(self, tenant_id: str):
         self._assert_executor_identity_current()
@@ -220,6 +288,18 @@ class PostgresMcpAuthorizationBackend:
             "svid_key_id": self.executor_svid.key_id,
             "svid_jti": self.executor_svid.jwt_id,
         }
+        cross_layer_identity = request.cross_layer_identity
+        cross_layer_binding = request.cross_layer_binding
+        if (cross_layer_identity is None) != (cross_layer_binding is None):
+            raise EnterpriseAuthorizationError("cross-layer receipt identity and delegation binding must be supplied together")
+        if cross_layer_binding is not None and (
+            cross_layer_binding.application_principal != request.principal.subject
+            or cross_layer_identity.application_principal != request.principal.subject
+            or cross_layer_binding.transport_peer_spiffe_id != cross_layer_identity.transport_peer_spiffe_id
+            or cross_layer_binding.delegation_chain_digest != request.delegation_digest
+            or cross_layer_identity.binding_digest == ""
+        ):
+            raise EnterpriseAuthorizationError("cross-layer receipt binding does not match the authenticated request")
         result_json = {
             "profile": "adae-mcp-authorization/1",
             "tenant_id": request.principal.tenant_id,
@@ -238,6 +318,42 @@ class PostgresMcpAuthorizationBackend:
             "amount_minor": request.amount_minor,
             "currency": request.currency or terminal.get("currency"),
             "executor_spiffe_id": self.executor_svid.spiffe_id.value,
+            "cross_layer_identity": (
+                {
+                    "profile": "adae-transport-identity-binding/1",
+                    "transport_peer_spiffe_id": cross_layer_identity.transport_peer_spiffe_id,
+                    "application_principal": cross_layer_identity.application_principal,
+                    "jwt_id": cross_layer_identity.jwt_id,
+                    "svid_audience": list(cross_layer_identity.svid_audience),
+                    "svid_expires_at": int(cross_layer_identity.svid_expires_at.timestamp()),
+                    "transport_connection_id": cross_layer_identity.transport_connection_id,
+                    "relay_policy_id": cross_layer_identity.relay_policy_id,
+                    "relay_policy_version": cross_layer_identity.relay_policy_version,
+                    "binding_digest": cross_layer_identity.binding_digest,
+                }
+                if cross_layer_identity is not None else None
+            ),
+            "cross_layer_binding": (
+                {
+                    "profile": cross_layer_binding.profile,
+                    "transport_peer_spiffe_id": cross_layer_binding.transport_peer_spiffe_id,
+                    "application_principal": cross_layer_binding.application_principal,
+                    "root_principal": cross_layer_binding.root_principal,
+                    "delegation_ids": list(cross_layer_binding.delegation_ids),
+                    "delegation_chain_digest": cross_layer_binding.delegation_chain_digest,
+                    "svid_jti": cross_layer_binding.svid_jti,
+                    "svid_audience": list(cross_layer_binding.svid_audience),
+                    "transport_connection_id": cross_layer_binding.transport_connection_id,
+                    "relay_policy_id": cross_layer_binding.relay_policy_id,
+                    "relay_policy_version": cross_layer_binding.relay_policy_version,
+                    "audience": cross_layer_binding.audience,
+                    "action": cross_layer_binding.action,
+                    "resource": cross_layer_binding.resource,
+                    "verified_at": cross_layer_binding.verified_at,
+                    "binding_digest": cross_layer_binding.binding_digest,
+                }
+                if cross_layer_binding is not None else None
+            ),
             "parameters": dict(request.parameters or {}),
             "parameters_digest": sha256_json(dict(request.parameters or {})),
         }
@@ -291,6 +407,14 @@ class PostgresMcpAuthorizationBackend:
             "revocation_acknowledged_epoch": acknowledged_epoch,
             "revocation_fresh": fresh,
             "ledger_evidence": dict(evidence or {}),
+            "cross_layer_identity_digest": (
+                request.cross_layer_identity.binding_digest
+                if request.cross_layer_identity is not None else None
+            ),
+            "cross_layer_binding_digest": (
+                request.cross_layer_binding.binding_digest
+                if request.cross_layer_binding is not None else None
+            ),
         }
         return McpAuthorizationDecision(
             allowed=allowed,
@@ -313,6 +437,7 @@ class PostgresMcpAuthorizationBackend:
 
     async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
         try:
+            self._assert_cross_layer_binding(request)
             await self._refresh_executor_identity()
             if (
                 isinstance(request.amount_minor, bool)
@@ -331,22 +456,59 @@ class PostgresMcpAuthorizationBackend:
                 raise _PolicyDenied("invalid_action_currency")
             if request.amount_minor > 0 and not request.currency:
                 raise _PolicyDenied("action_currency_required")
-            verified_ids, digests, policy, terminal = await self._verify_chain(
+            verified_ids, digests, policy, terminal, root_keys = await self._verify_chain(
                 principal=request.principal,
                 chain=request.delegation_chain,
                 action=request.action,
                 resource=request.resource,
                 audience=request.audience,
             )
+            if not request.delegatee_proof:
+                raise _PolicyDenied("delegatee_proof_required")
+            try:
+                pop = verify_delegatee_proof(
+                    request.delegatee_proof,
+                    delegatee_key=terminal["delegatee_signing_key"],
+                    audience=self.pop_audience,
+                    tenant_id=request.principal.tenant_id,
+                    action={
+                        "action": request.action,
+                        "resource": request.resource,
+                        "audience": request.audience,
+                        "amount_minor": request.amount_minor,
+                        "currency": request.currency,
+                        "parameters": dict(request.parameters or {}),
+                    },
+                    chain_digests=list(digests),
+                    cnf_x5t_s256=request.principal.cnf_x5t_s256,
+                    now=self.clock(),
+                )
+            except CrossLayerBindingError as exc:
+                raise _PolicyDenied("delegatee_proof_invalid") from exc
             chain_currency = terminal.get("currency")
             if request.currency is not None and request.currency != chain_currency:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
             if request.amount_minor > 0 and request.currency != chain_currency:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
+            chain = request.delegation_chain
+            dependencies = _chain_dependencies(chain, root_keys)
+            expiry = min(e["payload"]["expires_at"] for e in chain)
+            proof = None
+            if self.attestation is not None:
+                if not self.executor_svid.issuer_digest:
+                    raise ValueError("verified executor issuer digest required")
+                dependencies.add(self.executor_svid.issuer_digest)
+                proof, deadline, extra = await attest(self.attestation, request, digests, root_keys, self.clock())
+                expiry = min(expiry, deadline)
+                dependencies.update(extra)
             status = await self._freshness(request.principal.tenant_id)
-            revoked = await self.ledger.get_effective_revoked_digests(
+            subjects = sorted(
+                {item.digest for item in chain_revocation_subjects(request.delegation_chain)}
+                | {principal_subject_digest(self.consumer_id)}
+            )
+            revoked = await self.ledger.get_effective_revoked_subjects(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                subject_digests=sorted(set(subjects) | dependencies),
             )
             if revoked:
                 return self._decision(
@@ -356,8 +518,21 @@ class PostgresMcpAuthorizationBackend:
                     current_epoch=status.current_epoch,
                     acknowledged_epoch=status.acknowledged_epoch,
                     fresh=True,
-                    evidence={"revoked_digests": sorted(revoked)},
+                    evidence={"revoked_subjects": sorted(revoked)},
                 )
+            if request.revocation_epoch is None or request.revocation_epoch_observed_at is None:
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason="revocation_epoch_required",
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=True,
+                )
+            epoch_claim = RevocationEpochClaim(
+                epoch=request.revocation_epoch,
+                observed_at=request.revocation_epoch_observed_at,
+            )
             verification, result_digest = self._verification_record(
                 request=request,
                 policy=policy,
@@ -369,6 +544,10 @@ class PostgresMcpAuthorizationBackend:
             parameters = dict(request.parameters or {})
             action_record = {
                 "jti": str(uuid.uuid4()),
+                "expires_at": expiry,
+                "dependency_digests": sorted(dependencies),
+                "attestation": proof,
+                "revocation_checkpoint": {"epoch": status.current_epoch, "event_digest": status.latest_event_digest},
                 "agent_id": request.principal.subject,
                 "delegation_digest": digests[-1],
                 "amount_minor": request.amount_minor,
@@ -382,26 +561,28 @@ class PostgresMcpAuthorizationBackend:
                 "parameters": parameters,
                 "parameters_digest": sha256_json(parameters),
             }
-            delegation_records = []
-            for envelope, digest in zip(request.delegation_chain, digests, strict=True):
-                body = envelope["payload"]
-                delegation_records.append(
-                    {
-                        "delegation_digest": digest,
-                        "max_calls": body["max_calls"],
-                        "max_spend_minor": body["max_spend_minor"],
-                        "currency": body["currency"],
-                    }
-                )
+            verification["request_binding"] = {
+                "profile": "adae-request-binding/1",
+                "pop_method": "delegatee-jws",
+                "pop_jti": pop["jti"],
+                "token_cnf_x5t_s256": request.principal.cnf_x5t_s256,
+                "application_principal": terminal["delegatee"],
+            }
+            extra_subjects = [principal_subject_digest(self.consumer_id)]
+            if request.cross_layer_identity is not None:
+                extra_subjects.append(principal_subject_digest(request.cross_layer_identity.transport_peer_spiffe_id))
             receipt = await self.ledger.consume_authorized_action(
                 tenant_id=request.principal.tenant_id,
-                nonce=uuid.uuid4().hex,
-                nonce_expires_at=self.clock() + timedelta(minutes=5),
+                nonce="pop:" + pop["jti"],
+                nonce_expires_at=datetime.fromtimestamp(pop["exp"], tz=UTC) + timedelta(seconds=1),
                 action=action_record,
-                delegations=delegation_records,
+                delegation_chain=list(request.delegation_chain),
                 consumer_id=self.consumer_id,
-                revoked_digests=list(digests),
                 verification=verification,
+                epoch_claim=epoch_claim,
+                extra_subjects=tuple(set(extra_subjects) | dependencies),
+                now=self.clock(),
+                liability_statements=request.liability_statements,
             )
             return self._decision(
                 request,
@@ -416,9 +597,17 @@ class PostgresMcpAuthorizationBackend:
             )
         except _PolicyDenied as exc:
             return self._decision(request, allowed=False, reason=str(exc))
+        except ReplayDetected:
+            return self._decision(request, allowed=False, reason="replay_detected")
         except (DelegationChainError, ValueError):
             return self._decision(request, allowed=False, reason="invalid_or_unauthorized_delegation")
-        except (LedgerRejected, RevocationFreshnessError):
+        except (LedgerRejected, RevocationFreshnessError) as exc:
+            ledger_reason = getattr(exc, "reason", None)
+            reason = (
+                ledger_reason
+                if isinstance(ledger_reason, str) and ledger_reason not in {"ledger_rejected"}
+                else "revocation_or_atomic_ledger_rejection"
+            )
             try:
                 status = await self.ledger.get_revocation_freshness(
                     tenant_id=request.principal.tenant_id,
@@ -427,7 +616,7 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                     current_epoch=status.current_epoch,
                     acknowledged_epoch=status.acknowledged_epoch,
                     fresh=False,
@@ -436,12 +625,13 @@ class PostgresMcpAuthorizationBackend:
                 return self._decision(
                     request,
                     allowed=False,
-                    reason="revocation_or_atomic_ledger_rejection",
+                    reason=reason,
                 )
 
     async def check_revocation(self, request: McpRevocationRequest) -> McpRevocationStatus:
         now = self.clock()
         try:
+            self._assert_cross_layer_binding(request)
             await self._refresh_executor_identity()
             terminal = request.delegation_chain[-1]["payload"]
             actions = terminal.get("actions")
@@ -451,18 +641,39 @@ class PostgresMcpAuthorizationBackend:
                 raise _PolicyDenied("invalid_delegation_chain")
             action = min(actions)
             resource = min(resources)
-            audience = min(audiences)
-            _verified_ids, digests, _policy, _terminal = await self._verify_chain(
+            audience = (
+                request.cross_layer_binding.audience
+                if request.cross_layer_binding is not None else min(audiences)
+            )
+            if audience not in audiences:
+                raise _PolicyDenied("cross_layer_audience_not_delegated")
+            _verified_ids, digests, _policy, _terminal, root_keys = await self._verify_chain(
                 principal=request.principal,
                 chain=request.delegation_chain,
                 action=action,
                 resource=resource,
                 audience=audience,
             )
+            chain = request.delegation_chain
+            dependencies = _chain_dependencies(chain, root_keys)
+            if self.attestation is not None:
+                if not self.executor_svid.issuer_digest:
+                    raise ValueError("verified executor issuer digest required")
+                dependencies.add(self.executor_svid.issuer_digest)
+                access = McpActionRequest(
+                    principal=request.principal, action=action, resource=resource, audience=audience,
+                    delegation_chain=chain, delegation_digest=request.delegation_digest, request_id=request.request_id)
+                _, _, extra = await attest(self.attestation, access, digests, root_keys, now)
+                dependencies.update(extra)
             status = await self._freshness(request.principal.tenant_id)
-            revoked = await self.ledger.get_effective_revoked_digests(
+            subjects = {item.digest for item in chain_revocation_subjects(request.delegation_chain)}
+            subjects.update(digests)
+            subjects.add(principal_subject_digest(self.consumer_id))
+            if request.cross_layer_identity is not None:
+                subjects.add(principal_subject_digest(request.cross_layer_identity.transport_peer_spiffe_id))
+            revoked = await self.ledger.get_effective_revoked_subjects(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                subject_digests=sorted(subjects | dependencies),
             )
             return McpRevocationStatus(
                 tenant_id=request.principal.tenant_id,

@@ -1,0 +1,133 @@
+{
+  "benchmark_report_version": "1.0",
+  "suites": [
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process verifier; no network",
+        "label": "ADAE local reference verifier",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 51,
+      "cases_per_run": 17,
+      "latency_ms_across_all_cases": {
+        "max": 0.682,
+        "mean": 0.172,
+        "min": 0.009,
+        "p50": 0.158,
+        "p95": 0.494,
+        "p99": 0.682
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 51
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b877d63a6d25e1a537e9a6e2f791089821724e7813f880a05e44d4df6d2ee7c5",
+      "suite_id": "adae.cross-layer-binding.v1",
+      "target": "ADAE local reference verifier",
+      "whole_run_duration_ms": {
+        "mean": 3.079,
+        "p50": 2.725,
+        "p95": 3.995
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process verifier; no network",
+        "label": "ADAE local reference verifier",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 87,
+      "cases_per_run": 29,
+      "latency_ms_across_all_cases": {
+        "max": 0.981,
+        "mean": 0.306,
+        "min": 0.003,
+        "p50": 0.336,
+        "p95": 0.603,
+        "p99": 0.981
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 87
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "2eb5ab58709fa3cce6a88bf185a018a842bdacfb1c15c8dd0094c8a8eccaacae",
+      "suite_id": "adae.delegation-chain.v1",
+      "target": "ADAE local reference verifier",
+      "whole_run_duration_ms": {
+        "mean": 9.073,
+        "p50": 8.069,
+        "p95": 11.386
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process verifier; no network",
+        "label": "ADAE local reference verifier",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 105,
+      "cases_per_run": 35,
+      "latency_ms_across_all_cases": {
+        "max": 1.104,
+        "mean": 0.095,
+        "min": 0.003,
+        "p50": 0.03,
+        "p95": 0.218,
+        "p99": 0.806
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 105
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "f98c04fccaf422d248adb311e0f9ee6711e16cdaddbd651389c1312b550633d5",
+      "suite_id": "adae.revocation-freshness.v1",
+      "target": "ADAE local reference verifier",
+      "whole_run_duration_ms": {
+        "mean": 3.512,
+        "p50": 3.08,
+        "p95": 4.498
+      }
+    },
+    {
+      "benchmark_context": {
+        "environment": "fresh PostgreSQL 17.12 + local in-process verifier; no network",
+        "label": "ADAE local reference verifier",
+        "region": "local-disposable",
+        "version": "0.20.0"
+      },
+      "cases_measured": 66,
+      "cases_per_run": 22,
+      "latency_ms_across_all_cases": {
+        "max": 0.711,
+        "mean": 0.146,
+        "min": 0.003,
+        "p50": 0.121,
+        "p95": 0.375,
+        "p99": 0.711
+      },
+      "outcomes_across_runs": {
+        "error": 0,
+        "fail": 0,
+        "pass": 66
+      },
+      "repetitions": 3,
+      "suite_corpus_sha256": "b711a107ce9979202f11b2247a7a92c6c97480b33c5447798175e72e4534fd01",
+      "suite_id": "adae.spiffe-jwt-svid.v1",
+      "target": "ADAE local reference verifier",
+      "whole_run_duration_ms": {
+        "mean": 3.456,
+        "p50": 3.858,
+        "p95": 4.013
+      }
+    }
+  ]
+}

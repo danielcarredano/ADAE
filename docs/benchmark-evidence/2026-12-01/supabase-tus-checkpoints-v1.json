@@ -1,0 +1,84 @@
+{
+  "bucket": "adae-backup-archive",
+  "clean_postgres_bootstrap": {
+    "client_facing_policies": 32,
+    "functions": 37,
+    "postgres_version": "17.12",
+    "private_checkpoint_table_has_no_client_policy": true,
+    "public_tables": 33,
+    "result": "passed",
+    "rls_enabled_tables": 33
+  },
+  "durability_contract": {
+    "additional_data_binds_tenant_bucket_key_digest_and_size": true,
+    "cross_origin_redirects_disabled_for_tus": true,
+    "cross_origin_session_url_rejected_before_network": true,
+    "lease_default_seconds": 300,
+    "monotonic_fencing_token": true,
+    "offset_persisted_after_each_chunk": true,
+    "remote_head_reconciliation_after_lost_response": true,
+    "same_origin_https_enforced": true,
+    "session_expiry_recorded_before_provider_maximum": true,
+    "session_url_encryption": "AES-256-GCM",
+    "tus_chunk_bytes": 6291456,
+    "url_nonce_bytes": 12
+  },
+  "evidence_version": "1.0",
+  "executed_at": "2026-12-01T23:41:07Z",
+  "focused_tests": {
+    "failed": 0,
+    "includes_real_postgres_checkpoint_integration": true,
+    "passed": 50,
+    "skipped": 0
+  },
+  "full_adae_suite": {
+    "database": "fresh_disposable_postgres_17_12",
+    "duration_seconds": 49.6,
+    "failed": 0,
+    "passed": 404,
+    "postgres_version": "17.12",
+    "skipped": 0
+  },
+  "hosted_data_transfer": {
+    "hosted_postgres_restore": "not_run",
+    "pitr_objects_downloaded": 0,
+    "pitr_objects_uploaded": 0,
+    "tus_sessions_created": 0
+  },
+  "hosted_migration": {
+    "anon_access": false,
+    "applied": true,
+    "authenticated_access": false,
+    "checkpoint_row_count": 0,
+    "client_policy_count": 0,
+    "name": "adae_tus_upload_checkpoints_v1",
+    "rls_enabled": true,
+    "rls_forced": true,
+    "row_count_after_migration": 0,
+    "service_role_bypassrls": true,
+    "service_role_delete": false,
+    "service_role_insert": true,
+    "service_role_select": true,
+    "service_role_update": true,
+    "table": "public.ada_tus_upload_checkpoints",
+    "temporary_storage_policies_remaining": 0,
+    "version": "20261201233434"
+  },
+  "limitations": [
+    "No hosted TUS transfer or hosted PITR restore was performed.",
+    "Checkpoint AES key rotation and multi-key decryption are not implemented; preserve the configured key while active sessions exist.",
+    "A worker crash after TUS session creation but before URL persistence may orphan the provider session until its expiry.",
+    "No checkpoint garbage collection, independent replication, retention/legal hold, or object lock/WORM is implemented.",
+    "Supabase Storage does not provide native S3 versioning or object lock."
+  ],
+  "milestone": "supabase-durable-tus-checkpoints-v1",
+  "provider": "Supabase Storage",
+  "quality_gates": {
+    "compileall_src_tests_scripts": "passed",
+    "git_diff_check": "passed",
+    "json_evidence_validation": "passed",
+    "migration_mirror": "exact",
+    "ruff_repository": "passed"
+  },
+  "result": "passed_durable_checkpoint_tests_hosted_schema_verified_no_hosted_tus_transfer"
+}

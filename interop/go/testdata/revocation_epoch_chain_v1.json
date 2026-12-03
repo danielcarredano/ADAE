@@ -1,0 +1,687 @@
+{
+  "cases": [
+    {
+      "expected_decision": "accept",
+      "expected_result": {
+        "chain_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "current_epoch": 0,
+        "event_count": 0,
+        "head_digest": null,
+        "tenant_id": "tenant-1"
+      },
+      "id": "EPOCH-001",
+      "input": {
+        "epochs": [],
+        "events": [],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "accept",
+      "expected_result": {
+        "chain_digest": "10c48a2084196dae323f270c86ba435e3128e6bf4b8ba4d84fd50160f36d80bc",
+        "current_epoch": 1,
+        "event_count": 1,
+        "head_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+        "tenant_id": "tenant-1"
+      },
+      "id": "EPOCH-002",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "accept",
+      "expected_result": {
+        "chain_digest": "ab4afb45862eff11411c226fad85fad004484294b1f19e333a17e80dc6540fc7",
+        "current_epoch": 3,
+        "event_count": 3,
+        "head_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+        "tenant_id": "tenant-1"
+      },
+      "id": "EPOCH-003",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-004",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 4,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 4,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-005",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-006",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-007",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-008",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-009",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 4,
+            "event_digest": "c8dee78f8c7b466c881847accc196998bad00e2b96c5ef913dfbe454d3807c96",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-010",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-011",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-2"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-012",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-2"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-013",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-014",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "not-a-digest",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-015",
+      "input": {
+        "epochs": [
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    },
+    {
+      "expected_decision": "reject",
+      "expected_result": null,
+      "id": "EPOCH-016",
+      "input": {
+        "epochs": [
+          {
+            "epoch": true,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "previous_epoch_digest": null,
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "previous_epoch_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "previous_epoch_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "events": [
+          {
+            "epoch": 1,
+            "event_digest": "a63c8d58db8f8dee4cfa574e5164d9cb78b6142f98e86d54981ec046a2c9e724",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 2,
+            "event_digest": "bd5ba1004e4a5de38292bde427b241f713b1f72d4b04429304cf4dbb0bc8a831",
+            "tenant_id": "tenant-1"
+          },
+          {
+            "epoch": 3,
+            "event_digest": "4dd548e3049e4cf9d8323c798969e9d87249c233dc800b0fe8fa3822f36c5452",
+            "tenant_id": "tenant-1"
+          }
+        ],
+        "tenant_id": "tenant-1"
+      }
+    }
+  ],
+  "protocol": "adae-conformance/revocation-epoch-chain/1",
+  "suite_id": "adae.revocation-epoch-chain.v1"
+}

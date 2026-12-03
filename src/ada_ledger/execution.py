@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from .binding import VerifiedTransportIdentityBinding
 from .canonical_json import sha256_json
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
 from .mcp_server import ADAE_SCOPE_EXECUTE, McpPrincipal
@@ -169,7 +170,10 @@ class ExecutionGateway:
         executor_svid_audience: str,
         adapters: list[ExecutionAdapter],
         executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
+        attestation=None,
         clock: Any | None = None,
+        require_cross_layer_binding: bool = False,
+        replay_guard: Any | None = None,
     ) -> None:
         if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
             raise TypeError("executor_svid must be obtained from the host SPIFFE JWT-SVID verifier")
@@ -182,12 +186,19 @@ class ExecutionGateway:
             raise TypeError("ledger does not implement the execution claim contract")
         if not adapters or len({item.action_name for item in adapters}) != len(adapters):
             raise ValueError("execution adapters must be non-empty with unique action names")
+        self.attestation = attestation
         self.ledger = ledger
         self.executor_svid = executor_svid
         self.executor_svid_provider = executor_svid_provider
         self.executor_svid_audience = executor_svid_audience
         self.adapters = {item.action_name: item for item in adapters}
         self.clock = clock or (lambda: datetime.now(UTC))
+        if not isinstance(require_cross_layer_binding, bool):
+            raise TypeError("require_cross_layer_binding must be boolean")
+        self.require_cross_layer_binding = require_cross_layer_binding
+        if replay_guard is not None and not callable(getattr(replay_guard, "claim_execution", None)):
+            raise TypeError("replay_guard must implement claim_execution")
+        self.replay_guard = replay_guard
 
     @property
     def executor_id(self) -> str:
@@ -219,6 +230,7 @@ class ExecutionGateway:
         principal: McpPrincipal,
         action_jti: str,
         action_digest: str,
+        cross_layer_identity: VerifiedTransportIdentityBinding | None = None,
     ) -> tuple[ExecutionAdapter, dict[str, Any], dict[str, Any]]:
         action_record = context.get("action_record_json")
         parameters = context.get("parameters_json")
@@ -257,6 +269,23 @@ class ExecutionGateway:
             raise ExecutionDenied("receipt_delegation_chain_incomplete")
         verification_record = dict(verification)
         result_json = verification_record.get("result_json")
+        if self.require_cross_layer_binding:
+            if not isinstance(cross_layer_identity, VerifiedTransportIdentityBinding):
+                raise ExecutionDenied("cross_layer_transport_identity_required")
+            stored_identity = result_json.get("cross_layer_identity") if isinstance(result_json, Mapping) else None
+            stored_binding = result_json.get("cross_layer_binding") if isinstance(result_json, Mapping) else None
+            if not isinstance(stored_identity, Mapping) or not isinstance(stored_binding, Mapping):
+                raise ExecutionDenied("cross_layer_receipt_evidence_missing")
+            if (
+                stored_identity.get("transport_peer_spiffe_id") != cross_layer_identity.transport_peer_spiffe_id
+                or stored_identity.get("application_principal") != principal.subject
+                or stored_binding.get("transport_peer_spiffe_id") != cross_layer_identity.transport_peer_spiffe_id
+                or stored_binding.get("application_principal") != principal.subject
+                or stored_binding.get("delegation_chain_digest") != action.get("delegation_digest")
+                or stored_binding.get("relay_policy_id") != cross_layer_identity.relay_policy_id
+                or stored_binding.get("relay_policy_version") != cross_layer_identity.relay_policy_version
+            ):
+                raise ExecutionDenied("cross_layer_receipt_identity_binding_mismatch")
         if (
             context.get("verification_digest") != sha256_json(verification_record)
             or context.get("evidence_digest") != verification_record.get("result_digest")
@@ -286,13 +315,23 @@ class ExecutionGateway:
         principal: McpPrincipal,
         action_jti: str,
         action_digest: str,
+        cross_layer_identity: VerifiedTransportIdentityBinding | None = None,
     ) -> ExecutionOutcome:
         if ADAE_SCOPE_EXECUTE not in principal.scopes:
             raise ExecutionDenied("missing_execute_scope")
         if not isinstance(action_jti, str) or not action_jti or not re.fullmatch(r"[a-f0-9]{64}", action_digest):
             raise ExecutionDenied("invalid_receipt_reference")
         await self._refresh_workload_identity()
+        peer_args = {}
+        if self.attestation is not None:
+            peer = await self.attestation.peer(principal)
+            peer.check(principal.subject, self.clock())
+            if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
+                raise ExecutionDenied("verified peer and executor issuer digests required")
+            peer_args = {"request_peer": peer.spiffe_id, "peer_dependencies": [*peer.dependency_digests, peer.svid.issuer_digest, self.executor_svid.issuer_digest],
+                         "peer_expires_at": int(peer.svid.expires_at.timestamp())}
         claim = await self.ledger.claim_action_execution(
+            **peer_args,
             tenant_id=principal.tenant_id,
             action_jti=action_jti,
             action_digest=action_digest,
@@ -320,6 +359,7 @@ class ExecutionGateway:
             adapter, action, parameters = self._verify_receipt_context(
                 context=context, principal=principal,
                 action_jti=action_jti, action_digest=action_digest,
+                cross_layer_identity=cross_layer_identity,
             )
         except (ExecutionDenied, TypeError, ValueError, KeyError, AttributeError):
             result = {"status": "failed", "reason_code": "receipt_verification_failed"}
@@ -333,8 +373,69 @@ class ExecutionGateway:
                 result=result, result_digest=sha256_json(result),
                 event_digest=str(completed["event_digest"]),
             )
+        if self.replay_guard is not None:
+            try:
+                await self.replay_guard.claim_execution(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    delegation_digest=str(action["delegation_digest"]),
+                    delegation_digests=list(context["delegation_digests"]),
+                    attempt_id=attempt_id,
+                    principal_subject=principal.subject,
+                    oauth_client_id=principal.client_id,
+                    executor_id=self.executor_id,
+                )
+            except Exception:  # noqa: BLE001 - replay coordinator failure must fail closed before effects
+                result = {"status": "failed", "reason_code": "distributed_replay_claim_rejected"}
+                completed = await self.ledger.complete_action_execution(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    status="failed",
+                    result=result,
+                    failure_code="distributed_replay_claim_rejected",
+                )
+                return ExecutionOutcome(
+                    status="failed",
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    attempt_id=attempt_id,
+                    idempotency_key=idempotency_key,
+                    result=result,
+                    result_digest=str(completed.get("result_digest") or sha256_json(result)),
+                    event_digest=str(completed["event_digest"]),
+                )
         try:
+            # Revalidate identity after the durable claim but before entering the
+            # adapter call. Failure here is known to precede the external effect,
+            # so it must not be mislabeled as an indeterminate provider outcome.
             await self._refresh_workload_identity()
+            if self.attestation is not None or "expires_at" in action:
+                deadlines = [action.get("expires_at")]
+                if self.attestation is not None:
+                    deadlines.append(peer_args.get("peer_expires_at"))
+                if any(type(d) is not int or self.clock().timestamp() >= d for d in deadlines):
+                    raise ExecutionDenied("execution_authority_expired")
+        except Exception:  # noqa: BLE001 - no adapter call has started at this point
+            result = {"status": "failed", "reason_code": "executor_identity_revalidation_failed"}
+            completed = await self.ledger.complete_action_execution(
+                tenant_id=principal.tenant_id,
+                action_jti=action_jti,
+                status="failed",
+                result=result,
+                failure_code="executor_identity_revalidation_failed",
+            )
+            return ExecutionOutcome(
+                status="failed",
+                action_jti=action_jti,
+                action_digest=action_digest,
+                attempt_id=attempt_id,
+                idempotency_key=idempotency_key,
+                result=result,
+                result_digest=str(completed["result_digest"]),
+                event_digest=str(completed["event_digest"]),
+            )
+        try:
             downstream_result = await adapter.execute(
                 resource=str(action["resource"]),
                 parameters=parameters,

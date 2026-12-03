@@ -1,0 +1,69 @@
+{
+  "crl_revocation": {
+    "crl_distribution": "PemFileX509CrlProvider external protected-file feed",
+    "crl_issuer_matches_server_svid_issuer": true,
+    "crl_number": 2,
+    "crl_sha256": "832d5fd41bc9b06726975944b374d22eb5d7630c4ee36de0d225f11694e757c5",
+    "crl_signature_verified": true,
+    "http_request_reached_server": false,
+    "outbound_rejected_during_tls_handshake": true,
+    "revoked_server_svid_serial": "53424494471973545175657507051598368507",
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "status": "passed",
+    "workload_api_crl_count": 0
+  },
+  "disposable_lab": {
+    "client_process_uid": 2202,
+    "client_selector": "unix:uid:2202",
+    "release_asset_sha256": "7bcf5e167151a1fc58293768462b44e155ba8784214582aefa6adf18c633d1d5",
+    "server_process_uid": 2201,
+    "server_selector": "unix:uid:2201",
+    "spire_version": "1.16.0",
+    "trust_domain": "example.org"
+  },
+  "generated_at": "2026-12-01T19:00:36Z",
+  "identities": {
+    "after_ca_activation": {
+      "client_svid_changed": true,
+      "client_svid_sha256": "81d4a412d03c35b160edef17ab5dee3930faf0ae07e72f4d240df548c4737cc4",
+      "mutual_tls_http_status": 200,
+      "server_svid_changed": true,
+      "server_svid_serial": "131210447861902069351976804806230255040",
+      "status": "passed"
+    },
+    "after_old_ca_revocation_and_node_reattestation": {
+      "client_svid_sha256": "9d2a66b3fc98eaa9477aad9a4a83ad7e1c23f8b6343b75711736f8f8cc2884bb",
+      "client_verified_server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "mutual_tls_http_status": 200,
+      "node_rebootstrap_performed": true,
+      "old_ca_tainted_then_revoked": true,
+      "server_svid_serial": "53424494471973545175657507051598368507",
+      "server_verified_client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "status": "passed",
+      "trust_bundle_root_count": 1
+    },
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "pre_rotation": {
+      "client_svid_sha256": "771805cebc7ef2a0fd9e66b65388339f36773692acecf4728c2660886030c437",
+      "mutual_tls_http_status": 200,
+      "server_svid_serial": "247085861248794538120484333473759659928",
+      "status": "passed"
+    },
+    "server_and_client_are_distinct": true,
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server"
+  },
+  "provider_interop": {
+    "corpus_sha256": "a7e6695e5db444772992f79316b23be436ce86bd2880d3d288dafa2426887448",
+    "execution_mode": "plan-only",
+    "live_vendor_results": "not-run",
+    "plan_artifact": "provider-interop-plan-v1.json",
+    "providers": [
+      "aembit",
+      "aws-bedrock-agentcore",
+      "google-cloud-wif",
+      "microsoft-entra"
+    ],
+    "scenario_count_per_provider": 11
+  },
+  "schema_version": "adae.live-spire-outbound-evidence.v1"
+}

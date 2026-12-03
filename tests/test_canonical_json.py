@@ -131,3 +131,14 @@ def test_sha256_is_over_exact_canonical_utf8_bytes():
     assert sha256_json_text('{"a":"é","z":1}') == expected
     assert canonicalize_json_text(b'{"z":1,"a":"\xc3\xa9"}') == b'{"a":"\xc3\xa9","z":1}'
 
+
+
+
+def test_large_json_integer_tokens_follow_jcs_binary64_number_semantics():
+    # JCS parses JSON numbers as IEEE-754 binary64. This is distinct from
+    # canonicalize_json(Python int), which rejects lossy integer values so
+    # callers cannot accidentally hash an imprecise Python integer.
+    canonical = canonicalize_json_text('{"n":62298199676298890}')
+    assert canonical == b'{"n":62298199676298890}'
+    assert canonicalize_json_text(canonical) == canonical
+    assert canonicalize_json_text('{"n":9007199254740993}') == b'{"n":9007199254740992}'

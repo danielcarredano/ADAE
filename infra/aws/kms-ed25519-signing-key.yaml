@@ -1,0 +1,112 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ADAE Ed25519 signing key (AWS KMS, ECC_NIST_EDWARDS25519, SIGN_VERIFY) with a
+  least-privilege key policy for ada_ledger.aws_kms.KmsEd25519Signer.
+  NOT deployed by the ADAE package. KMS keys and API calls are billable.
+  Deploy the stack while acting as KeyAdminRoleArn: the policy has no account-root
+  statement (IAM policies cannot widen access), so KMS's lockout safety check
+  requires the creating principal to be the key administrator.
+
+Parameters:
+  KeyAdminRoleArn:
+    Type: String
+    Description: IAM role that administers the key (policy, tags, disable, schedule deletion). It cannot sign.
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$"
+  SignerRoleArn:
+    Type: String
+    Description: IAM role of the ADAE workload that signs (kms:Sign with ED25519_SHA_512 / RAW only).
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$"
+  VerifierRoleArn:
+    Type: String
+    Default: ""
+    Description: Optional IAM role allowed to read the public key (kms:GetPublicKey / DescribeKey). Leave empty for none.
+  AliasName:
+    Type: String
+    Default: alias/adae-ed25519-signing
+    AllowedPattern: "^alias/[a-zA-Z0-9/_-]+$"
+    Description: KMS alias. Use a new alias per rotated key generation if you prefer immutable names.
+  PendingWindowInDays:
+    Type: Number
+    Default: 30
+    MinValue: 7
+    MaxValue: 30
+
+Conditions:
+  HasVerifier: !Not [!Equals [!Ref VerifierRoleArn, ""]]
+
+Resources:
+  SigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: ADAE Ed25519 signing key (pure Ed25519, ED25519_SHA_512 with MessageType RAW)
+      KeySpec: ECC_NIST_EDWARDS25519
+      KeyUsage: SIGN_VERIFY
+      Enabled: true
+      MultiRegion: false
+      PendingWindowInDays: !Ref PendingWindowInDays
+      # Asymmetric keys do not support automatic rotation. Rotate by creating a new key with a
+      # new kid and onboarding it as a trust anchor; see README "AWS KMS Ed25519 signing".
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: KeyAdministrationWithoutUse
+            Effect: Allow
+            Principal: {AWS: !Ref KeyAdminRoleArn}
+            Action:
+              - kms:DescribeKey
+              - kms:GetKeyPolicy
+              - kms:PutKeyPolicy
+              - kms:ListResourceTags
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:UpdateKeyDescription
+              - kms:EnableKey
+              - kms:DisableKey
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+              - kms:GetPublicKey
+            Resource: "*"
+          - Sid: SignPureEd25519Only
+            Effect: Allow
+            Principal: {AWS: !Ref SignerRoleArn}
+            Action: kms:Sign
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:SigningAlgorithm: ED25519_SHA_512
+                kms:MessageType: RAW
+          - Sid: SignerReadsKeyMetadata
+            Effect: Allow
+            Principal: {AWS: !Ref SignerRoleArn}
+            Action:
+              - kms:DescribeKey
+              - kms:GetPublicKey
+            Resource: "*"
+          - !If
+            - HasVerifier
+            - Sid: VerifierReadsPublicKey
+              Effect: Allow
+              Principal: {AWS: !Ref VerifierRoleArn}
+              Action:
+                - kms:DescribeKey
+                - kms:GetPublicKey
+              Resource: "*"
+            - !Ref AWS::NoValue
+      Tags:
+        - {Key: project, Value: adae}
+        - {Key: purpose, Value: ed25519-signing}
+
+  SigningKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Ref AliasName
+      TargetKeyId: !Ref SigningKey
+
+Outputs:
+  KeyArn:
+    Description: Pass to KmsEd25519Signer. Do not use the ARN as the public JWK kid (it reveals the account ID).
+    Value: !GetAtt SigningKey.Arn
+  AliasName:
+    Value: !Ref SigningKeyAlias

@@ -1,0 +1,311 @@
+{
+  "artifacts": [
+    {
+      "bytes": 14765,
+      "path": "adae-021-conformance-report.json",
+      "sha256": "9adf9ef950bb64e004b33fa8393d6aa985d63d7accfb9ecb2234d34daf3ffe0c"
+    },
+    {
+      "bytes": 5428,
+      "path": "benchmark/benchmark-summary.json",
+      "sha256": "e97e98bf3870d1c1a1eb507f4645022ea683d8485ec50619220c158741c64416"
+    },
+    {
+      "bytes": 7727,
+      "path": "benchmark/cross-layer-binding-run-1.json",
+      "sha256": "0bb3d5b978b51034f9dac8682b303ac31da6b3db2a9ec26c4f13d4a95b9d1111"
+    },
+    {
+      "bytes": 1349,
+      "path": "benchmark/cross-layer-binding-run-1.xml",
+      "sha256": "7258fc6345ecfc70cdcae3f0e531a37ed2d02f19f5e692b5b3f8a2bd677e37fe"
+    },
+    {
+      "bytes": 7729,
+      "path": "benchmark/cross-layer-binding-run-2.json",
+      "sha256": "9bad93048cac02f476bdfd9be5d980f41ecc2bd3a239b29521cd755157cc20d3"
+    },
+    {
+      "bytes": 1349,
+      "path": "benchmark/cross-layer-binding-run-2.xml",
+      "sha256": "dce30cf93e4611acf571565a56b8538bcd0b9f7e7e764c68ace9e9dbdca18d7a"
+    },
+    {
+      "bytes": 7728,
+      "path": "benchmark/cross-layer-binding-run-3.json",
+      "sha256": "9cf8809bd2228be65cd2ccaed4da1b69a3a2e633caefc780429cc7b5623a6c79"
+    },
+    {
+      "bytes": 1349,
+      "path": "benchmark/cross-layer-binding-run-3.xml",
+      "sha256": "201d98a216ca466ca6a0fcc1583eb116f6775958e83e4f474980aa86046f331c"
+    },
+    {
+      "bytes": 11833,
+      "path": "benchmark/delegation-chain-run-1.json",
+      "sha256": "862a8526f12e45fa507852bb2bfb133f574d8f9b010939efa4ffddcc011d61a0"
+    },
+    {
+      "bytes": 2093,
+      "path": "benchmark/delegation-chain-run-1.xml",
+      "sha256": "3109c8a70ffba8e180f6ce8d4db3b08a56cc69c1f2b137aa9b2e21e222df9a66"
+    },
+    {
+      "bytes": 11836,
+      "path": "benchmark/delegation-chain-run-2.json",
+      "sha256": "6f3a94a139a6a454d2685aecb2ab85e00ae637e808df8fbf552945217a30757e"
+    },
+    {
+      "bytes": 2093,
+      "path": "benchmark/delegation-chain-run-2.xml",
+      "sha256": "e4a35dd7dd97e225f63b9adacbe00803483043f7e3aba061c5b150f537ccc07f"
+    },
+    {
+      "bytes": 11833,
+      "path": "benchmark/delegation-chain-run-3.json",
+      "sha256": "d956a9b7aa27f491b62fe1ff3882ddf1abe0f6ab3b74814ec5e7ab4e92786497"
+    },
+    {
+      "bytes": 2093,
+      "path": "benchmark/delegation-chain-run-3.xml",
+      "sha256": "3bfcec1b31fe221f32b810655048e62ba64c0e66e12d8b634a55666019ad5f3c"
+    },
+    {
+      "bytes": 13371,
+      "path": "benchmark/revocation-event-run-1.json",
+      "sha256": "f597281490369fedd634c32b20f27d0b5e72acdc38e8de1454c0689292842f94"
+    },
+    {
+      "bytes": 2376,
+      "path": "benchmark/revocation-event-run-1.xml",
+      "sha256": "8eaff7abccf6abf29df5b3caabe5fea3347e98cc6dc51fbfb83b93ccbb9331c4"
+    },
+    {
+      "bytes": 13370,
+      "path": "benchmark/revocation-event-run-2.json",
+      "sha256": "abe9dab4919089eb32024d81b9bf67d560c2ae9c697524114b358add98055f10"
+    },
+    {
+      "bytes": 2376,
+      "path": "benchmark/revocation-event-run-2.xml",
+      "sha256": "4bb2524563e9888e3f096ab3c545f47e6a2a0de036fc391143a78015de72aa2a"
+    },
+    {
+      "bytes": 13372,
+      "path": "benchmark/revocation-event-run-3.json",
+      "sha256": "aececc46c9c6d770f02c1055b39e5ce835f8b8540ab478a1753f3fb52549da92"
+    },
+    {
+      "bytes": 2376,
+      "path": "benchmark/revocation-event-run-3.xml",
+      "sha256": "a1e228010e13c98b18d6d540e33f9839e3288416fb33c17a9e5beff5026b7b7c"
+    },
+    {
+      "bytes": 14312,
+      "path": "benchmark/revocation-freshness-run-1.json",
+      "sha256": "df416c9c55f94caa46707e411f811d0e61b0ccf3cf5d595832fe00140f2fbe5d"
+    },
+    {
+      "bytes": 2554,
+      "path": "benchmark/revocation-freshness-run-1.xml",
+      "sha256": "64f4de2595257193d3f60dbbb4019fbb4b0a4fcb13b19fa3720516535832f9f8"
+    },
+    {
+      "bytes": 14312,
+      "path": "benchmark/revocation-freshness-run-2.json",
+      "sha256": "de11c0633c89b5b6ebf0c7f04c49b1426804a6c78a557ef1642b6db9436fe6f7"
+    },
+    {
+      "bytes": 2554,
+      "path": "benchmark/revocation-freshness-run-2.xml",
+      "sha256": "f31a34df12ad2d6e6f080015275dfce3d95cede2110a30b14105ebb7d7e354a8"
+    },
+    {
+      "bytes": 14310,
+      "path": "benchmark/revocation-freshness-run-3.json",
+      "sha256": "638342ac4d094caea461d04f67388641e2dad71cc3ca8801c55171eb060a8de2"
+    },
+    {
+      "bytes": 2554,
+      "path": "benchmark/revocation-freshness-run-3.xml",
+      "sha256": "98885de82961ba672d0daa59b80f125d98e7b1bffda650d0ca96e48e2f7494ec"
+    },
+    {
+      "bytes": 9276,
+      "path": "benchmark/revocation-request-run-1.json",
+      "sha256": "7d31043e5c9e8018e6b949410eb9dbc5bbaea58f65ba3a35e37a45f2f09cedd2"
+    },
+    {
+      "bytes": 1507,
+      "path": "benchmark/revocation-request-run-1.xml",
+      "sha256": "e242f778c7a0eea6dc255be717dc16eb48f0e17530def7e456af4222d1cc533d"
+    },
+    {
+      "bytes": 9280,
+      "path": "benchmark/revocation-request-run-2.json",
+      "sha256": "3bedb0b2b85cc86bb52ab594b7f28d8723d70c0e026967515b19dfaf8e84b0f9"
+    },
+    {
+      "bytes": 1507,
+      "path": "benchmark/revocation-request-run-2.xml",
+      "sha256": "807042881a390be692c6de8ed8b587db30b58e602f04667b6790fafa9138c39c"
+    },
+    {
+      "bytes": 9279,
+      "path": "benchmark/revocation-request-run-3.json",
+      "sha256": "4029c6046d8797edd366b77da18a8ae1ac46cace8607d8a1a48740b921fac7a9"
+    },
+    {
+      "bytes": 1507,
+      "path": "benchmark/revocation-request-run-3.xml",
+      "sha256": "188eacce0e52e0c76ba52690fa36d89cc20edacbba3038ae5937d8a90b312734"
+    },
+    {
+      "bytes": 8250,
+      "path": "benchmark/spiffe-jwt-svid-run-1.json",
+      "sha256": "83edaeed96291a0e6291fee2fcd9ade218f67f30a085049c480feb0063a2d1c4"
+    },
+    {
+      "bytes": 1600,
+      "path": "benchmark/spiffe-jwt-svid-run-1.xml",
+      "sha256": "066697bd89d263effb2c71b507df8e2baeaeaa752d2f811dba112236bfda920c"
+    },
+    {
+      "bytes": 8249,
+      "path": "benchmark/spiffe-jwt-svid-run-2.json",
+      "sha256": "031c54e37f455a0a65a224ef057492645fac620badec63c49d6f157e220e5c2f"
+    },
+    {
+      "bytes": 1600,
+      "path": "benchmark/spiffe-jwt-svid-run-2.xml",
+      "sha256": "794e596ba9b2571ba00110a86fd457d25fb52af3e706c0eac39098ec43974421"
+    },
+    {
+      "bytes": 8252,
+      "path": "benchmark/spiffe-jwt-svid-run-3.json",
+      "sha256": "40288bb6ff62b774aecac4a30749ef01743effaf58475757cafbe1eb9ff91e65"
+    },
+    {
+      "bytes": 1600,
+      "path": "benchmark/spiffe-jwt-svid-run-3.xml",
+      "sha256": "1116afd77d4dfc1e713357a40369ebc7515df859fffc841478cf228746045ca0"
+    },
+    {
+      "bytes": 63,
+      "path": "logs/conformance-manifest.log",
+      "sha256": "2d85279b0f979ecc1399c25afd736eb3bb341ceb676d60587dcfd3cf185815d2"
+    },
+    {
+      "bytes": 1188,
+      "path": "logs/database-backed-red-team.log",
+      "sha256": "90ecc2a932f8b7550b76614d2352e79bdf903e5d7dcc419c2b4176306010b978"
+    },
+    {
+      "bytes": 65,
+      "path": "logs/delegation-schema.log",
+      "sha256": "6fa7ce0dbd0b8efbbf43e00b1ee511fb577b5d024fc979cb11121cd57c73d030"
+    },
+    {
+      "bytes": 181,
+      "path": "logs/fresh-supabase-layout-integration.log",
+      "sha256": "83025973f768397ce85237a5afa35baca801a23edc5ac920f6cc5e66aeabc916"
+    },
+    {
+      "bytes": 3968,
+      "path": "logs/full-python-postgres-and-reference-conformance.log",
+      "sha256": "3d6e1a129131637dc5b2dbf1f416ec5f90ab907e75fe37377ebd079102e24c2d"
+    },
+    {
+      "bytes": 413,
+      "path": "logs/open-021-protocol-conformance.log",
+      "sha256": "b93f874eaba332c166d6b7ed9fb77dd27b6d8632e3f2a7fd3d1efc989bebcb2b"
+    },
+    {
+      "bytes": 28,
+      "path": "logs/protocol-vector-fingerprints.log",
+      "sha256": "fd89a3d1be7f54e778c3576c278a0ccac373087025ebea7c0157c79e5a9b1409"
+    },
+    {
+      "bytes": 4860,
+      "path": "redteam-report.json",
+      "sha256": "e11c78f3e2ed9b01a48a7edc55b8dfd76ca6611f102998c629c7e306aecf638e"
+    },
+    {
+      "bytes": 13488,
+      "path": "supabase-layout-integration.xml",
+      "sha256": "5db528b49eaffbf67d84139dbc614d6e80a5dcaae9bbd13e790124d845eee49a"
+    }
+  ],
+  "environment": {
+    "cloud_credentials_required": false,
+    "customer_database_used": false,
+    "database_engine": "PostgreSQL",
+    "hosted_services_used": false,
+    "kind": "disposable-docker-compose",
+    "postgres_version_num": 170012
+  },
+  "finished_at": "2026-12-02T20:38:00+00:00",
+  "git_commit": "783bd60bc31b4c1cdbee02906d527175e343e5a9aa1485ccfc0531639cb48a05",
+  "limitations": [
+    "This evaluates the repository reference implementation and local test database; it is not a security certification.",
+    "The optional browser dashboard is an in-memory simulator with fixture identity, not a production host.",
+    "Live customer SPIRE CA rollover/CRL publication and commercial-provider tenant interoperability are not run by this default evaluation."
+  ],
+  "package_version": "0.21.0",
+  "postgres_version_num": 170012,
+  "schema_version": "adae.security-engineer-evaluation/1",
+  "stages": [
+    {
+      "base_database": "postgres",
+      "host": "postgres",
+      "name": "compose-database-preflight",
+      "postgres_version_num": 170012,
+      "status": "passed",
+      "test_database": "adae_eval"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/delegation-schema.log",
+      "name": "delegation-schema",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/conformance-manifest.log",
+      "name": "conformance-manifest",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/protocol-vector-fingerprints.log",
+      "name": "protocol-vector-fingerprints",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/full-python-postgres-and-reference-conformance.log",
+      "name": "full-python-postgres-and-reference-conformance",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/open-021-protocol-conformance.log",
+      "name": "open-021-protocol-conformance",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/fresh-supabase-layout-integration.log",
+      "name": "fresh-supabase-layout-integration",
+      "status": "passed"
+    },
+    {
+      "exit_code": 0,
+      "log": "logs/database-backed-red-team.log",
+      "name": "database-backed-red-team",
+      "status": "passed"
+    }
+  ],
+  "started_at": "2026-12-02T20:36:05+00:00",
+  "status": "passed"
+}
