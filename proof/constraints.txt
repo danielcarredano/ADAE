@@ -11,7 +11,7 @@ http-message-signatures==3.0.0
 http-sf==1.5.0
 httpcore2==2.17.0
 httpx2==2.17.0
-hypothesis==6.151.9
+hypothesis==6.170.24
 idna==3.20
 iniconfig==2.3.1
 jcs==0.3.0
@@ -46,4 +46,4 @@ typing_extensions==4.16.0
 typing-inspection==0.4.5
 urllib3==2.8.0
 uvicorn==0.55.0
-wheel==0.46.3
+wheel==0.48.0

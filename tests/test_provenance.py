@@ -333,3 +333,38 @@ def test_consistency_reference_rejects_forks():
     fork = a[:2] + [leaf_hash({"evil": 1})] + a[3:]
     assert not verify_consistency_proof(old_size=3, new_size=6, old_root_hash=root_from_leaf_hashes(a[:3]),
                                         new_root_hash=root_from_leaf_hashes(fork), proof=consistency_proof(fork, 3))
+
+
+@pytest.mark.parametrize(
+    ("document", "error"),
+    [
+        (b"\xff", "valid UTF-8"),
+        (b'{"profile": "one", "profile": "two"}', "duplicate JSON property"),
+    ],
+)
+def test_provenance_cli_rejects_invalid_json_as_a_structured_error(tmp_path, capsys, document, error):
+    from ada_ledger.provenance_verify import main
+
+    evidence = tmp_path / "evidence.json"
+    evidence.write_bytes(document)
+    key = tmp_path / "public-key.json"
+    signer = LocalEd25519Signer("test")
+    key.write_text(json.dumps(signer.public_jwk()))
+    assert main([str(evidence), "--receipt-key", str(key), "--log-key", verifier_for(signer, "log").vkey()]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["valid"] is False
+    assert error in result["error"]
+
+
+def test_provenance_verifier_rejects_non_object_trust_key():
+    from ada_ledger.provenance_verify import (
+        ProvenanceVerificationError,
+        verify_provenance_evidence,
+    )
+
+    signer = LocalEd25519Signer("test")
+    with pytest.raises(ProvenanceVerificationError, match="receipt_key_not_an_object"):
+        verify_provenance_evidence(
+            {"profile": "adae-provenance-evidence/1", "receipt_key": signer.public_jwk()},
+            receipt_key=[], log_verifier=verifier_for(signer, "log"), witness_verifiers=[], quorum=1,
+        )

@@ -59,7 +59,10 @@ def canonicalize_json(value: Any) -> bytes:
     monetary values should be encoded as strings when they exceed safe JSON-number
     semantics.
     """
-    _validate_json_value(value)
+    try:
+        _validate_json_value(value)
+    except RecursionError as exc:
+        raise CanonicalizationError("JSON nesting exceeds the supported depth") from exc
     try:
         import jcs
         result = jcs.canonicalize(value)
@@ -126,7 +129,10 @@ def parse_json_strict(document: str | bytes) -> Any:
         raise
     except (json.JSONDecodeError, UnicodeError, ValueError, RecursionError) as exc:
         raise CanonicalizationError("document is not valid strict JSON") from exc
-    _validate_json_value(parsed)
+    try:
+        _validate_json_value(parsed)
+    except RecursionError as exc:
+        raise CanonicalizationError("JSON nesting exceeds the supported depth") from exc
     return parsed
 
 

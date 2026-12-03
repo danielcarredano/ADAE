@@ -208,6 +208,7 @@ mkdir -p "$worker_root/scripts" "$worker_root/src" "$worker_root/tests" "$worker
 cp "$repo_root/scripts/check_live_spire_outbound.py" "$worker_root/scripts/check_live_spire_outbound.py"
 cp "$repo_root/scripts/check_live_spire_ca_rotation.py" "$worker_root/scripts/check_live_spire_ca_rotation.py"
 cp "$repo_root/scripts/check_live_spire_durable_revocation.py" "$worker_root/scripts/check_live_spire_durable_revocation.py"
+cp "$repo_root/scripts/live_spire_signed_soak.py" "$worker_root/scripts/"
 cp "$repo_root/tests/adae_testkit.py" "$worker_root/tests/adae_testkit.py"
 cp -a "$repo_root/src/." "$worker_root/src/"
 cp "$repo_root/conformance/vectors/delegation.json" "$worker_root/conformance/vectors/delegation.json"

@@ -44,7 +44,15 @@ The [unified `main` revision 7e1f9047d6cc](https://github.com/shshhsdans-alt/ADA
 
 Reproduce the ledger, offline and parser results with `make proof-pack` (Linux containers, Docker, Git, Bash, Make and Python 3). Its scorecards are in `build/proof-pack/`. This run recorded 31 s of setup and 145.2 s of checks. Timings depend on hardware and caches. The live SPIRE test runs separately in the CI job named `test`; see [the local runner](scripts/run_live_spire_independent_workloads.sh).
 
-**Untested:** spend exhaustion on the same rotating mTLS session, server-wide socket/FD leaks, native SPIRE CRL publication, independently operated witnesses, and external deployments. The database soak uses synthetic workload identity; the mTLS test exercises the PostgreSQL certificate revocation guard.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:079ca96443ef509eb92b8e5e3f6f105f1ff68945309a8454fecc715b7985a8e3 -->
+
+**Combined live soak:** The [live SPIRE runner](scripts/run_live_spire_independent_workloads.sh) now sends signed v4 requests through five existing mTLS connections while the upstream CA rolls over. It checks durable spend exhaustion during root overlap, revokes an ancestor midway through the run, and checks the receipt and per-hop usage totals. The runner reports latency and process FD counts in `ca_rotation.postgres_mtls_traffic`. Fresh-credential handshakes and certificate-triggered connection teardown are checked separately after CA pruning. The earlier measurements above still describe the revision identified in the table.
+
+**Coverage limits:** The combined soak uses a disposable database and a single lab process for both HTTP endpoints. It does not measure SPIRE or PostgreSQL process FD leaks, native SPIRE CRL publication, independently operated witnesses, or external deployments.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

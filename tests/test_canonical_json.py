@@ -142,3 +142,13 @@ def test_large_json_integer_tokens_follow_jcs_binary64_number_semantics():
     assert canonical == b'{"n":62298199676298890}'
     assert canonicalize_json_text(canonical) == canonical
     assert canonicalize_json_text('{"n":9007199254740993}') == b'{"n":9007199254740992}'
+
+
+def test_deep_python_json_raises_canonicalization_error():
+    import sys
+
+    value = []
+    for _ in range(sys.getrecursionlimit()):
+        value = [value]
+    with pytest.raises(CanonicalizationError, match="nesting"):
+        canonicalize_json(value)
