@@ -1,0 +1,117 @@
+{
+  "commit": "7e1f9047d6cc8d74c26bca8c48eff8d459e07bb32b55cc8e0eac352e70ab9fc2",
+  "python": "3.11.18",
+  "packages": {
+    "packaging": "26.4",
+    "wheel": "0.46.3",
+    "agent-delegation-attestation-ledger": "0.21.0",
+    "hypothesis": "6.151.9",
+    "anyio": "4.16.0",
+    "mcp-types": "2.3.0",
+    "cryptography": "51.0.0",
+    "annotated-types": "0.8.0",
+    "pycparser": "3.12",
+    "sse-starlette": "3.7.1",
+    "psycopg-pool": "3.3.3",
+    "pytest-asyncio": "1.5.0",
+    "jcs": "0.3.0",
+    "idna": "3.20",
+    "jsonschema-specifications": "2025.9.1",
+    "charset-normalizer": "3.5.3",
+    "attrs": "26.1.0",
+    "setuptools": "84.2.1",
+    "urllib3": "2.8.0",
+    "typing_extensions": "4.16.0",
+    "iniconfig": "2.3.1",
+    "psycopg-binary": "3.3.9",
+    "pluggy": "1.7.0",
+    "pydantic_core": "2.50.5",
+    "python-multipart": "0.0.34",
+    "referencing": "0.37.0",
+    "pydantic": "2.14.4",
+    "http-message-signatures": "3.0.0",
+    "typing-inspection": "0.4.5",
+    "uvicorn": "0.55.0",
+    "httpcore2": "2.17.0",
+    "click": "8.5.1",
+    "http-sf": "1.5.0",
+    "psycopg": "3.3.9",
+    "cffi": "2.1.1",
+    "truststore": "0.10.5",
+    "pytest": "9.2.0",
+    "jsonschema": "4.26.0",
+    "opentelemetry-api": "1.45.3",
+    "Pygments": "2.21.0",
+    "starlette": "1.10.0",
+    "httpx2": "2.17.0",
+    "sortedcontainers": "2.4.0",
+    "requests": "2.34.2",
+    "PyJWT": "2.15.1",
+    "pip": "26.3",
+    "certifi": "2026.11.20",
+    "rpds-py": "2026.9.1",
+    "h11": "0.16.0",
+    "mcp": "2.3.0"
+  },
+  "setup_seconds": 31,
+  "checks": {
+    "postgres_version": {
+      "status": "pass",
+      "result": "17.12 (Debian 17.12-1.pgdg13+1)"
+    },
+    "conformance": {
+      "status": "pass",
+      "result": null
+    },
+    "ledger_gateway_tests": {
+      "status": "pass",
+      "result": null
+    },
+    "postgres_soak": {
+      "status": "pass",
+      "result": {
+        "revision": "7e1f9047d6cc8d74c26bca8c48eff8d459e07bb32b55cc8e0eac352e70ab9fc2",
+        "role": "service_role",
+        "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+        "requests": 6000,
+        "duration_s": 120.00105212899999,
+        "rate": 49.9995616167603,
+        "counts": {
+          "active": 1500,
+          "limited": 20,
+          "spend_ceiling_exceeded": 2980,
+          "revoked": 1500
+        },
+        "client_fd_delta": 0,
+        "latency_ms": {
+          "p50": 14.594035999976995,
+          "p95": 19.605060000003505,
+          "p99": 26.47000700000035
+        },
+        "scope": "signed v4 acceptance; synthetic workload identity; no mTLS or CA rollover"
+      }
+    },
+    "offline_verification_latency": {
+      "status": "pass",
+      "result": {
+        "p50_ms": 1.893969,
+        "p95_ms": 2.006795,
+        "p99_ms": 2.369602
+      }
+    },
+    "generated_parser_checks": {
+      "status": "pass",
+      "result": {
+        "examples": 10000,
+        "parser_invocations": 60000
+      }
+    }
+  },
+  "untested": [
+    "combined SPIRE/CA rollover, PostgreSQL and revocation soak",
+    "server-side socket/FD leak counts",
+    "CRL faults and SPIRE agent loss",
+    "production X.509/CRL policy fuzzing (pack exercises DER parsing only)"
+  ],
+  "measurement_seconds": 145.185010751
+}

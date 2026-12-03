@@ -1,22 +1,52 @@
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
 
-> **ADAE 0.21.0 open-protocol integration candidate — 2 December 2026.** Licensed under Apache-2.0. This branch integrates the distributed 0.20 runtime with a single server-validated v4 action-acceptance path, scoped cascading revocation, dual-layer identity proof, signed receipts, tamper-evident provenance, and cross-organization responsibility binding. It is an engineering candidate, not a security certification or a customer production release. See [the 0.21 verification record](docs/verification-record-2026-12-02-adae-021-integration-hardening.md) for tested scope and remaining external gates.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f928da1da8d1ef11e3a35cdc47f770ccf7af7f13cedafc95180b5170fb456352 -->
+
+> **ADAE open-source reference implementation · Apache-2.0.** New integrations use the signed v4 acceptance path and the multi-host revocation schema. See [Verification status](#verification-status) for evidence from the unified release and the boundaries of its tests.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This repository contains the Agent Delegation Attestation Engine (ADAE): an open, dual-layer (network + application) multi-hop delegation attestation and cascading-revocation layer with independently verifiable provenance and liability binding. It combines a PostgreSQL-backed acceptance/revocation ledger, MCP authorization gateway, Cloudflare trust coordinator, customer-host runtime, SPIRE JWT/X.509 identity integrations, receipt/transparency evidence, and reference simulators. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bfe6b74d3f85dd60aa3db8980f3406f98e69efa3653efc8c2544ef7067b4df20 -->
+
 ## Quickstart
 
-With Git, Make and Docker Compose installed, clone this repository and run:
+Install Git, Make and Docker with Compose. The first run downloads images and Python packages.
 
 ```sh
+git clone https://github.com/shshhsdans-alt/ADAE.git
+cd ADAE
 make quickstart
 ```
 
-Open <http://127.0.0.1:8765> for the in-memory demo. Compose also creates a disposable PostgreSQL 17 database and applies the baseline and migrations. Demo actions do not spend money or call a cloud provider. Run `make down` to stop the containers.
+Open <http://127.0.0.1:8765> for the in-memory demo. Compose also starts a local PostgreSQL 17 instance and applies the baseline and migrations. The demo simulates actions; it does not use the database for its in-memory ledger or call external payment or cloud services. Press Ctrl-C, then run `make down` to stop the containers and keep the database volume.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c8879878cfa3f32c9a6e7bee59b4973542dc24eefd1d0ccc428cc85a488f69e8 -->
 
 ## Verification status
 
-From a clean checkout, run `make proof-pack` (Docker, Git, Bash, Make and Python 3). It writes `build/proof-pack/scorecard.json` and `scorecard.md` with the tested commit, dependency versions, outcomes and measured latency. The ledger soak and live SPIRE CA rollover are separate checks. A sustained same-request-path mTLS rollover soak, server-wide FD leak measurement, real third-party witnesses and external deployments are **untested**. Reported latencies are measurements for the particular runner.
+The [unified `main` revision 7e1f9047d6cc](https://github.com/shshhsdans-alt/ADAE/commit/7e1f9047d6cc8d74c26bca8c48eff8d459e07bb32b55cc8e0eac352e70ab9fc2) passed [hosted CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47039419904). See the [proof-pack scorecard](docs/verification/7e1f9047d6cc/proof-pack.json) and [SPIRE/PostgreSQL measurements](docs/verification/7e1f9047d6cc/spire-postgres.json) preserved from that run. [Current checks on main](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) may cover later revisions. Separately, [GitHub’s managed Dependency Graph submission](https://github.com/shshhsdans-alt/ADAE/actions/runs/47039424357) returned HTTP 500. The PR Dependency Review and CI dependency audit passed.
+
+| Check | Measured result on that revision |
+|---|---|
+| Signed v4 acceptance, PostgreSQL 17.12 | 6,000 requests in 120.0 s as `service_role`. The 20-unit ceiling admitted 20 and rejected 2,980 excess requests. All 1,500 post-revocation requests were denied. Client FD delta: 0. Acceptance latency p50 / p95 / p99: 14.59 / 19.61 / 26.47 ms. |
+| Live SPIRE CA rollover + PostgreSQL on one mTLS connection | 6,000 accepted requests (5,882 during root overlap) using credentials issued to separate workload UIDs. Certificate revocation closed the connection; a fresh request was denied before the handler. Request latency p50 / p95 / p99: 2.53 / 2.97 / 3.25 ms. |
+| Offline evidence and parsers | Hash consistency and witness-authenticated verification passed with synthetic witness keys in a network-disabled container. 10,000 generated examples exercised 60,000 parser calls. |
+
+Reproduce the ledger, offline and parser results with `make proof-pack` (Linux containers, Docker, Git, Bash, Make and Python 3). Its scorecards are in `build/proof-pack/`. This run recorded 31 s of setup and 145.2 s of checks. Timings depend on hardware and caches. The live SPIRE test runs separately in the CI job named `test`; see [the local runner](scripts/run_live_spire_independent_workloads.sh).
+
+**Untested:** spend exhaustion on the same rotating mTLS session, server-wide socket/FD leaks, native SPIRE CRL publication, independently operated witnesses, and external deployments. The database soak uses synthetic workload identity; the mTLS test exercises the PostgreSQL certificate revocation guard.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Local validation entrypoints
 

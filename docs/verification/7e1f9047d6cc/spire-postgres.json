@@ -1,0 +1,31 @@
+{
+  "commit": "7e1f9047d6cc8d74c26bca8c48eff8d459e07bb32b55cc8e0eac352e70ab9fc2",
+  "run": "https://github.com/shshhsdans-alt/ADAE/actions/runs/47039419904",
+  "status": "passed",
+  "mutual_tls": true,
+  "same_keepalive_socket": true,
+  "traffic": {
+    "accepted": 6000,
+    "during_new_root_overlap": 5882,
+    "latency_ms": {
+      "p50": 2.530959999944571,
+      "p95": 2.972862999968129,
+      "p99": 3.2510210000396
+    },
+    "rate_per_second": 50.00705387333552
+  },
+  "revocation": {
+    "active_connection_closed_immediately": true,
+    "committed_epoch": 1,
+    "fresh_application_request_denied_before_handler": true,
+    "fresh_tls_handshake_after_revocation": true,
+    "protected_application_calls": 6000,
+    "subject_digest": "0ca46c6c25ef744cefa90e37470077fbe851464cdc4619fa2217a78f4e161a36",
+    "subject_type": "x509_certificate_sha256_thumbprint"
+  },
+  "limitations": [
+    "Proves ADAE durable certificate-fingerprint revocation and push teardown with real SPIRE-issued SVIDs.",
+    "Does not prove native SPIRE Workload API CRL publication or TLS-layer CRL rejection; this SPIRE 1.16.0 lab published zero CRLs.",
+    "A fresh TLS handshake succeeds after revocation but ADAE denies the request before protected application code runs."
+  ]
+}

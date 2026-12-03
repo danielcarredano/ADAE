@@ -447,6 +447,34 @@ jobs:
           fail-on-severity: moderate
           comment-summary-in-pr: on-failure
 
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise the documented Quickstart on a fresh volume
+        shell: bash
+        run: |
+          set -euo pipefail
+          make quickstart > "$RUNNER_TEMP/adae-quickstart.log" 2>&1 &
+          pid=$!
+          trap 'make clean' EXIT
+          for i in {1..150}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:8765/api/state -o "$RUNNER_TEMP/adae-state.json" 2>/dev/null; then
+              jq -e 'type == "object"' "$RUNNER_TEMP/adae-state.json"
+              make migrate
+              exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          tail -n 80 "$RUNNER_TEMP/adae-quickstart.log"
+          exit 1
+
   proof-pack:
     runs-on: ubuntu-latest
     timeout-minutes: 10
