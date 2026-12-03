@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "operation": "cascade",
+    "delegation_parents": {
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": null,
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": null
+    },
+    "dependency_index": {
+      "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    "verified_revocations": [
+      {
+        "jti": "revocation-1",
+        "iss": "authority",
+        "tenant_id": "tenant",
+        "subject_type": "issuer_key",
+        "subject_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "reason_code": "retired",
+        "effective_at": 10
+      }
+    ],
+    "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tenant_id": "tenant",
+    "now_epoch": 10
+  },
+  "cases": [
+    {
+      "id": "descendant-of-revoked-key",
+      "input": {},
+      "expected": "deny"
+    },
+    {
+      "id": "unrelated-root",
+      "input": {
+        "target": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "revoked-child-parent-clear",
+      "input": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verified_revocations": [
+          {
+            "jti": "revocation-1",
+            "iss": "authority",
+            "tenant_id": "tenant",
+            "subject_type": "delegation",
+            "subject_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "reason_code": "retired",
+            "effective_at": 10
+          }
+        ]
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "wrong-tenant-event",
+      "input": {
+        "tenant_id": "other"
+      },
+      "expected": "deny"
+    }
+  ]
+}

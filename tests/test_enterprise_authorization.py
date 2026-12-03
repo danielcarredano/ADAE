@@ -490,3 +490,14 @@ async def test_backend_refreshes_verified_executor_svid_for_every_authorization_
     assert status.state == "clear"
     assert provider.calls == 2
     assert backend.executor_svid.jwt_id == "rotated-2"
+
+
+@pytest.mark.asyncio
+async def test_revoked_intermediate_key_denies_descendant_without_revoking_envelope():
+    from ada_ledger.trust import trust_anchor_subject_digest
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    ledger.revoked.add(trust_anchor_subject_digest(chain[1]["payload"]["delegatee_signing_key"])[7:])
+    decision = await make_backend(ledger).authorize_action(action_request(chain))
+    assert not decision.allowed
+    assert not ledger.consume_calls

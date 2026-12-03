@@ -201,3 +201,35 @@ async def test_execution_gateway_rejects_changed_spiiffe_identity_before_receipt
         await demo.execute(demo.payment_jti)
     assert demo.payment_jti not in demo.ledger.attempts
     assert demo.ledger.payment_executor.operation_count == 0
+
+
+def test_verified_witness_inclusion_authenticates_exact_export():
+    from test_transparency import witnesses
+
+    from ada_ledger.evidence import verify_witnessed_evidence
+    from ada_ledger.transparency import create_witness_checkpoint
+
+    bundle = EnterpriseDemo().ledger.export_bundle()
+    signers, trusted = witnesses()
+    checkpoint = create_witness_checkpoint(log_id="execution", records=[bundle], witness_signers=signers)
+    policy = {"trusted_witness_keys": trusted, "min_quorum": 2, "expected_log_id": "execution"}
+    package = {"profile": "adae-witnessed-evidence/1", "bundle": bundle, "checkpoint": checkpoint, "leaf_index": 0, "proof": []}
+    assert verify_witnessed_evidence(package, **policy)["authenticated"]
+    assert not verify_execution_evidence_bundle(bundle)["authenticated"]
+    package["bundle"] = EnterpriseDemo().ledger.export_bundle()
+    with pytest.raises(EvidenceVerificationError, match="not_in_witnessed"):
+        verify_witnessed_evidence(package, **policy)
+
+
+@pytest.mark.asyncio
+async def test_delegation_deadline_enforced_before_side_effect():
+    from datetime import UTC, datetime
+    demo = EnterpriseDemo()
+    action = demo.ledger.receipts[demo.payment_jti]["receipt_context"]["action_record_json"]
+    deadline = datetime.fromtimestamp(action["expires_at"], UTC)
+    from datetime import timedelta
+    demo.gateway.executor_svid = replace(demo.gateway.executor_svid, expires_at=deadline + timedelta(days=1))
+    demo.gateway.clock = lambda: deadline
+    outcome = await demo.execute(demo.payment_jti)
+    assert outcome["status"] == "failed"
+    assert demo.ledger.payment_executor.operation_count == 0

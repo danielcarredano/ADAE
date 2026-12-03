@@ -58,3 +58,11 @@ jobs:
 
       - name: Unit and PostgreSQL integration tests
         run: pytest -q -rs
+
+      - name: Portable delegation conformance
+        run: python conformance/run.py python conformance/reference.py
+
+      - name: Replay clean baseline and exercise the restricted execution role
+        run: |
+          psql "$ADA_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE adae_baseline_test'
+          ADA_TEST_DATABASE_URL="${ADA_TEST_DATABASE_URL%/*}/adae_baseline_test" python tests/baseline_role_smoke.py

@@ -21,7 +21,11 @@ from .delegation import (
     sign_delegation,
     verify_delegation_chain,
 )
-from .evidence import EvidenceVerificationError, verify_execution_evidence_bundle
+from .evidence import (
+    EvidenceVerificationError,
+    verify_execution_evidence_bundle,
+    verify_witnessed_evidence,
+)
 from .execution import (
     CloudOperationReferenceExecutor,
     ExecutionDenied,
@@ -199,5 +203,6 @@ __all__ = [
     "verify_revocation_ack_jws",
     "verify_revocation_jws",
     "verify_witness_checkpoint",
+    "verify_witnessed_evidence",
 ]
 

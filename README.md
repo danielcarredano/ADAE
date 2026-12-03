@@ -1,4 +1,13 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:70953e9daf8dcd04e1ec57bdf198deed551ba86f6b6348271e588632f60ba033 -->
+
 # Agent Delegation Attestation Engine — Ledger and Trust Adapters
+
+ADAE is licensed under [Apache License 2.0](LICENSE). See the [portable conformance suite](conformance/README.md), [production host upgrade](docs/production-host-integration-v1.md) and [witnessed evidence profile](docs/witnessed-evidence-v1.md). Version 0.18 requires a request-scoped host attestation provider and the receipt authority migration. Receipts created before this migration must be reauthorized.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This repository contains the Agent Delegation Attestation Engine (ADAE): a delegated-authority verification service, PostgreSQL-backed revocation and acceptance ledger, MCP authorization gateway, tool-execution enforcement boundary, reference simulators, and an independently verifiable evidence workflow. The administrator dashboard and reference payment/cloud actions are explicitly local demonstrations; production adapters and host identity integration remain deployment responsibilities.
 
@@ -152,7 +161,13 @@ ADAE 0.16.0 adds a separate `adae_execute_action` MCP tool that verifies the act
 
 Migration 006 adds immutable receipt context, one-time execution attempts, and append-only hash-linked outcome events. A committed claim precedes downstream invocation. The only permitted attempt transition is `claimed` to `succeeded`, `failed`, or `indeterminate`. ADAE deliberately does not claim exactly-once effects against arbitrary remote APIs: a crash or uncertain downstream response remains non-retryable until reconciled with the downstream system using the stable idempotency key. See `docs/execution-enforcement-v1.md`.
 
-`PaymentReferenceExecutor` performs a synthetic payment in local memory; `CloudOperationReferenceExecutor` mutates only `sim://` resources. Neither calls a processor, bank, AWS, Azure or GCP. Run `python -m ada_ledger.demo --host 127.0.0.1 --port 8765` for the administrator dashboard and revocation drill. Export the evidence bundle and verify it offline with `adae-verify-evidence <bundle.json>`. The runnable demo uses an in-memory fixture identity/ledger and is not a production service. See `docs/enterprise-demo-v1.md`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5cd86e0d74380b268de74f5e252de233d9b540e7daca5ce30f804b07501787f0 -->
+
+`PaymentReferenceExecutor` performs a synthetic payment in local memory; `CloudOperationReferenceExecutor` mutates only `sim://` resources. Neither calls a processor, bank, AWS, Azure or GCP. Run `python -m ada_ledger.demo --host 127.0.0.1 --port 8765` for the administrator dashboard and revocation drill. Export the evidence bundle and verify it offline with `adae-verify-evidence --consistency-only <bundle.json>`. The runnable demo uses an in-memory fixture identity/ledger and is not a production service. See `docs/enterprise-demo-v1.md`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Canonical JSON and evidence digests
 
@@ -220,7 +235,13 @@ AWS KMS asymmetric Ed25519 keys do not support automatic key-material rotation. 
 
 ADAE 0.17.0 adds a composable production-host entrypoint in `ada_ledger.host_runtime`. The fixed-issuer OIDC/JWKS verifier validates the signature, exact issuer and MCP resource audience, expiry, subject, UUID tenant claim, client identity and scopes. The host config pins the JWKS endpoint and asymmetric algorithm allowlist; token headers cannot select a remote key URL. A SPIFFE material source supplies a current JWT-SVID and its trusted bundle. `RefreshingSpiffeJwtSvidProvider` re-fetches and verifies the SVID before each authorization, revocation check and execution, enforcing the configured trust domain, exact SPIFFE service identity and exact audience.
 
-`PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 in order through the customer's reviewed change process before startup.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:499b1da353346df606065de1cdc28ff5977499808934d8e1b574e275ab204b96 -->
+
+`PostgresLedger.assert_runtime_schema_ready()` verifies PostgreSQL 15+, database TLS (by default `sslmode=verify-full` plus the active backend TLS session), and the required trust, policy, revocation, receipt and execution relations/RPC functions before the MCP server is built. The runtime does not apply migrations. Apply migrations 001–006 followed by 202612030001_receipt_authority.sql through the customer's reviewed change process before startup.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 See `docs/production-host-integration-v1.md` for environment configuration, the SPIRE projected-file source, customer adapter wiring, deployment example and preflight checklist. Production composition rejects ADAE's local payment/cloud simulators and requires explicit customer-owned adapters. It creates an ASGI app but does not provision cloud services, deploy a container, create credentials, or send real payments.
 
@@ -230,4 +251,10 @@ The optional `aws-rds` extra provides a Psycopg pool password callback that mint
 
 ## Verification status
 
-The enterprise MCP authorization backend and receipt-verifying execution gateway are covered by unit tests for signed-chain verification, tenant policy, trust-anchor binding, revocation checks, budgets, and fail-closed behavior. PostgreSQL 17 integration tests exercise the real `ada_consume_action_bundle_v3` function and the transaction that holds the tenant revocation lock across revoked-chain lookup, action-head chaining, and action acceptance. The latest local clean PostgreSQL 17 run passed **223 tests**. This includes actual PostgreSQL claim/completion/replay/revocation integration, MCP execution-scope tests, both reference executors, tamper/replay tests, and offline evidence verification. Ruff and Python compile checks pass. These are software tests, not an independent security certification or proof of a deployed production service. GitHub Actions remains the publication gate for the current source commit. No production AWS or Supabase resource was changed by these tests.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1fa984dd7e8bba34484ac393f1b1aeacd044c342bdb84cc097f0ced19b3b9843 -->
+
+Version 0.18.0 passed 231 repository tests against disposable PostgreSQL 17, plus 19 portable conformance cases. A separate clean baseline test exercised the service role across authorization, execution, completion, replay, expiry, peer binding and revocation. CI runs the suite, baseline smoke and portable vectors. These tests use local fixtures. Production readiness still requires verified deployment-specific ingress, identity and responsibility registries, witness operations, and downstream idempotency.
+
+<!-- /coderabbit-ai-generated:v1 -->

@@ -169,6 +169,7 @@ class ExecutionGateway:
         executor_svid_audience: str,
         adapters: list[ExecutionAdapter],
         executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
+        attestation=None,
         clock: Any | None = None,
     ) -> None:
         if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
@@ -182,6 +183,7 @@ class ExecutionGateway:
             raise TypeError("ledger does not implement the execution claim contract")
         if not adapters or len({item.action_name for item in adapters}) != len(adapters):
             raise ValueError("execution adapters must be non-empty with unique action names")
+        self.attestation = attestation
         self.ledger = ledger
         self.executor_svid = executor_svid
         self.executor_svid_provider = executor_svid_provider
@@ -292,7 +294,16 @@ class ExecutionGateway:
         if not isinstance(action_jti, str) or not action_jti or not re.fullmatch(r"[a-f0-9]{64}", action_digest):
             raise ExecutionDenied("invalid_receipt_reference")
         await self._refresh_workload_identity()
+        peer_args = {}
+        if self.attestation is not None:
+            peer = await self.attestation.peer(principal)
+            peer.check(principal.subject, self.clock())
+            if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
+                raise ExecutionDenied("verified peer and executor issuer digests required")
+            peer_args = {"request_peer": peer.spiffe_id, "peer_dependencies": [*peer.dependency_digests, peer.svid.issuer_digest, self.executor_svid.issuer_digest],
+                         "peer_expires_at": int(peer.svid.expires_at.timestamp())}
         claim = await self.ledger.claim_action_execution(
+            **peer_args,
             tenant_id=principal.tenant_id,
             action_jti=action_jti,
             action_digest=action_digest,
@@ -335,22 +346,32 @@ class ExecutionGateway:
             )
         try:
             await self._refresh_workload_identity()
-            downstream_result = await adapter.execute(
-                resource=str(action["resource"]),
-                parameters=parameters,
-                amount_minor=int(action.get("amount_minor", 0)),
-                currency=action.get("currency"),
-                idempotency_key=idempotency_key,
-            )
-            if not isinstance(downstream_result, Mapping):
-                raise TypeError("executor result must be an object")
-            result = dict(downstream_result)
-            status = "succeeded"
-            failure_code = None
-        except Exception:  # noqa: BLE001 - effect may have happened before transport failure
-            result = {"status": "indeterminate", "reason_code": "executor_outcome_unknown"}
-            status = "indeterminate"
-            failure_code = "executor_outcome_unknown"
+            deadlines = [action.get("expires_at")]
+            if self.attestation is not None:
+                deadlines.append(peer_args["peer_expires_at"])
+            if any(type(d) is not int or self.clock().timestamp() >= d for d in deadlines):
+                raise ExecutionDenied("execution_authority_expired")
+        except Exception:  # noqa: BLE001 - identity adapter failed before any external effect
+            result = {"status": "failed", "reason_code": "execution_authority_unavailable"}
+            status, failure_code = "failed", result["reason_code"]
+        else:
+            try:
+                downstream_result = await adapter.execute(
+                    resource=str(action["resource"]),
+                    parameters=parameters,
+                    amount_minor=int(action.get("amount_minor", 0)),
+                    currency=action.get("currency"),
+                    idempotency_key=idempotency_key,
+                )
+                if not isinstance(downstream_result, Mapping):
+                    raise TypeError("executor result must be an object")
+                result = dict(downstream_result)
+                status = "succeeded"
+                failure_code = None
+            except Exception:  # noqa: BLE001 - effect may have happened before transport failure
+                result = {"status": "indeterminate", "reason_code": "executor_outcome_unknown"}
+                status = "indeterminate"
+                failure_code = "executor_outcome_unknown"
         completed = await self.ledger.complete_action_execution(
             tenant_id=principal.tenant_id,
             action_jti=action_jti,

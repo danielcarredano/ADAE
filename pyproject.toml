@@ -4,11 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-delegation-attestation-ledger"
-version = "0.17.0"
+version = "0.18.0"
 description = "Enterprise delegation authorization, one-time tool execution enforcement, and verifiable evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary - all rights reserved" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
   "psycopg[binary,pool]>=3.2,<4",
   "cryptography>=44,<47",
@@ -29,6 +30,7 @@ aws-rds = ["boto3>=1.40,<2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]

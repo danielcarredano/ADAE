@@ -1,4 +1,13 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8c7a8e695a1a3e60e83b02dda5fb9ee83abf70bc3c3b4e1290580ef8ebec6b0d -->
+
 # ADAE 0.17.0 Production Host Integration v1
+
+**Upgrade to 0.18.0:** After the prior 001–006 installation apply `migrations/202612030001_receipt_authority.sql`. Reauthorize outstanding pre-upgrade receipts. Supply `attestation=host_attestation` in both runtime examples below. Implement [HostAttestation](cross-layer-binding-v1.md) at the TLS termination and tenant policy boundary and use independently provisioned witness keys for [authenticated exports](witnessed-evidence-v1.md). Do not serve protected actions if the host cannot obtain the incoming authenticated peer.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ADAE 0.17.0 provides a production-host composition path for its existing authorization and execution engine. The runtime connects a fixed-issuer OIDC access-token verifier, a refreshable SPIFFE JWT-SVID provider, PostgreSQL readiness checks, the tenant-bound authorization backend, the receipt-verifying execution gateway, and customer-owned tool adapters.
 

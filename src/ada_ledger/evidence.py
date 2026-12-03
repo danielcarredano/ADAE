@@ -123,6 +123,12 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
         receipt = _verify_receipt(item)
         event_count, head = _verify_events(item.get("events"), receipt["action_jti"])
         attempt = item.get("attempt")
+        tenant = bundle.get("tenant_id")
+        if (not isinstance(tenant, str) or not tenant or item["receipt_context"].get("tenant_id") != tenant
+                or (profile == "adae-execution-evidence/1" and receipt["action_jti"] != bundle.get("action_jti"))):
+            raise EvidenceVerificationError("receipt_bundle_binding_mismatch")
+        if attempt is None and event_count:
+            raise EvidenceVerificationError("events_without_attempt")
         if attempt is not None:
             if not isinstance(attempt, Mapping):
                 raise EvidenceVerificationError("execution_attempt_schema_invalid")
@@ -134,6 +140,14 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
                 raise EvidenceVerificationError("execution_attempt_receipt_binding_mismatch")
             if event_count < 1 or head is None:
                 raise EvidenceVerificationError("execution_attempt_has_no_claim_event")
+            events = [event["event_json"] for event in item["events"]]
+            if (event_count != (1 if attempt["status"] == "claimed" else 2)
+                    or events[0]["event_type"] != "claimed" or events[0].get("action_digest") != receipt["action_digest"]
+                    or attempt.get("tenant_id") != tenant or any(e.get("tenant_id") != tenant for e in events)
+                    or any(e.get("attempt_id") != attempt.get("id") for e in events)
+                    or events[0].get("executor_id") != attempt.get("executor_id")
+                    or events[0].get("idempotency_key") != attempt.get("idempotency_key")):
+                raise EvidenceVerificationError("execution_lifecycle_binding_mismatch")
             if attempt.get("status") != "claimed":
                 if event_count < 2:
                     raise EvidenceVerificationError("terminal_attempt_missing_completion_event")
@@ -174,6 +188,7 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
         count = 0
     return {
         "valid": True,
+        "authenticated": False,
         "profile": str(profile),
         "tenant_id": str(bundle.get("tenant_id")),
         "verified_receipts": verified,
@@ -182,3 +197,74 @@ def verify_execution_evidence_bundle(bundle: Mapping[str, Any]) -> dict[str, Any
         "demonstration_event_count": count,
         "verification_method": "RFC 8785 JCS + SHA-256; no network or ADAE credentials required",
     }
+
+
+def verify_witnessed_evidence(package, *, trusted_witness_keys, min_quorum, expected_log_id, authorization_policy=None):
+    """Authenticate an entire execution export against an independently configured witness quorum."""
+    from .transparency import verify_inclusion_proof, verify_witness_checkpoint
+
+    if not isinstance(package, Mapping) or package.get("profile") != "adae-witnessed-evidence/1":
+        raise EvidenceVerificationError("witnessed_package_required")
+    checkpoint = verify_witness_checkpoint(
+        package["checkpoint"], trusted_witness_keys=trusted_witness_keys,
+        min_quorum=min_quorum, expected_log_id=expected_log_id)
+    bundle = package["bundle"]
+    if not verify_inclusion_proof(bundle, leaf_index=package["leaf_index"], tree_size=checkpoint.tree_size,
+                                  proof=package["proof"], expected_root_hash=checkpoint.root_hash):
+        raise EvidenceVerificationError("bundle_not_in_witnessed_checkpoint")
+    result = verify_execution_evidence_bundle(bundle)
+    if authorization_policy is not None:
+        verify_historical_attestation(bundle, authorization_policy)
+    return {**result, "authenticated": True, "authorization_verified": authorization_policy is not None,
+            "checkpoint_digest": checkpoint.checkpoint_digest, "witnesses": list(checkpoint.witnesses)}
+
+
+def verify_historical_attestation(bundle, policy):
+    """Verify historical authorization with an independent tenant policy snapshot.
+
+    The transport binding is a witnessed assertion of the ingress; an offline
+    verifier cannot observe a past TLS connection.
+    """
+    from datetime import UTC, datetime
+
+    from .delegation import delegation_digest, verify_delegation_chain
+    from .responsibility import verify_responsibility_record
+
+    if bundle["profile"] != "adae-execution-evidence/1" or bundle["tenant_id"] != policy["tenant_id"]:
+        raise EvidenceVerificationError("unexpected_evidence_tenant_or_profile")
+    context = bundle["receipt_context"]
+    action = context["action_record_json"]
+    proof = action["attestation"]
+    binding = dict(proof["binding"])
+    digest = binding.pop("binding_digest")
+    if digest != sha256_json(binding) or binding["profile"] != "adae-cross-layer-binding/1":
+        raise EvidenceVerificationError("invalid_cross_layer_binding")
+    chain = proof["chain"]
+    records = proof["responsibilities"]
+    roots = policy["trusted_roots"][binding["root_principal"]]
+    now = datetime.fromtimestamp(binding["verified_at"], UTC)
+    ids = verify_delegation_chain(
+        chain, trusted_root_keys=roots, expected_root_issuer=binding["root_principal"],
+        expected_audience=action["audience"], required_action=action["action"], required_resource=action["resource"], now=now)
+    digests = [delegation_digest(e) for e in chain]
+    principal = chain[-1]["payload"]["delegatee"]
+    if (len(records) != len(chain) or context["delegation_digests"] != digests
+            or list(ids) != binding["delegation_ids"] or sha256_json(chain) != binding["delegation_chain_digest"]
+            or principal != binding["application_principal"] or principal != action["principal_subject"]
+            or policy["relay_policy_version"] != binding["relay_policy_version"]
+            or policy["relay_policy_id"] != binding["relay_policy_id"]
+            or principal not in policy["relay_policy"].get(binding["transport_peer_spiffe_id"], [])
+            or policy["svid_audience"] not in binding["svid_audience"]
+            or any(binding[k] != action[k] for k in ("action", "resource", "audience"))):
+        raise EvidenceVerificationError("attestation_binding_mismatch")
+    for i, (hop, record) in enumerate(zip(digests, records, strict=True)):
+        terms = policy["hop_terms"][hop]
+        verified = verify_responsibility_record(
+            record, trusted_principal_keys=policy["trusted_principal_keys"], delegation_chain=chain[:i+1],
+            trusted_root_keys=roots, expected_root_issuer=binding["root_principal"],
+            expected_tenant_id=policy["tenant_id"], expected_audience=action["audience"], now=now,
+            expected_authority_basis_digest=terms["authority_basis_digest"],
+            current_terms_digest=terms["terms_digest"], current_terms_version=terms["terms_version"])
+        if (verified.delegation_digest != hop or action["action"] not in verified.permitted_actions
+                or action["resource"] not in verified.resources):
+            raise EvidenceVerificationError("responsibility_scope_mismatch")

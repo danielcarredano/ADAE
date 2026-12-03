@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .attestation import HostAttestation, attest
 from .canonical_json import sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
@@ -17,6 +18,13 @@ from .mcp_server import (
 )
 from .postgres import LedgerRejected, PostgresLedger
 from .revocation_delivery import RevocationFreshnessError
+from .trust import trust_anchor_subject_digest
+
+
+def _chain_dependencies(chain, root_keys):
+    root_key = root_keys[chain[0]["payload"]["issuer_key_id"]]
+    keys = [root_key, *(e["payload"]["delegatee_signing_key"] for e in chain)]
+    return {trust_anchor_subject_digest(key).removeprefix("sha256:") for key in keys}
 
 
 class EnterpriseAuthorizationError(RuntimeError):
@@ -46,6 +54,7 @@ class PostgresMcpAuthorizationBackend:
         executor_svid_provider: VerifiedSpiffeJwtSvidProvider | None = None,
         policy_version: str = "adae-enterprise-policy/1",
         max_revocation_cache_age_seconds: int = 5,
+        attestation: HostAttestation | None = None,
         clock: Any | None = None,
     ) -> None:
         if not isinstance(ledger, PostgresLedger) and not all(
@@ -75,6 +84,7 @@ class PostgresMcpAuthorizationBackend:
             or max_revocation_cache_age_seconds > 30
         ):
             raise ValueError("revocation freshness limit must be between 0 and 30 seconds")
+        self.attestation = attestation
         self.ledger = ledger
         self.executor_svid = executor_svid
         self.executor_svid_provider = executor_svid_provider
@@ -150,7 +160,7 @@ class PostgresMcpAuthorizationBackend:
         action: str,
         resource: str,
         audience: str,
-    ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, Any], dict[str, Any]]:
+    ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, Any], dict[str, Any], Mapping]:
         root_payload = chain[0].get("payload")
         terminal_payload = chain[-1].get("payload")
         if not isinstance(root_payload, Mapping) or not isinstance(terminal_payload, Mapping):
@@ -182,7 +192,7 @@ class PostgresMcpAuthorizationBackend:
         digests = tuple(delegation_digest(envelope) for envelope in chain)
         if len(digests) != len(verified_ids):
             raise EnterpriseAuthorizationError("delegation verifier returned an unexpected chain length")
-        return verified_ids, digests, policy, dict(terminal_payload)
+        return verified_ids, digests, policy, dict(terminal_payload), root_keys
 
     async def _freshness(self, tenant_id: str):
         self._assert_executor_identity_current()
@@ -331,7 +341,7 @@ class PostgresMcpAuthorizationBackend:
                 raise _PolicyDenied("invalid_action_currency")
             if request.amount_minor > 0 and not request.currency:
                 raise _PolicyDenied("action_currency_required")
-            verified_ids, digests, policy, terminal = await self._verify_chain(
+            verified_ids, digests, policy, terminal, root_keys = await self._verify_chain(
                 principal=request.principal,
                 chain=request.delegation_chain,
                 action=request.action,
@@ -343,10 +353,21 @@ class PostgresMcpAuthorizationBackend:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
             if request.amount_minor > 0 and request.currency != chain_currency:
                 raise _PolicyDenied("action_currency_exceeds_delegation")
+            chain = request.delegation_chain
+            dependencies = _chain_dependencies(chain, root_keys)
+            expiry = min(e["payload"]["expires_at"] for e in chain)
+            proof = None
+            if self.attestation is not None:
+                if not self.executor_svid.issuer_digest:
+                    raise ValueError("verified executor issuer digest required")
+                dependencies.add(self.executor_svid.issuer_digest)
+                proof, deadline, extra = await attest(self.attestation, request, digests, root_keys, self.clock())
+                expiry = min(expiry, deadline)
+                dependencies.update(extra)
             status = await self._freshness(request.principal.tenant_id)
             revoked = await self.ledger.get_effective_revoked_digests(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                delegation_digests=list(digests) + sorted(dependencies),
             )
             if revoked:
                 return self._decision(
@@ -369,6 +390,10 @@ class PostgresMcpAuthorizationBackend:
             parameters = dict(request.parameters or {})
             action_record = {
                 "jti": str(uuid.uuid4()),
+                "expires_at": expiry,
+                "dependency_digests": sorted(dependencies),
+                "attestation": proof,
+                "revocation_checkpoint": {"epoch": status.current_epoch, "event_digest": status.latest_event_digest},
                 "agent_id": request.principal.subject,
                 "delegation_digest": digests[-1],
                 "amount_minor": request.amount_minor,
@@ -452,17 +477,28 @@ class PostgresMcpAuthorizationBackend:
             action = min(actions)
             resource = min(resources)
             audience = min(audiences)
-            _verified_ids, digests, _policy, _terminal = await self._verify_chain(
+            _verified_ids, digests, _policy, _terminal, root_keys = await self._verify_chain(
                 principal=request.principal,
                 chain=request.delegation_chain,
                 action=action,
                 resource=resource,
                 audience=audience,
             )
+            chain = request.delegation_chain
+            dependencies = _chain_dependencies(chain, root_keys)
+            if self.attestation is not None:
+                if not self.executor_svid.issuer_digest:
+                    raise ValueError("verified executor issuer digest required")
+                dependencies.add(self.executor_svid.issuer_digest)
+                access = McpActionRequest(
+                    principal=request.principal, action=action, resource=resource, audience=audience,
+                    delegation_chain=chain, delegation_digest=request.delegation_digest, request_id=request.request_id)
+                _, _, extra = await attest(self.attestation, access, digests, root_keys, now)
+                dependencies.update(extra)
             status = await self._freshness(request.principal.tenant_id)
             revoked = await self.ledger.get_effective_revoked_digests(
                 tenant_id=request.principal.tenant_id,
-                delegation_digests=list(digests),
+                delegation_digests=list(digests) + sorted(dependencies),
             )
             return McpRevocationStatus(
                 tenant_id=request.principal.tenant_id,

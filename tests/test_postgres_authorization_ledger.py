@@ -216,7 +216,7 @@ def test_atomic_authorized_action_checks_revocation_under_tenant_lock_then_consu
         "00000000-0000-0000-0000-000000000123",
         ["a" * 64],
     )
-    assert "FOR UPDATE" in head_sql
+    assert "ORDER BY sequence_id DESC" in head_sql
     assert head_params == (
         "00000000-0000-0000-0000-000000000123",
         "agent:c",
@@ -229,7 +229,7 @@ def test_atomic_authorized_action_checks_revocation_under_tenant_lock_then_consu
     assert stored_action["action_digest"] == expected_action_digest
     assert stored_action["parameters"] == {}
     assert stored_action["parameters_digest"] == sha256_json({})
-    assert "ada_action_receipt_context" in receipt_sql
+    assert "ada_store_action_receipt_context_v1" in receipt_sql
     assert receipt_tx == 1
     stored_receipt_action = json.loads(receipt_params[3])
     assert stored_receipt_action["action_digest"] == stored_action["action_digest"]

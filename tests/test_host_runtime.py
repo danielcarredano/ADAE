@@ -202,6 +202,14 @@ class FakeAdapter:
         return {"simulated": True}
 
 
+class FakeAttestation:
+    async def peer(self, principal):
+        raise RuntimeError("no request context")
+
+    async def acceptance(self, tenant_id, digest):
+        raise RuntimeError("no tenant context")
+
+
 class FakeVerifier:
     async def verify_token(self, _token):
         return None
@@ -213,7 +221,7 @@ async def test_runtime_composes_host_and_closes_ledger_after_success():
         return "short-lived-database-token"
 
     runtime = await create_production_runtime(
-        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        config=local_config(), attestation=FakeAttestation(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
         token_verifier=FakeVerifier(), database_password_provider=database_password_provider,
         ledger_factory=FakeLedger,
     )
@@ -238,7 +246,7 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
 
     with pytest.raises(HostIntegrationError, match="reference simulators"):
         await create_production_runtime(
-            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
+            config=local_config(), attestation=FakeAttestation(), svid_provider=FakeSvidProvider(), adapters=[PaymentReferenceExecutor()],
             token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
         )
     assert not ledger_instances
@@ -249,7 +257,7 @@ async def test_runtime_rejects_local_reference_adapters_and_closes_ledger_on_fai
 
     with pytest.raises(RuntimeError, match="identity source unavailable"):
         await create_production_runtime(
-            config=local_config(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
+            config=local_config(), attestation=FakeAttestation(), svid_provider=BrokenProvider(), adapters=[FakeAdapter()],
             token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
         )
     assert ledger_instances[0].closed

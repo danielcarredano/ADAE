@@ -1,0 +1,181 @@
+{
+  "defaults": {
+    "operation": "binding",
+    "transport_peer_spiffe_id": "spiffe://example.org/gateway",
+    "transport_connection_id": "tls-1",
+    "svid": {
+      "subject": "spiffe://example.org/gateway",
+      "audience": [
+        "ingress"
+      ],
+      "expires_at": 1796040060
+    },
+    "expected_svid_audience": "ingress",
+    "delegation_chain": [
+      {
+        "payload": {
+          "version": "adae-delegation/1",
+          "id": "node-0",
+          "root_id": "root-1",
+          "parent_digest": null,
+          "hop": 0,
+          "issuer": "org:acme",
+          "issuer_key_id": "root-key",
+          "delegatee": "agent:a",
+          "audience": [
+            "payments-api"
+          ],
+          "actions": [
+            "payment:read",
+            "payment:create"
+          ],
+          "resources": [
+            "account:123"
+          ],
+          "not_before": 1796039900,
+          "expires_at": 1796043600,
+          "max_hops": 4,
+          "max_calls": 10,
+          "max_spend_minor": 1000,
+          "currency": "USD",
+          "delegatee_signing_key": {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "kid": "a-key",
+            "x": "TuZI2BaTNHJ-gi8BZQYHWBYfO4w-pXFUuYYSqm3ZClM"
+          }
+        },
+        "signature": "RCxaY8sZR0DIHCysQ2ZFk_rIFcWp0X6xGGwIwqmUcQBuf_Hi4s4rbgjkj0uFSqkqdL-qeB-HiFYU4MsqVbz-Cw"
+      },
+      {
+        "payload": {
+          "version": "adae-delegation/1",
+          "id": "node-1",
+          "root_id": "root-1",
+          "parent_digest": "bd9b8b878f4a2f5074de869e53f106efb3a57205964419ad0d8972749f90a60f",
+          "hop": 1,
+          "issuer": "agent:a",
+          "issuer_key_id": "a-key",
+          "delegatee": "agent:b",
+          "audience": [
+            "payments-api"
+          ],
+          "actions": [
+            "payment:read"
+          ],
+          "resources": [
+            "account:123"
+          ],
+          "not_before": 1796039900,
+          "expires_at": 1796043600,
+          "max_hops": 4,
+          "max_calls": 8,
+          "max_spend_minor": 800,
+          "currency": "USD",
+          "delegatee_signing_key": {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "kid": "b-key",
+            "x": "M4OR6ikT-0otsdmdik2ZNGrzOVg5reiyMkCExIOwwsA"
+          }
+        },
+        "signature": "GYGvHgRJy5FNkdW97KVmUwhPDCYtNdqk9PrX8rp8-uW6ce0IEat5_J7_FmU3Nzb2eNBGaLMfruafwujq4_XFCg"
+      },
+      {
+        "payload": {
+          "version": "adae-delegation/1",
+          "id": "node-2",
+          "root_id": "root-1",
+          "parent_digest": "b4ec50feb2b50fb7084c3a47025c28eb27d97efa1e5f6595d488791c40e774d3",
+          "hop": 2,
+          "issuer": "agent:b",
+          "issuer_key_id": "b-key",
+          "delegatee": "agent:c",
+          "audience": [
+            "payments-api"
+          ],
+          "actions": [
+            "payment:read"
+          ],
+          "resources": [
+            "account:123"
+          ],
+          "not_before": 1796039900,
+          "expires_at": 1796043600,
+          "max_hops": 4,
+          "max_calls": 5,
+          "max_spend_minor": 500,
+          "currency": "USD",
+          "delegatee_signing_key": {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "kid": "c-key",
+            "x": "IE1oCN24Q19_7TSi8FCaHtV_vjTBv603h4fHEBDZLAc"
+          }
+        },
+        "signature": "B8hPyr-7OHL6zeEem6slnrKhwx3Qxg4XZFTcZS5M7-Gj8HYaEmYoUMhPcHNDFn3vuAIGrckyRNm9OReEhfbQAA"
+      }
+    ],
+    "trusted_root_keys": {
+      "root-key": {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "kid": "root-key",
+        "x": "seczHrQQvPLW4RBb6ky2Gz2W-B0s2Wd-VZAfSSo5w1Q"
+      }
+    },
+    "expected_root_issuer": "org:acme",
+    "application_audience": "payments-api",
+    "action": "payment:read",
+    "resource": "account:123",
+    "relay_policy": {
+      "spiffe://example.org/gateway": [
+        "agent:c"
+      ]
+    },
+    "relay_policy_id": "relay",
+    "relay_policy_version": "1",
+    "now": 1796040000
+  },
+  "cases": [
+    {
+      "id": "bound-peer",
+      "input": {},
+      "expected": "allow"
+    },
+    {
+      "id": "wrong-peer",
+      "input": {
+        "transport_peer_spiffe_id": "spiffe://example.org/gateway/other"
+      },
+      "expected": "deny"
+    },
+    {
+      "id": "no-relay-grant",
+      "input": {
+        "relay_policy": {}
+      },
+      "expected": "deny"
+    },
+    {
+      "id": "expired-peer-identity",
+      "input": {
+        "svid": {
+          "subject": "spiffe://example.org/gateway",
+          "audience": [
+            "ingress"
+          ],
+          "expires_at": 1796040000
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "id": "missing-connection",
+      "input": {
+        "transport_connection_id": ""
+      },
+      "expected": "deny"
+    }
+  ]
+}

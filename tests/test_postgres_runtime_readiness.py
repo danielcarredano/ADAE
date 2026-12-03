@@ -67,8 +67,8 @@ async def test_runtime_schema_preflight_checks_postgres_tls_relations_and_rpcs()
     assert report["postgres_version_num"] == 170000
     assert report["tls_active"] is True
     assert len(report["relations_checked"]) == 11
-    assert len(report["functions_checked"]) == 3
-    assert len(connection.calls) == 15
+    assert len(report["functions_checked"]) == 5
+    assert len(connection.calls) == 17
 
 
 @pytest.mark.asyncio

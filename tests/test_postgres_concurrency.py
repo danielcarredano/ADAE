@@ -51,6 +51,7 @@ def prepare_database():
         conn.execute(atomic_revocation_migration_sql)
         conn.execute(durable_outbox_migration_sql)
         conn.execute(execution_enforcement_migration_sql)
+        conn.execute((Path(__file__).parents[1]/"migrations/202612030001_receipt_authority.sql").read_text())
     yield
 
 
@@ -1002,6 +1003,8 @@ def test_authorized_action_lock_serializes_revocation_check_and_action_commit():
                     nonce=f"nonce-{jti}-0123456789abcdef",
                     nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
                     action={
+                        "expires_at": int((datetime.now(UTC)+timedelta(minutes=5)).timestamp()),
+                        "dependency_digests": ["1"*64],
                         "jti": jti,
                         "agent_id": "agent:payments",
                         "delegation_digest": delegation_digest,
@@ -1075,6 +1078,10 @@ def test_authorized_action_lock_serializes_revocation_check_and_action_commit():
 
 
 def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation():
+    exercise_execution_role(DSN)
+
+
+def exercise_execution_role(runtime_dsn):
     tenant_id = new_tenant()
     executor_id = "spiffe://example.org/ns/prod/execution-gateway"
     root_digest = "e" * 64
@@ -1084,7 +1091,7 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
     params = {"beneficiary": "Integration test payment"}
 
     async def run():
-        ledger = PostgresLedger(DSN, min_size=1, max_size=3)
+        ledger = PostgresLedger(runtime_dsn, min_size=1, max_size=3)
         await ledger.open()
         try:
             await ledger.register_revocation_consumer(
@@ -1095,7 +1102,7 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
                 public_jwk=consumer_jwk,
             )
 
-            async def authorize(jti: str):
+            async def authorize(jti: str, *, expires_at=None, attestation=None):
                 parameters_digest = sha256_json(params)
                 result_json = {
                     "profile": "adae-mcp-authorization/1",
@@ -1128,6 +1135,9 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
                     nonce=f"execution-nonce-{jti}-0123456789",
                     nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5),
                     action={
+                        "expires_at": expires_at or int((datetime.now(UTC)+timedelta(minutes=5)).timestamp()),
+                        "attestation": attestation,
+                        "dependency_digests": [("1" if jti == "dependent" else "2")*64],
                         "jti": jti,
                         "agent_id": "agent:integration-payments",
                         "delegation_digest": leaf_digest,
@@ -1196,6 +1206,38 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
             assert verified["receipt_count"] == 1
             assert verified["verified_receipts"][0]["event_count"] == 2
 
+            async def claim(jti, receipt, **peer):
+                return await ledger.claim_action_execution(
+                    tenant_id=tenant_id, action_jti=jti, action_digest=receipt["action_digest"],
+                    principal_subject="agent:integration-payments", oauth_client_id="integration-agent-client",
+                    executor_id=executor_id, allowed_audiences=["adae://payments/reference"], **peer)
+
+            peer_id = "spiffe://example.org/agent"
+            peer_jti = "peer-bound"
+            bound = await authorize(peer_jti, attestation={"binding": {"transport_peer_spiffe_id": peer_id}})
+            deadline = int(datetime.now(UTC).timestamp())+120
+            with pytest.raises(LedgerRejected):
+                await claim(peer_jti, bound, request_peer=peer_id+"/other", peer_dependencies=["4"*64],
+                            peer_expires_at=deadline)
+            assert (await claim(peer_jti, bound, request_peer=peer_id, peer_dependencies=["4"*64],
+                                peer_expires_at=deadline))["status"] == "claimed"
+
+            expires = int(datetime.now(UTC).timestamp())+2
+            expiring = await authorize("short-lived", expires_at=expires)
+            await asyncio.sleep(max(0, expires-datetime.now(UTC).timestamp())+0.02)
+            with pytest.raises(LedgerRejected):
+                await claim("short-lived", expiring)
+
+            # Revoking an intermediate key blocks an already-authorized receipt.
+            depends = await authorize("dependent")
+            with psycopg.connect(DSN) as conn:
+                conn.execute("""INSERT INTO public.ada_revocations
+                    (tenant_id,subject_type,subject_digest,authority_key_id,reason_code,effective_at,revocation_jws)
+                    VALUES(%s,'agent_key',%s,'root','rotation',clock_timestamp(),'signed-key-event')""",
+                    (tenant_id,"sha256:"+"1"*64))
+            with pytest.raises(LedgerRejected):
+                await claim("dependent", depends)
+
             # The second accepted receipt is revoked in the legacy compatibility
             # table before execution. The claim RPC sees it under the tenant lock
             # and must not insert an attempt or permit a downstream invocation.
@@ -1228,7 +1270,7 @@ def test_postgres_execution_gateway_claim_completion_replay_and_live_revocation(
                     """SELECT count(*) FROM public.ada_action_receipt_context
                        WHERE tenant_id=%s""",
                     (tenant_id,),
-                ).fetchone()[0] == 2
+                ).fetchone()[0] == 5
         finally:
             await ledger.close()
 

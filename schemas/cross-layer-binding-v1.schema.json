@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "profile": {
+      "const": "adae-cross-layer-binding/1"
+    },
+    "transport_peer_spiffe_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "application_principal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "root_principal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "delegation_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "delegation_chain_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "svid_jti": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "svid_audience": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "transport_connection_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "relay_policy_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "relay_policy_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "audience": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resource": {
+      "type": "string",
+      "minLength": 1
+    },
+    "verified_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "binding_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "profile",
+    "transport_peer_spiffe_id",
+    "application_principal",
+    "root_principal",
+    "delegation_ids",
+    "delegation_chain_digest",
+    "svid_jti",
+    "svid_audience",
+    "transport_connection_id",
+    "relay_policy_id",
+    "relay_policy_version",
+    "audience",
+    "action",
+    "resource",
+    "verified_at",
+    "binding_digest"
+  ],
+  "additionalProperties": false
+}

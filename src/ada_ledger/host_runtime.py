@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol, Self
 from urllib.parse import parse_qs, urlsplit
 
+from .attestation import HostAttestation
 from .canonical_json import parse_json_strict
 from .enterprise_authorization import PostgresMcpAuthorizationBackend
 from .execution import (
@@ -282,6 +283,7 @@ async def create_production_runtime(
     config: ProductionHostConfig,
     svid_provider: VerifiedSpiffeJwtSvidProvider,
     adapters: Sequence[Any],
+    attestation: HostAttestation,
     token_verifier: Any | None = None,
     database_password_provider: Any | None = None,
     ledger_factory: Any = PostgresLedger,
@@ -293,6 +295,8 @@ async def create_production_runtime(
     and the SPIFFE material source must be supplied by the deployment host.
     """
     config.validate()
+    if not all(callable(getattr(attestation, name, None)) for name in ("peer", "acceptance")):
+        raise HostIntegrationError("request-scoped peer and responsibility provider required")
     if not adapters:
         raise HostIntegrationError("at least one customer-approved execution adapter is required")
     if any(isinstance(item, (PaymentReferenceExecutor, CloudOperationReferenceExecutor)) for item in adapters):
@@ -337,6 +341,7 @@ async def create_production_runtime(
         backend = PostgresMcpAuthorizationBackend(
             ledger=ledger,
             executor_svid=initial_svid,
+            attestation=attestation,
             executor_svid_audience=config.executor_svid_audience,
             executor_svid_provider=svid_provider,
             max_revocation_cache_age_seconds=config.max_revocation_cache_age_seconds,
@@ -344,6 +349,7 @@ async def create_production_runtime(
         gateway = ExecutionGateway(
             ledger=ledger,
             executor_svid=initial_svid,
+            attestation=attestation,
             executor_svid_audience=config.executor_svid_audience,
             executor_svid_provider=svid_provider,
             adapters=list(adapters),
@@ -355,7 +361,7 @@ async def create_production_runtime(
             resource_server_url=config.resource_server_url,
             allow_insecure_localhost=config.allow_insecure_localhost,
             execution_gateway=gateway,
-            version="0.17.0",
+            version="0.18.0",
         )
         return ProductionHostRuntime(
             ledger=ledger,

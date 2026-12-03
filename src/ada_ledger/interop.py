@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import math
 import re
 from collections.abc import Mapping
@@ -9,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from .canonical_json import parse_json_strict
+from .canonical_json import canonicalize_json, parse_json_strict
 
 
 class InteropCredentialError(ValueError):
@@ -35,6 +36,7 @@ class VerifiedSpiffeJwtSvid:
     algorithm: str
     jwt_id: str | None
     claims: Mapping[str, Any]
+    issuer_digest: str | None = None
 
 
 class VerifiedSpiffeJwtSvidProvider(Protocol):
@@ -256,6 +258,9 @@ def verify_jwt_svid(
         expires_at = datetime.fromtimestamp(expires, UTC)
     except (OverflowError, OSError, ValueError) as exc:
         raise InteropCredentialError("JWT-SVID exp timestamp is outside the supported range") from exc
+    fields = {"RSA": ("kty", "n", "e"), "EC": ("kty", "crv", "x", "y")}[candidates[0]["kty"]]
+    public_key_hash = hashlib.sha256(canonicalize_json({k: candidates[0][k] for k in fields})).digest()
+    issuer_digest = hashlib.sha256(base64.urlsafe_b64encode(public_key_hash).rstrip(b"=")).hexdigest()
     return VerifiedSpiffeJwtSvid(
         spiffe_id=identity,
         audience=audiences,
@@ -264,6 +269,7 @@ def verify_jwt_svid(
         algorithm=algorithm,
         jwt_id=jwt_id,
         claims=claims,
+        issuer_digest=issuer_digest,
     )
 
 

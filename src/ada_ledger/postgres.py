@@ -145,6 +145,8 @@ class PostgresLedger:
                 "ada_consume_action_bundle_v3",
                 "ada_claim_action_execution_v1",
                 "ada_complete_action_execution_v1",
+                "ada_guard_receipt_authority_v1",
+                "ada_store_action_receipt_context_v1",
             )
             missing_functions: list[str] = []
             for function in required_functions:
@@ -251,8 +253,7 @@ class PostgresLedger:
                    UNION
                    SELECT subject_digest AS revoked_digest
                      FROM public.ada_revocations
-                    WHERE tenant_id=%s::uuid AND subject_type='delegation'
-                      AND subject_digest=ANY(%s::text[])
+                    WHERE tenant_id=%s::uuid AND regexp_replace(subject_digest,'^sha256:', '')=ANY(%s::text[])
                       AND effective_at<=clock_timestamp()""",
                 (tenant_id, delegation_digests, tenant_id, delegation_digests),
             )
@@ -330,7 +331,7 @@ class PostgresLedger:
                     head_cursor = await conn.execute(
                         """SELECT action_digest FROM public.ada_accepted_actions
                            WHERE tenant_id=%s::uuid AND agent_id=%s AND delegation_digest=%s
-                           ORDER BY sequence_id DESC LIMIT 1 FOR UPDATE""",
+                           ORDER BY sequence_id DESC LIMIT 1""",
                         (tenant_id, agent_id, terminal_digest),
                     )
                     head_row = await head_cursor.fetchone()
@@ -373,14 +374,8 @@ class PostgresLedger:
                     if not isinstance(verification.get("result_digest"), str):
                         raise TypeError("verification evidence is missing its result digest")
                     await conn.execute(
-                        """INSERT INTO public.ada_action_receipt_context(
-                               tenant_id,action_jti,action_digest,action_record_json,
-                               parameters_json,parameters_digest,delegation_digests,
-                               verification_json,verification_digest,evidence_digest
-                           ) VALUES (
-                               %s::uuid,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,
-                               %s::jsonb,%s,%s
-                           )""",
+                        """SELECT public.ada_store_action_receipt_context_v1(
+                               %s::uuid,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s::jsonb,%s,%s)""",
                         (
                             tenant_id,
                             action_record["jti"],
@@ -419,6 +414,9 @@ class PostgresLedger:
         oauth_client_id: str,
         executor_id: str,
         allowed_audiences: list[str],
+        request_peer: str | None = None,
+        peer_dependencies: list[str] | None = None,
+        peer_expires_at: int | None = None,
     ) -> dict[str, Any]:
         """Verify a durable accepted receipt and claim its one-time execution slot.
 
@@ -449,6 +447,8 @@ class PostgresLedger:
             "previous_event_digest": None,
             "created_at": claimed_at.isoformat(),
         }
+        if request_peer is not None:
+            event_json.update(request_peer=request_peer, peer_dependencies=peer_dependencies or [], peer_expires_at=peer_expires_at)
         event_canonical = canonicalize_json(event_json).decode("utf-8")
         event_digest = sha256_json(event_json)
         async with self._pool.connection() as conn:
@@ -501,7 +501,7 @@ class PostgresLedger:
         async with self._pool.connection() as conn, conn.transaction():
             attempt_cursor = await conn.execute(
                 """SELECT id,status FROM public.ada_action_execution_attempts
-                   WHERE tenant_id=%s::uuid AND action_jti=%s FOR UPDATE""",
+                   WHERE tenant_id=%s::uuid AND action_jti=%s""",
                 (tenant_id, action_jti),
             )
             attempt = await attempt_cursor.fetchone()
@@ -551,6 +551,7 @@ class PostgresLedger:
     async def get_execution_evidence_bundle(self, *, tenant_id: str, action_jti: str) -> dict[str, Any]:
         """Export the immutable authorization context and execution event chain."""
         async with self._pool.connection() as conn:
+            await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             receipt_cursor = await conn.execute(
                 """SELECT to_jsonb(c) FROM public.ada_action_receipt_context c
                    WHERE tenant_id=%s::uuid AND action_jti=%s""",
