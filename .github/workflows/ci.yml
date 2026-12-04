@@ -7,6 +7,7 @@ on:
     branches: [main, milestone/audit-hardening-v1, milestone/0.21-integration-hardening-v1, milestone/0.22-open-conformance, milestone/0.23-independent-interoperability-assurance, milestone/0.24-release-assurance, milestone/0.25-multihost-revocation]
   pull_request:
     branches: [main, milestone/audit-hardening-v1, milestone/0.21-integration-hardening-v1, milestone/0.22-open-conformance, milestone/0.23-independent-interoperability-assurance, milestone/0.24-release-assurance, milestone/0.25-multihost-revocation]
+  workflow_dispatch:
 
 permissions:
   contents: read
