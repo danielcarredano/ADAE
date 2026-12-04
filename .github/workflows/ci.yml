@@ -362,8 +362,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build
-          python tests/mcp_conformance_host.py > build/adae-mcp-conformance-host.log 2>&1 &
+          mkdir -p build/conformance/mcp
+          python tests/mcp_conformance_host.py > build/conformance/mcp/host.log 2>&1 &
           server_pid=$!
           cleanup() {
             kill "$server_pid" 2>/dev/null || true
@@ -386,8 +386,17 @@ jobs:
               raise SystemExit("ADAE MCP conformance host did not start")
           PY
 
-          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario server-initialize --verbose
-          npx --yes @modelcontextprotocol/conformance@0.1.11 server --url http://127.0.0.1:3001/mcp --scenario tools-list --verbose
+          for scenario in server-initialize ping tools-list; do
+            npx --yes @modelcontextprotocol/conformance@0.1.16 server \
+              --url http://127.0.0.1:3001/mcp --spec-version 2025-11-25 --scenario "$scenario" \
+              --output-dir "build/conformance/mcp/2025-11-25/$scenario"
+          done
+
+          for scenario in tools-list server-stateless; do
+            npx --yes @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
+              --url http://127.0.0.1:3001/mcp --spec-version 2026-07-28 --scenario "$scenario" \
+              --output-dir "build/conformance/mcp/2026-07-28/$scenario"
+          done
 
       - name: Upload dependency audit and SBOM evidence
         if: always()

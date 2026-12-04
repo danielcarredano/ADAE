@@ -470,3 +470,161 @@ def test_execution_claim_completion_replay_evidence_and_legacy_revocation_table(
             await env.accept(chain)
         assert exc.value.reason == "revoked"
     run(body)
+
+
+@pytest.mark.parametrize("service_role", [False, True])
+def test_execution_preview_rolls_back_and_checks_real_claim_conditions(service_role):
+    async def body(env: Env):
+        chain, _ = env.chain()
+        receipt = await env.accept(chain, amount=125, currency="USD")
+        args = {
+            "tenant_id": env.tenant, "action_jti": receipt["action_jti"],
+            "action_digest": receipt["action_digest"], "principal_subject": "agent:c",
+            "oauth_client_id": "agent-client", "executor_id": CONSUMER,
+            "allowed_audiences": ["payments-api"],
+        }
+        for _ in range(2):
+            context = await env.ledger.preview_action_execution(**args)
+            assert context["action_jti"] == receipt["action_jti"]
+        before = await env.ledger.get_execution_evidence_bundle(tenant_id=env.tenant, action_jti=receipt["action_jti"])
+        assert before["attempt"] is None and before["events"] == []
+        assert (await env.claim(receipt, "agent:c"))["status"] == "claimed"
+        with pytest.raises(ReplayDetected):
+            await env.ledger.preview_action_execution(**args)
+
+        second = await env.accept(chain)
+        args.update(action_jti=second["action_jti"], action_digest=second["action_digest"])
+        with pytest.raises(LedgerRejected):
+            await env.ledger.preview_action_execution(**{**args, "principal_subject": "agent:other"})
+        await revoke(env.ledger, env.tenant, delegation_digest(chain[0]))
+        await ack_all(env.ledger, env.tenant, CONSUMER, env.ack)
+        with pytest.raises(LedgerRejected):
+            await env.ledger.preview_action_execution(**args)
+    run(body, service_role=service_role)
+
+
+def test_trusted_pep_evaluates_over_https_and_executes_through_gateway(tmp_path):
+    import secrets
+    import socket
+    import ssl
+    import subprocess
+
+    import httpx2
+    import uvicorn
+    from test_enterprise_authorization import executor_svid
+
+    from ada_ledger._mcp_identity import ADAE_SCOPE_EXECUTE, McpPrincipal
+    from ada_ledger.authzen_http import AuthzenCaller, create_authzen_app
+    from ada_ledger.execution import ExecutionGateway
+
+    cert, key = tmp_path / "test.pem", tmp_path / "test.key"
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+        "-keyout", str(key), "-out", str(cert),
+    ], check=True, capture_output=True)
+    tls = ssl.create_default_context(cafile=str(cert))
+
+    class Adapter:
+        action_name = "payment:create"
+        audiences = frozenset({"payments-api"})
+
+        def __init__(self):
+            self.effects = 0
+
+        async def execute(self, **kwargs):
+            self.effects += 1
+            return {"simulated": True, "resource": kwargs["resource"]}
+
+    async def body(env: Env):
+        chain, _ = env.chain()
+        params = {}
+        evidence = {"parameters": params, "parameters_digest": sha256_json(params), "executor_spiffe_id": CONSUMER}
+
+        async def reserve():
+            verification = verification_record(env.tenant, CONSUMER)
+            material = {**evidence, "attempt": uuid.uuid4().hex}
+            verification.update(result_json=material, result_digest=sha256_json(material))
+            return await env.ledger.accept_request(
+                tenant_id=env.tenant, consumer_id=CONSUMER, delegation_chain=chain,
+                action={"action": "payment:create", "resource": "account:123", "audience": "payments-api",
+                        "amount_minor": 125, "currency": "USD", "principal_subject": "agent:c",
+                        "oauth_client_id": "agent-client", "request_id": uuid.uuid4().hex,
+                        "expires_at": chain[-1]["payload"]["expires_at"], "parameters": params},
+                verification=verification, nonce=uuid.uuid4().hex,
+                nonce_expires_at=datetime.now(UTC) + timedelta(minutes=5), epoch_claim=await env.epoch(),
+            )
+
+        principal = McpPrincipal(env.tenant, "agent:c", "agent-client", frozenset({ADAE_SCOPE_EXECUTE}))
+        adapter = Adapter()
+        gateway = ExecutionGateway(ledger=env.ledger, executor_svid=executor_svid(),
+                                   executor_svid_audience="adae-mcp-executor", adapters=[adapter])
+        token = f"Bearer {secrets.token_urlsafe(32)}"
+
+        async def authenticate(request):
+            supplied = request.headers.get("authorization", "").encode("latin-1")
+            return AuthzenCaller(principal) if secrets.compare_digest(supplied, token.encode("ascii")) else None
+
+        app = create_authzen_app(gateway=gateway, authenticate=authenticate, auth_challenge="Bearer")
+        server = uvicorn.Server(uvicorn.Config(
+            app, lifespan="off", http="h11", log_level="error", ssl_certfile=str(cert), ssl_keyfile=str(key),
+        ))
+
+        def request_for(receipt):
+            return {
+                "subject": {"type": "adae-principal", "id": "agent:c"},
+                "resource": {"type": "adae-resource", "id": "account:123"},
+                "action": {"name": "payment:create", "properties": {
+                    "audience": "payments-api", "amount_minor": 125, "currency": "USD", "parameters": params}},
+                "context": {"adae": {"action_jti": receipt["action_jti"], "action_digest": receipt["action_digest"]}},
+            }
+
+        async def execute(receipt):
+            return await gateway.execute(
+                principal=principal, action_jti=receipt["action_jti"], action_digest=receipt["action_digest"],
+            )
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            url = f"https://127.0.0.1:{sock.getsockname()[1]}/access/v1/evaluation"
+            serving = asyncio.create_task(server.serve(sockets=[sock]))
+            try:
+                async with asyncio.timeout(10):
+                    while not server.started:
+                        if serving.done():
+                            await serving
+                            raise RuntimeError("HTTPS test server did not start")
+                        await asyncio.sleep(0.01)
+                async with httpx2.AsyncClient(verify=tls, trust_env=False) as client:
+                    receipt = await reserve()
+                    payload = request_for(receipt)
+                    assert (await client.post(url, json=payload)).status_code == 401
+
+                    async def decide(payload):
+                        result = await client.post(url, json=payload, headers={"Authorization": token})
+                        assert result.status_code == 200
+                        return result.json()["decision"]
+
+                    assert await decide(payload)
+                    assert await decide(payload)
+                    bundle = await env.ledger.get_execution_evidence_bundle(
+                        tenant_id=env.tenant, action_jti=receipt["action_jti"],
+                    )
+                    assert bundle["attempt"] is None and bundle["events"] == [] and adapter.effects == 0
+                    assert (await execute(receipt)).status == "succeeded"
+                    assert not await decide(payload)
+                    with pytest.raises(ReplayDetected):
+                        await execute(receipt)
+
+                    pending = await reserve()
+                    assert await decide(request_for(pending))
+                    await revoke(env.ledger, env.tenant, delegation_digest(chain[0]))
+                    await ack_all(env.ledger, env.tenant, CONSUMER, env.ack)
+                    assert not await decide(request_for(pending))
+                    with pytest.raises(LedgerRejected):
+                        await execute(pending)
+                    assert adapter.effects == 1
+            finally:
+                server.should_exit = True
+                await asyncio.wait_for(serving, timeout=10)
+    run(body, service_role=True)

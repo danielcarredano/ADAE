@@ -393,6 +393,49 @@ class PostgresLedger:
         with authorization and revocation. Its unique attempt key makes replay
         denial cross-process and crash durable.
         """
+        return await self._claim_action_execution(
+            tenant_id=tenant_id, action_jti=action_jti, action_digest=action_digest,
+            principal_subject=principal_subject, oauth_client_id=oauth_client_id,
+            executor_id=executor_id, allowed_audiences=allowed_audiences,
+            request_peer=request_peer, peer_dependencies=peer_dependencies,
+            peer_expires_at=peer_expires_at, preview=False,
+        )
+
+    async def preview_action_execution(
+        self,
+        *,
+        tenant_id: str,
+        action_jti: str,
+        action_digest: str,
+        principal_subject: str,
+        oauth_client_id: str,
+        executor_id: str,
+        allowed_audiences: list[str],
+        request_peer: str | None = None,
+        peer_dependencies: list[str] | None = None,
+        peer_expires_at: int | None = None,
+    ) -> dict[str, Any]:
+        """Check a claim in a rolled-back transaction and return its receipt context.
+
+        The preview is not an execution claim. The gateway must still claim the
+        receipt at the side-effect boundary; revocation or replay may race it.
+        """
+        result = await self._claim_action_execution(
+            tenant_id=tenant_id, action_jti=action_jti, action_digest=action_digest,
+            principal_subject=principal_subject, oauth_client_id=oauth_client_id,
+            executor_id=executor_id, allowed_audiences=allowed_audiences,
+            request_peer=request_peer, peer_dependencies=peer_dependencies,
+            peer_expires_at=peer_expires_at, preview=True,
+        )
+        return dict(result["receipt_context"])
+
+    async def _claim_action_execution(
+        self, *, tenant_id: str, action_jti: str, action_digest: str,
+        principal_subject: str, oauth_client_id: str, executor_id: str,
+        allowed_audiences: list[str], request_peer: str | None,
+        peer_dependencies: list[str] | None, peer_expires_at: int | None,
+        preview: bool,
+    ) -> dict[str, Any]:
         required = (tenant_id, action_jti, action_digest, principal_subject, oauth_client_id, executor_id)
         if any(not isinstance(value, str) or not value for value in required):
             raise ValueError("execution receipt and authenticated identity fields are required")
@@ -422,7 +465,7 @@ class PostgresLedger:
         event_digest = sha256_json(event_json)
         async with self._pool.connection() as conn:
             try:
-                async with conn.transaction():
+                async with conn.transaction(force_rollback=preview):
                     cursor = await conn.execute(
                         """SELECT public.ada_claim_action_execution_v1(
                                %s::uuid,%s,%s,%s,%s,%s,%s::text[],%s::uuid,
