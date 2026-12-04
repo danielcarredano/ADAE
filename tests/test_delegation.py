@@ -119,3 +119,16 @@ def test_root_issuer_must_match_trusted_principal():
             expected_audience="payments-api", required_action="payment:read",
             required_resource="account:123", now=NOW)
 
+
+
+@pytest.mark.parametrize("field", ["max_calls", "max_spend_minor"])
+def test_signed_delegation_integer_boundary(field):
+    root_key = Ed25519PrivateKey.generate()
+    child_key = Ed25519PrivateKey.generate()
+    claims = payload(jwk(child_key, "a-key"), "org:acme", "root-key", "agent:a", 0, None)
+    root_jwk = jwk(root_key, "root-key")
+    claims[field] = 2**53 - 1
+    assert verify([sign_delegation(claims, root_key)], root_jwk) == ("node-0",)
+    claims[field] = 2**53
+    with pytest.raises(DelegationChainError, match=rf"{field} is outside the I-JSON safe integer range"):
+        verify([sign_delegation(claims, root_key)], root_jwk)

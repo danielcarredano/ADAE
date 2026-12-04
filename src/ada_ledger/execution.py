@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from ._mcp_identity import ADAE_SCOPE_EXECUTE, McpPrincipal
 from .binding import VerifiedTransportIdentityBinding
 from .canonical_json import sha256_json
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
-from .mcp_server import ADAE_SCOPE_EXECUTE, McpPrincipal
 
 
 class ExecutionDenied(RuntimeError):

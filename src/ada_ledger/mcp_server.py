@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
+from ._mcp_identity import ADAE_SCOPE_EXECUTE, McpPrincipal
 from .binding import (
     CrossLayerBindingVerifier,
     VerifiedCrossLayerBinding,
@@ -39,7 +40,6 @@ except ImportError as exc:  # pragma: no cover - covered by optional-extra insta
 ADAE_SCOPE_CONNECT = "adae:connect"
 ADAE_SCOPE_AUTHORIZE = "adae:authorize"
 ADAE_SCOPE_REVOCATION_READ = "adae:revocation:read"
-ADAE_SCOPE_EXECUTE = "adae:execute"
 _MAX_CHAIN_LENGTH = 16
 _MAX_CHAIN_BYTES = 256 * 1024
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -97,17 +97,6 @@ class _ADAEHTTPServer(MCPServer):
             )
         )
         return app
-
-
-@dataclass(frozen=True, slots=True)
-class McpPrincipal:
-    """Identity derived only from an OAuth token verified by the host IdP adapter."""
-
-    tenant_id: str
-    subject: str
-    client_id: str
-    scopes: frozenset[str]
-    cnf_x5t_s256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

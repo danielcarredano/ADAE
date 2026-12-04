@@ -69,6 +69,8 @@ def _strings(value: Any, field: str) -> set[str]:
 def _integer(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise DelegationChainError(f"{field} must be a non-negative integer")
+    if value > 2**53 - 1:
+        raise DelegationChainError(f"{field} is outside the I-JSON safe integer range")
     return value
 
 
