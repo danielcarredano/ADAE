@@ -8,10 +8,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 # The package's wheel metadata force-includes conformance, schema and migration
 # assets; copying the full source context keeps the demo image build reproducible.
+COPY requirements/host.txt /tmp/adae-requirements.txt
+RUN python -m pip install --only-binary=:all: --require-hashes -r /tmp/adae-requirements.txt
 COPY . /app
 
-RUN python -m pip install --upgrade pip==26.3 setuptools==84.2.1 \
-    && python -m pip install --no-cache-dir '.[host]' \
+RUN python -m build --wheel --no-isolation --outdir /tmp/adae-wheel && python -m pip install --no-index --no-deps /tmp/adae-wheel/*.whl \
     && groupadd --gid 10001 adae-demo \
     && useradd --uid 10001 --gid adae-demo --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin adae-demo
 

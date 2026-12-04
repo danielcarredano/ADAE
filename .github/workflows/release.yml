@@ -43,15 +43,15 @@ jobs:
 
       - name: Build sdist and wheel
         run: |
-          python -m pip install "build==1.6.1" "twine==7.0.0"
-          python -m build --sdist --wheel --outdir dist .
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/release.txt
+          python -m build --no-isolation --sdist --wheel --outdir dist .
           python -m twine check --strict dist/*
 
       - name: Generate CycloneDX SBOM for the built wheel
         run: |
-          python -m pip install "cyclonedx-bom==9.0.2"
           python -m venv /tmp/sbom-env
-          /tmp/sbom-env/bin/python -m pip install dist/*.whl
+          /tmp/sbom-env/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements/base.txt
+          /tmp/sbom-env/bin/python -m pip install --no-index --no-deps dist/*.whl
           cyclonedx-py environment --pyproject pyproject.toml --mc-type library \
             --output-reproducible --of JSON -o sbom.cdx.json /tmp/sbom-env/bin/python
 
