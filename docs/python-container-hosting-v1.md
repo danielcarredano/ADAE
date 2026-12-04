@@ -65,7 +65,17 @@ Mount the SVID token read-only and restrict it to UID 10001 or the container's A
 - `GET /health/ready`: returns 200 only after the runtime starts and a live `SELECT 1` succeeds. Failures return a generic 503.
 - All other HTTP requests are passed to the MCP app. Before successful startup, the host returns 503.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7716ee1c91deeb6a164170b9748b71b18f2cb660e52d9ed78a2419334ae8e215 -->
+
+The image runs `python -m ada_ledger.healthcheck` against its loopback listener. For plain HTTP it checks `http://127.0.0.1:$PORT/health/ready`.
+
+When `ADAE_REQUIRE_MTLS=true`, mount a read-only CA bundle and a dedicated probe client certificate and key. Set `ADAE_HEALTH_CA_FILE`, `ADAE_HEALTH_CLIENT_CERT_FILE` and `ADAE_HEALTH_CLIENT_KEY_FILE` to their paths. Give only the host container user read access to the private key. Set `ADAE_HEALTH_SERVER_NAME` to the certificate's DNS name for static TLS. When `ADAE_MTLS_SERVER_NAME` is set, as it is for SPIRE rotation, the probe uses it for both SNI and hostname verification. Keep the mounted bundle and probe credentials current as certificates rotate. The probe connects only to loopback and requires a valid TLS connection and HTTP 200. Configure an equivalent authenticated HTTPS check if your orchestrator overrides the image's probe.
+
 The MCP app's own ASGI lifespan receives both startup and shutdown events. The runtime's PostgreSQL pool closes during shutdown. Logs/access logs are disabled by default to avoid accidentally capturing MCP authorization headers or request bodies.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Build and run locally
 

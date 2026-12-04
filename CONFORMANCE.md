@@ -100,7 +100,13 @@ The current local reference target verifies all five ADAE profile families in-pr
 
 ## Licensing
 
-The named conformance assets and their specifications are released under Apache-2.0 as identified in [the conformance license notice](CONFORMANCE-LICENSES.md). Product implementation files outside that scope remain under the repository's proprietary license.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:499a2600b690a38c9832148bcfd87b5d2bf91c78add4ef1bfa0064b4b031f8a6 -->
+
+See [conformance asset licensing](CONFORMANCE-LICENSES.md) for the named assets and the [repository license](LICENSE) for ADAE as a whole.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Repeatable verification and independent benchmarking
 

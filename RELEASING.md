@@ -2,25 +2,48 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:d2036ae748d2fc90ae02a9ade76874b1d3eebcba3bb6199b570b48167291a754 -->
+<!-- coderabbit-ai-generated-section:v1:a145fda9021cf97b38c067a302d2330ae40cd6b0ce6228dbb48801ff4b25e581 -->
 
 Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases). PyPI publishing is disabled.
 
 ## Cut a release
 
 1. Verify that the target commit is on `main` and that CI, including `pip-audit`, passed.
-2. Confirm the tag matches the package version in `pyproject.toml`. For version 0.21.1, run:
+2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate, run:
 
    ```bash
    git fetch origin main
-   git tag -a v0.21.1 origin/main -m "ADAE 0.21.1"
-   git push origin refs/tags/v0.21.1
+   git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+   git push origin refs/tags/v0.21.2a1
    ```
 
-   Use `-s` instead of `-a` if you have configured a signing key.
+   Configure a trusted Git signing key before tagging. Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
 
-3. Check the Release workflow and confirm that the wheel, sdist, SBOM, and Sigstore bundles are attached to the GitHub release. Add release notes for security fixes and breaking changes.
-4. To verify an artifact's provenance, run `gh attestation verify <file> --repo shshhsdans-alt/ADAE`. To verify a Sigstore bundle, run `python -m sigstore verify github <file> --bundle <file>.sigstore.json --repository shshhsdans-alt/ADAE --ref refs/tags/v0.21.1`.
+3. The repository administrator should enable immutable releases and protect version tags against unauthorized creation, updates and deletion. Confirm that the release remains bound to the intended tag and commit.
+4. Check the Release workflow and confirm that the wheel, sdist, SBOM, and Sigstore bundles are attached to the GitHub release. Add release notes for security fixes and breaking changes.
+5. Run the artifact checks below before announcing the release.
+
+## Verify a release
+
+With GitHub CLI and the Python Sigstore CLI installed, download the assets into an empty directory and verify the wheel, source distribution and SBOM. Replace the tag with the release you intend to install.
+
+```bash
+set -e
+repo=shshhsdans-alt/ADAE
+tag=v0.21.1
+gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz' \
+  --pattern sbom.cdx.json --pattern '*.sigstore.json'
+
+for file in *.whl *.tar.gz sbom.cdx.json; do
+  gh attestation verify "$file" --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+  python -m sigstore verify github "$file" --bundle "$file.sigstore.json" \
+    --repository "$repo" --ref "refs/tags/$tag" \
+    --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag"
+done
+```
+
+On Python 3.11 or later, install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
 
 ## Future PyPI Trusted Publishing
 

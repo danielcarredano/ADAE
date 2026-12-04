@@ -41,6 +41,12 @@ The following files are made available under the Apache License, Version 2.0, re
 - `tests/test_cross_layer_binding_conformance.py`
 - `tests/test_revocation_freshness_conformance.py`
 
-This is a file-level license grant for the conformance runner, corpus, specification and associated tests only. It does **not** relicense the ADAE product core, the rest of this repository, its database migrations, deployment code, or other files. The project's general package metadata remains proprietary unless another file expressly states otherwise.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2cf15de36b8d920f74305f2e0e1ec0c109b2b1097e92eaa3ad6083d9ffd05378 -->
+
+This notice identifies the named conformance assets. The [repository license](LICENSE) and [NOTICE](NOTICE) describe the license for ADAE as a whole.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 SPDX identifiers are included in the licensed source files. For the exact grant and conditions, read `CONFORMANCE-LICENSE`.
