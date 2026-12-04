@@ -1,6 +1,6 @@
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:96bdf87b61ec5686e2b3f0fb65a212605ef8b9799899c55ff39ed381b4e08137 -->
+<!-- coderabbit-ai-generated-section:v1:5dd3f2c390e75e750fe22ed499ce8f89a74df399680e3ab36f198922b7fd66b7 -->
 
 # Agent Delegation Attestation Engine (ADAE)
 
@@ -22,7 +22,7 @@ Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, syn
 
 ## Independent review
 
-Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). For a revision with published results, check out [`f6506dc`](https://github.com/shshhsdans-alt/ADAE/commit/f6506dc8763faa47cc1df3c24b95c594bee441dd2f535b5fc896fec65ac2f94e). Use the exact revision in any report. The published [v0.21.0 release](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.0) predates the walkthrough and the newer recovery tests.
+Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). Check out [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) to reproduce the published results and run the walkthrough below. Include the exact commit in any report.
 
 On Linux x86-64 with Docker, Make, Bash, curl and `sha256sum`, run:
 
@@ -40,7 +40,7 @@ Review one action from ingress to evidence. Check which identity and policy inpu
 
 ## Verification status
 
-On [`f6506dc`](https://github.com/shshhsdans-alt/ADAE/commit/f6506dc8763faa47cc1df3c24b95c594bee441dd2f535b5fc896fec65ac2f94e), [GitHub CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47180898971), [conformance and red team](https://github.com/shshhsdans-alt/ADAE/actions/runs/47180898920), [CodeQL](https://github.com/shshhsdans-alt/ADAE/actions/runs/47180899235), and [OpenSSF Scorecard](https://github.com/shshhsdans-alt/ADAE/actions/runs/47180899073) passed. Use [Actions](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) for newer runs.
+For [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/shshhsdans-alt/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/shshhsdans-alt/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) for newer runs.
 
 | Review area | Reproduce | What to look for |
 | --- | --- | --- |
@@ -72,6 +72,5 @@ For detailed setup, API examples and earlier validation results, see the [refere
 ## Standards and community review
 
 ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only.
-
 
 <!-- /coderabbit-ai-generated:v1 -->
