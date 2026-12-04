@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 mode=${1:-after-commit}
-case "$mode" in after-commit|during-commit) ;; *) echo "Expected after-commit or during-commit" >&2; exit 2 ;; esac
+case "$mode" in after-commit|during-commit|split-brain) ;; *) echo "Expected after-commit, during-commit or split-brain" >&2; exit 2 ;; esac
 lab=$(mktemp -d)
 tag="adae-failover-${lab##*.}"
 primary="$tag-p"; standby="$tag-s"
@@ -11,12 +11,17 @@ image=postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9
 cleanup() {
   docker rm -fv "$standby" "$primary" >/dev/null 2>&1 || :
   docker volume rm "$tag" >/dev/null 2>&1 || :
-  # SIGKILL leaves the primary socket and lock owned by the container UID.
-  if [[ -S "$lab/primary/.s.PGSQL.5432" ]]; then
-    docker run --rm --network none -v "$lab/primary:/s" --entrypoint sh "$image" \
-      -c 'rm -f /s/.s.PGSQL.5432 /s/.s.PGSQL.5432.lock' >/dev/null
-  fi
-  rmdir "$lab"/{primary,standby} "$lab" 2>/dev/null || :
+  # Forced shutdown can leave sockets owned by the container UID on any node.
+  for socket_dir in "$lab"/{primary,standby,rejoined}; do
+    if [[ -d $socket_dir ]]; then
+      if [[ -S $socket_dir/.s.PGSQL.5432 || -e $socket_dir/.s.PGSQL.5432.lock ]]; then
+        docker run --rm --network none -v "$socket_dir:/s" --entrypoint sh "$image" \
+          -c 'rm -f /s/.s.PGSQL.5432 /s/.s.PGSQL.5432.lock' >/dev/null
+      fi
+      rmdir "$socket_dir"
+    fi
+  done
+  rmdir "$lab"
 }
 trap cleanup EXIT
 mkdir "$lab"/{primary,standby}

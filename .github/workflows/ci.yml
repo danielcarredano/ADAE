@@ -526,7 +526,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        proof: [depth, after-commit, during-commit]
+        proof: [depth, after-commit, during-commit, split-brain]
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
@@ -566,7 +566,7 @@ jobs:
           mkdir -p build/ledger-proof
           ADA_TEST_BASE_DATABASE_URL="postgresql://postgres@localhost/postgres?host=$lab" \
             make edge-proof | tee build/ledger-proof/depth.json
-          jq -e '.trace_steps_matched == 6 and (.depth | length == 3)' build/ledger-proof/depth.json
+          jq -e '.trace_steps_matched == 6 and .execution_steps_matched == 11 and (.depth | length == 3)' build/ledger-proof/depth.json
       - name: Run failover and executor recovery proof
         if: matrix.proof != 'depth'
         env:
@@ -576,6 +576,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/ledger-proof
           bash proof/failover/run.sh "$PROOF_MODE" | tee "build/ledger-proof/$PROOF_MODE.json"
+          if [[ "$PROOF_MODE" == split-brain ]]; then
+            jq -e '.divergent_writers_fenced_and_rejoined == true' build/ledger-proof/split-brain.json
+          fi
           jq -e '.simulated_payments == 1' "build/ledger-proof/$PROOF_MODE.json"
       - name: Upload proof scorecard
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

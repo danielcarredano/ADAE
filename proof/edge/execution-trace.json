@@ -1,0 +1,17 @@
+{
+  "profile": "adae-execution-trace/1",
+  "fixture": {"tenant_count": 1, "chain_depth": 2, "spend_limit_per_envelope": 3, "currency": "USD"},
+  "steps": [
+    {"op":"accept","nonce":"first","amount":2,"result":"accepted","accepted":1,"spend_per_hop":2,"attempts":{}},
+    {"op":"accept","nonce":"first","amount":1,"result":"replay","accepted":1,"spend_per_hop":2,"attempts":{}},
+    {"op":"accept","nonce":"second","amount":2,"result":"spend_ceiling_exceeded","accepted":1,"spend_per_hop":2,"attempts":{}},
+    {"op":"accept","nonce":"second","amount":1,"result":"accepted","accepted":2,"spend_per_hop":3,"attempts":{}},
+    {"op":"claim","nonce":"first","result":"claimed","accepted":2,"spend_per_hop":3,"attempts":{"first":"claimed"}},
+    {"op":"claim","nonce":"first","result":"replay","accepted":2,"spend_per_hop":3,"attempts":{"first":"claimed"}},
+    {"op":"complete_indeterminate","nonce":"first","result":"indeterminate","accepted":2,"spend_per_hop":3,"attempts":{"first":"indeterminate"}},
+    {"op":"claim","nonce":"first","result":"replay","accepted":2,"spend_per_hop":3,"attempts":{"first":"indeterminate"}},
+    {"op":"revoke_root_and_ack","result":"revoked_root","accepted":2,"spend_per_hop":3,"attempts":{"first":"indeterminate"}},
+    {"op":"accept","nonce":"third","amount":0,"result":"revoked","accepted":2,"spend_per_hop":3,"attempts":{"first":"indeterminate"}},
+    {"op":"claim","nonce":"second","result":"revoked","accepted":2,"spend_per_hop":3,"attempts":{"first":"indeterminate"}}
+  ]
+}

@@ -121,6 +121,52 @@ async def crashed_executor(dsn, receipt, principal, path):
     os._exit(73)  # committed payment, no completion or graceful process exit
 
 
+async def fence_and_reseed(primary, original, survivor, standby_socket):
+    # No application clients are routed to either side during the divergence.
+    # Local commit applies only to a private diagnostic row on the abandoned node.
+    with (
+        psycopg.connect(original, autocommit=True) as old,
+        psycopg.connect(survivor) as chosen,
+    ):
+        assert old.execute("SELECT pg_is_in_recovery()").fetchone() == (False,)
+        assert chosen.execute("SELECT pg_is_in_recovery()").fetchone() == (False,)
+        old.execute("SET synchronous_commit=local")
+        old.execute("INSERT INTO lab_timeline VALUES ('old')")
+        chosen.execute("INSERT INTO lab_timeline VALUES ('survivor')")
+        assert old.execute("TABLE lab_timeline").fetchall() == [("old",)]
+        assert chosen.execute("TABLE lab_timeline").fetchall() == [("survivor",)]
+    await kill_primary(primary)
+    # Recreate the former writer with empty storage, from a new physical base backup.
+    await asyncio.to_thread(
+        subprocess.run,
+        [
+            "bash",
+            str(Path(__file__).with_name("rejoin.sh")),
+            primary,
+            standby_socket,
+        ],
+        check=True,
+        timeout=30,
+    )
+    replica = psycopg.conninfo.make_conninfo(
+        survivor, host=str(Path(standby_socket).with_name("rejoined"))
+    )
+    async with asyncio.timeout(25):
+        while True:
+            try:
+                with psycopg.connect(replica, connect_timeout=1) as db:
+                    assert db.execute("SELECT pg_is_in_recovery()").fetchone() == (
+                        True,
+                    )
+                    assert db.execute("TABLE lab_timeline").fetchall() == [
+                        ("survivor",)
+                    ]
+                break
+            except psycopg.OperationalError:
+                await asyncio.sleep(0.2)
+    return replica
+
+
 async def run(primary, standby_socket, mode):
     base = os.environ["ADA_TEST_BASE_DATABASE_URL"]
     dsn = create_layout_database(base, prefix="adae_lost_reply")
@@ -174,7 +220,14 @@ async def run(primary, standby_socket, mode):
         original_signature = None
         received = b""
         commit_error = None
-        if mode == "during-commit":
+        if mode == "split-brain":
+            with psycopg.connect(dsn) as db:
+                db.execute("CREATE TABLE lab_timeline (branch text PRIMARY KEY)")
+            receipt = await env.accept(
+                chain, amount=7, currency="USD", nonce=nonce, jti=jti
+            )
+            original_signature = receipt["receipt_jws"]
+        elif mode == "during-commit":
             commit_error = await interrupt_commit(
                 primary, dsn, standby, env, chain, nonce, jti
             )
@@ -197,6 +250,9 @@ async def run(primary, standby_socket, mode):
         assert db.execute("SELECT pg_is_in_recovery()").fetchone() == (True,)
         assert db.execute("SELECT pg_promote(true, 30)").fetchone() == (True,)
         assert db.execute("SELECT pg_is_in_recovery()").fetchone() == (False,)
+    replica = None
+    if mode == "split-brain":
+        replica = await fence_and_reseed(primary, dsn, standby, standby_socket)
     # Reconcile via the caller's original identifiers on a new connection, without
     # supplying a server-returned digest or an in-memory receipt.
     restricted = psycopg.conninfo.make_conninfo(standby, options="-c role=service_role")
@@ -293,13 +349,28 @@ async def run(primary, standby_socket, mode):
             "SELECT status FROM public.ada_action_execution_attempts WHERE tenant_id=%s",
             (tenant,),
         ).fetchone() == ("succeeded",)
+    if replica:
+        # Observe replay of the post-recovery execution, not just the base backup.
+        async with asyncio.timeout(10):
+            while True:
+                with psycopg.connect(replica) as db:
+                    row = db.execute(
+                        "SELECT r.receipt_jws,e.status FROM public.ada_signed_receipts r "
+                        "JOIN public.ada_action_execution_attempts e USING (tenant_id,action_jti) "
+                        "WHERE r.tenant_id=%s AND r.action_jti=%s",
+                        (tenant, jti),
+                    ).fetchall()
+                if row == [(signature, "succeeded")]:
+                    break
+                await asyncio.sleep(0.1)
     return {
         "mode": mode,
         "database_commit_error": commit_error,
         "postgres": version,
         "commit_mode": "remote_apply",
         "primary_stop": "SIGKILL",
-        "client_response_bytes": len(received),
+        "client_response_bytes": None if replica else len(received),
+        "divergent_writers_fenced_and_rejoined": bool(replica),
         "original_signed_receipt_recovered": True,
         "accepted_actions": 1,
         "accept_retry": "replay",

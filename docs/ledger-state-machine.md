@@ -60,7 +60,29 @@ The [original recorded run](verification/edge/postgres-17.12-failover.json) reco
 
 Use `bash proof/failover/run.sh during-commit` to interrupt the database connection before the driver receives a COMMIT result. The test pauses replay, observes PostgreSQL waiting in synchronous COMMIT and confirms the standby has flushed the WAL before stopping the primary. The driver must report a connection error. The recovery process promotes the standby after resuming replay, verifies the persisted signed receipt and confirms the charge retry is rejected.
 
-In both modes a separate executor process exits after committing a payment to a durable SQLite provider fixture, leaving the ADAE attempt in the claimed state. A restart cannot obtain a new execution claim. The test reconciler reads the stored idempotency key, looks up the original payment, verifies that a manual same-key provider retry returns that payment without creating another, and records completion. This exercises the existing operator reconciliation contract with a simulated idempotent provider. It does not implement automatic production reconciliation or test asynchronous replication, split brain, or a live payment provider.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ca072f4aec961b19951e99d880a673dd305477bdb51fc264f33583be2eca025a -->
+
+In both modes a separate executor process exits after committing a payment to a durable SQLite provider fixture, leaving the ADAE attempt in the claimed state. A restart cannot obtain a new execution claim. The test reconciler reads the stored idempotency key, looks up the original payment, verifies that a manual same-key provider retry returns that payment without creating another, and records completion. This exercises the existing operator reconciliation contract with a simulated idempotent provider. It does not implement automatic production reconciliation or test asynchronous replication or a live payment provider.
+
+### Recovery from two writable timelines
+
+Run `bash proof/failover/run.sh split-brain` on the disposable pair. After one signed acceptance commits with synchronous replay, the lab stops submitting application requests. It promotes the standby while the original primary is still running and proves divergence by committing a different diagnostic row on each writer. Only the old node's diagnostic transaction uses local commit. The lab designates the promoted node as the survivor, stops the old writer, discards its lab volume and rebuilds that node as a read-only replica from a fresh base backup. Before declaring recovery, it checks that the survivor's marker remains, the abandoned marker is absent, the original signed receipt is recoverable, retries do not produce a second charge or claim, and the rebuilt node replays the completed execution.
+
+This is an operator-directed recovery exercise with a known common ledger history and no business writes during divergence. It does not select the authoritative history automatically or merge conflicting writes. In a deployment, suspend admission and dispatch, fence competing writers, preserve both histories and reconcile any divergent actions and external effects before discarding data or resuming traffic. Unfenced independent writers cannot guarantee a single spend decision.
+
+### Portable execution trace
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3424d0f84a5890391b93198cf0a6767c94e03349910f960d6792c85b1d6ae127 -->
+
+`make edge-proof` also runs an [11-step trace](../proof/edge/execution-trace.json) through the PostgreSQL reference and a separate SQLite model. Each step specifies the observable decision, number of accepted actions, spend at every hop and durable execution attempts. It covers a duplicate claim while claimed, an indeterminate completion, a denied retry after that completion, and denial of a previously accepted receipt after ancestor revocation. This tests sequential state transitions for one tenant. Independent implementation by an outside team and provider-specific reconciliation are separate validation steps. The same command gives Go and Python identical signed chains at 1, 5 and 10 hops and checks both implementations at four exact times: one second before validity, the first valid second, the last valid second and the first expired second.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -33,7 +33,11 @@ from sqlite_trace import run_trace
 from supabase_layout import create_layout_database, drop_layout_database
 
 from ada_ledger.canonical_json import canonicalize_json
-from ada_ledger.delegation import delegation_digest, verify_delegation_chain
+from ada_ledger.delegation import (
+    DelegationChainError,
+    delegation_digest,
+    verify_delegation_chain,
+)
 from ada_ledger.postgres import LedgerRejected, PostgresLedger, ReplayDetected
 from ada_ledger.request_path import RequestDenied, RevocationEpochClaim
 
@@ -69,11 +73,44 @@ def usage(conn, tenant):
     ).fetchall()
 
 
+async def validity_boundaries(chain, params, go_input):
+    start = max(e["payload"]["not_before"] for e in chain)
+    end = min(e["payload"]["expires_at"] for e in chain)
+    outcomes = {}
+    for label, instant, expected in (
+        ("before_start", start - 1, False),
+        ("at_start", start, True),
+        ("before_expiry", end - 1, True),
+        ("at_expiry", end, False),
+    ):
+        try:
+            ids = verify_delegation_chain(
+                chain, **params, now=datetime.fromtimestamp(instant, UTC)
+            )
+        except DelegationChainError:
+            ids = None
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [os.environ["ADAE_GO_VERIFY"]],
+            input=json.dumps({**go_input, "now": instant}).encode(),
+            capture_output=True,
+            timeout=15,
+        )
+        go = json.loads(result.stdout)
+        assert (ids is not None) == expected and go["valid"] is expected, label
+        assert result.returncode == (0 if expected else 2), label
+        if expected:
+            assert list(ids) == go["verified_delegation_ids"]
+        outcomes[label] = go["decision"]
+    return outcomes
+
+
 async def depth(env):
     def samples():
         return {"verify": [], "accept": [], "ed25519": []}
 
     cases = {}
+    boundaries = {}
     for n in (1, 5, 10):
         chain, keys = env.chain(
             principals=("org:acme", *(f"agent:{i}" for i in range(n))),
@@ -120,6 +157,7 @@ async def depth(env):
             list(verify_delegation_chain(chain, **params))
             == go["verified_delegation_ids"]
         )
+        boundaries[n] = await validity_boundaries(chain, params, go_input)
         cases[n] = chain, params, signatures, samples()
     for i in range(101):  # rotate order, discard one warmup per depth
         for j in range(3):
@@ -148,6 +186,7 @@ async def depth(env):
             signature_bytes=n * 64,
             chain_bytes=len(canonicalize_json(chain)),
             go_verified_ids=n,
+            python_go_validity_window=boundaries[n],
             **{k + "_ms": percentile_ms(v) for k, v in data.items()},
         )
         for n, (chain, _, _, data) in cases.items()
@@ -364,41 +403,79 @@ async def measure(dsn):
     await admin.open()
     await runtime.open()
     try:
-        trace = json.loads(Path(__file__).with_name("state-trace.json").read_text())
-        with tempfile.TemporaryDirectory() as tmp:
-            run_trace(trace, Path(tmp) / "ledger.sqlite")
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            env = await setup()
-            fixture = trace["fixture"]
-            chain, _ = env.chain(
-                principals=("org:acme", "agent:parent", "agent:child"),
-                ceilings=[(20, fixture["spend_limit_per_envelope"])],
-            )
-            for step in trace["steps"]:
-                if step["op"] == "revoke_root_and_ack":
-                    await revoke(admin, env.tenant, delegation_digest(chain[0]))
-                    await ack_all(admin, env.tenant, CONSUMER, env.ack)
-                    result = "revoked_root"
-                elif step["op"] == "accept":
-                    try:
-                        await env.accept(
-                            chain,
-                            nonce=step["nonce"].ljust(24, "_"),
-                            amount=step["amount"],
-                            currency="USD",
+        matched = {}
+        for trace_file in ("state-trace.json", "execution-trace.json"):
+            trace = json.loads(Path(__file__).with_name(trace_file).read_text())
+            with tempfile.TemporaryDirectory() as tmp:
+                run_trace(trace, Path(tmp) / "ledger.sqlite")
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                env = await setup()
+                fixture = trace["fixture"]
+                chain, _ = env.chain(
+                    principals=("org:acme", "agent:parent", "agent:child"),
+                    ceilings=[(20, fixture["spend_limit_per_envelope"])],
+                )
+                receipts = {}
+                for step in trace["steps"]:
+                    if step["op"] == "revoke_root_and_ack":
+                        await revoke(admin, env.tenant, delegation_digest(chain[0]))
+                        await ack_all(admin, env.tenant, CONSUMER, env.ack)
+                        result = "revoked_root"
+                    elif step["op"] == "accept":
+                        try:
+                            receipt = await env.accept(
+                                chain,
+                                nonce=step["nonce"].ljust(24, "_"),
+                                amount=step["amount"],
+                                currency="USD",
+                            )
+                            receipts[step["nonce"]] = receipt
+                            result = "accepted"
+                        except ReplayDetected:
+                            result = "replay"
+                        except LedgerRejected as exc:
+                            result = exc.reason
+                    elif step["op"] == "claim":
+                        try:
+                            claim = await env.claim(
+                                receipts[step["nonce"]],
+                                chain[-1]["payload"]["delegatee"],
+                            )
+                            result = claim["status"]
+                        except ReplayDetected:
+                            result = "replay"
+                        except LedgerRejected as exc:
+                            if "revoked" not in str(exc.__cause__).lower():
+                                raise
+                            result = "revoked"
+                    elif step["op"] == "complete_indeterminate":
+                        done = await runtime.complete_action_execution(
+                            tenant_id=env.tenant,
+                            action_jti=receipts[step["nonce"]]["action_jti"],
+                            status="indeterminate",
+                            result={"reason": "unknown provider outcome"},
                         )
-                        result = "accepted"
-                    except ReplayDetected:
-                        result = "replay"
-                    except LedgerRejected as exc:
-                        result = exc.reason
-                else:
-                    raise ValueError(step["op"])
-                assert result == step["result"], (step, result)
-                assert counts(conn, env.tenant) == [step["accepted"]] * 5
-                assert usage(conn, env.tenant) == [
-                    (step["accepted"], step["spend_per_hop"])
-                ] * len(chain)
+                        result = done["status"]
+                    else:
+                        raise ValueError(step["op"])
+                    assert result == step["result"], (step, result)
+                    assert counts(conn, env.tenant) == [step["accepted"]] * 5
+                    assert usage(conn, env.tenant) == [
+                        (step["accepted"], step["spend_per_hop"])
+                    ] * len(chain)
+                    if "attempts" in step:
+                        attempts = dict(
+                            conn.execute(
+                                "SELECT action_jti,status FROM public.ada_action_execution_attempts WHERE tenant_id=%s",
+                                (env.tenant,),
+                            )
+                        )
+                        assert attempts == {
+                            receipts[n]["action_jti"]: status
+                            for n, status in step["attempts"].items()
+                        }
+            matched[trace_file] = len(trace["steps"])
+        with psycopg.connect(dsn, autocommit=True) as conn:
             return {
                 "reference_commit": (
                     await asyncio.to_thread(
@@ -419,7 +496,8 @@ async def measure(dsn):
                 "sqlite": sqlite3.sqlite_version,
                 "python": platform.python_version(),
                 "cryptography": version("cryptography"),
-                "trace_steps_matched": len(trace["steps"]),
+                "trace_steps_matched": matched["state-trace.json"],
+                "execution_steps_matched": matched["execution-trace.json"],
                 "depth": await depth(await setup()),
                 "resilience": await resilience(await setup(), conn),
                 "outage": await outage(await setup(), conn),
