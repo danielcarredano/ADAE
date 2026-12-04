@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
 from mcp.server.auth.provider import AccessToken
+from mcp.server.mcpserver import Context, MCPServer, Resolve, Sample
+from mcp_types import CreateMessageResult, SamplingMessage, TextContent
 
 from ada_ledger.mcp_server import create_adae_mcp_server
 
@@ -36,7 +38,7 @@ class SyntheticTokenVerifier:
 
 
 class SideEffectForbiddenBackend:
-    """A protocol listing/initialization must never reach authorization state."""
+    """Wire conformance tests must never reach authorization state."""
 
     async def authorize_action(self, request: Any) -> Any:
         raise RuntimeError("MCP protocol conformance must not invoke action authorization")
@@ -62,6 +64,57 @@ class InjectSyntheticBearer:
         await self.app(scope, receive, send)
 
 
+def _sample_fixture() -> Sample:
+    return Sample(
+        messages=[SamplingMessage(role="user", content=TextContent(type="text", text="Test"))],
+        max_tokens=1,
+    )
+
+
+def add_conformance_fixtures(server: MCPServer) -> None:
+    """Register the official runner's diagnostic tools only on this test host."""
+
+    @server.tool()
+    def test_missing_capability(
+        result: Annotated[CreateMessageResult, Resolve(_sample_fixture)],
+    ) -> str:
+        """Require client sampling through the SDK's resolver."""
+        return result.model
+
+    def added_fixture() -> str:
+        """Return a synthetic value for the list mutation fixtures."""
+        return "Conformance fixture"
+
+    prompt_added = False
+    tool_added = False
+
+    @server.tool()
+    async def test_trigger_prompt_change(ctx: Context) -> str:
+        """Toggle a synthetic prompt and notify current subscribers."""
+        nonlocal prompt_added
+        name = "conformance_added_prompt"
+        if prompt_added:
+            server.remove_prompt(name)
+        else:
+            server.prompt(name=name)(added_fixture)
+        prompt_added = not prompt_added
+        await ctx.notify_prompts_changed()
+        return name
+
+    @server.tool()
+    async def test_trigger_tool_change(ctx: Context) -> str:
+        """Toggle a synthetic tool and notify current subscribers."""
+        nonlocal tool_added
+        name = "conformance_added_tool"
+        if tool_added:
+            server.remove_tool(name)
+        else:
+            server.add_tool(added_fixture, name=name)
+        tool_added = not tool_added
+        await ctx.notify_tools_changed()
+        return name
+
+
 def main() -> None:
     """Serve ADAE's real MCP server on loopback with synthetic test-only auth."""
     server = create_adae_mcp_server(
@@ -72,6 +125,7 @@ def main() -> None:
         version="0.20.0",
         allow_insecure_localhost=True,
     )
+    add_conformance_fixtures(server)
     app = InjectSyntheticBearer(server.streamable_http_app())
     uvicorn.run(
         app,
