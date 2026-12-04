@@ -68,8 +68,8 @@ jobs:
           set -euo pipefail
           python -m pip check
           python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
-          pip-audit --strict --no-deps --disable-pip --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
-          pip-audit --strict --no-deps --disable-pip --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Upload dependency audit and SBOM
         if: always()
