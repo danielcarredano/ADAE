@@ -599,3 +599,39 @@ def test_standalone_server_context_loads_signed_crls_and_enables_chain_checks(tm
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.verify_flags & ssl.VERIFY_CRL_CHECK_CHAIN
     assert context.cert_store_stats()["crl"] == 1
+
+
+@pytest.mark.asyncio
+async def test_container_readiness_uses_verified_mtls_and_the_readiness_status(tmp_path: Path):
+    from ada_ledger.healthcheck import _check
+
+    pki = Pki(tmp_path)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH, cafile=str(pki.root_file))
+    context.load_cert_chain(str(pki.server_cert), str(pki.server_key))
+    context.verify_mode = ssl.CERT_REQUIRED
+    status = 200
+
+    async def handle(reader, writer):
+        try:
+            request = await reader.readuntil(b"\r\n\r\n")
+            assert request.startswith(b"GET /health/ready HTTP/1.1\r\n")
+            writer.write(f"HTTP/1.1 {status} Result\r\nContent-Length: 0\r\n\r\n".encode())
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(handle, "127.0.0.1", 0, ssl=context) as server:
+        env = {
+            "PORT": str(server.sockets[0].getsockname()[1]),
+            "ADAE_REQUIRE_MTLS": "true",
+            "ADAE_MTLS_SERVER_NAME": "localhost",
+            "ADAE_HEALTH_CA_FILE": str(pki.root_file),
+            "ADAE_HEALTH_CLIENT_CERT_FILE": str(pki.client_cert),
+            "ADAE_HEALTH_CLIENT_KEY_FILE": str(pki.client_key),
+        }
+        assert await asyncio.to_thread(_check, env)
+        status = 503
+        assert not await asyncio.to_thread(_check, env)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            await asyncio.to_thread(_check, {**env, "ADAE_MTLS_SERVER_NAME": "wrong.example"})

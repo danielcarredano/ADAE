@@ -54,14 +54,20 @@ Contributions are accepted under Apache-2.0 (section 5 of the license), includin
 
 Requirements: Python 3.11+, and Docker (or a local PostgreSQL 17 instance) for the database tests.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8e07c0194a895219017cce5f2a5278cda92164efd21a2a0745f8bdaf7dbdde75 -->
+
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[test]" ruff
-ruff check src tests conformance scripts tools
-python -m compileall -q src tests conformance scripts tools
-make test            # unit tests (PostgreSQL tests skip without a database)
-set ADA_TEST_DATABASE_URL and ADA_TEST_BASE_DATABASE_URL to a disposable PostgreSQL 17 database before running pytest -q
+make install
+make lint
+make test
 ```
+
+For database integration, set `ADA_TEST_DATABASE_URL` to an empty, disposable PostgreSQL 17 database before running `make test`, or pass the URL as `TEST_DB_URL` to `make test-pg`. The quickstart migrates its `adae` database for the demo; use a separate database for tests. The Supabase layout check in [CI](.github/workflows/ci.yml) provisions and tests a separate migrated schema using `ADA_TEST_BASE_DATABASE_URL`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 See the [README quickstart](README.md#quickstart) for the full local environment.
 

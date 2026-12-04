@@ -4,7 +4,13 @@
 
 ## License boundary
 
-This conformance specification and its named runner, test corpus and tests are licensed under Apache-2.0. The ADAE product core and all other repository files retain the repository's separate proprietary license unless a file says otherwise. See `CONFORMANCE-LICENSES.md`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ec7779f71a3ccc9b42cdc57422e7bd2445fa0f410d1bef4f4c431ee8762e91f3 -->
+
+This conformance specification and its named runner, test corpus and tests are licensed under Apache-2.0. See [conformance asset licensing](../CONFORMANCE-LICENSES.md) for the named assets and the [repository license](../LICENSE) for ADAE as a whole.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Purpose
 
@@ -26,7 +32,13 @@ The canonical corpus is `src/adae_conformance/spiffe_jwt_svid_v1.json`. The runn
 
 ## Run locally
 
-The runner is a standalone package and does not import ADAE's proprietary verifier. From a repository checkout, install only its open runner dependencies and invoke it with your own adapter:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b93fa182a374c4a9726ab4d694f05019e70ad731cd9c9109e2084f51900af996 -->
+
+The runner is a standalone package and does not import the ADAE reference verifier.
+
+<!-- /coderabbit-ai-generated:v1 --> From a repository checkout, install only its open runner dependencies and invoke it with your own adapter:
 
 ```bash
 python -m pip install -r conformance/requirements.txt

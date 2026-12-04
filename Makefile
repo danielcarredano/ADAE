@@ -22,7 +22,7 @@ migrate: ## Re-run pending migrations (idempotent)
 	$(COMPOSE) run --rm migrate
 
 demo: ## Run the in-memory enterprise demo (foreground; Ctrl-C to stop)
-	$(COMPOSE) up demo
+	$(COMPOSE) up --build demo
 
 psql: ## Open psql on the quickstart database
 	$(COMPOSE) exec db psql -U postgres -d adae
@@ -37,8 +37,8 @@ install: ## Install the package with test tools into the current Python environm
 	$(PYTHON) -m pip install -e ".[test]" "ruff==0.17.6" "jsonschema==4.26.0"
 
 lint: ## Ruff + compile check
-	ruff check src tests tools
-	$(PYTHON) -m compileall -q src tests tools
+	ruff check src tests conformance scripts tools
+	$(PYTHON) -m compileall -q src tests conformance scripts tools
 
 schema-check: ## Check schemas/delegation-envelope-v1.schema.json against the reference code
 	$(PYTHON) tools/check_delegation_schema.py
@@ -46,7 +46,7 @@ schema-check: ## Check schemas/delegation-envelope-v1.schema.json against the re
 test: ## Unit tests (PostgreSQL tests skip without a database)
 	$(PYTHON) -m pytest -q -rs
 
-test-pg: ## Full suite against the quickstart PostgreSQL (run `make up` first)
+test-pg: ## Run pytest against an empty disposable PostgreSQL database (set TEST_DB_URL)
 	ADA_TEST_DATABASE_URL="$(TEST_DB_URL)" $(PYTHON) -m pytest -q -rs
 
 .PHONY: proof-pack

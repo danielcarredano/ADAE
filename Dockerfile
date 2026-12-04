@@ -22,6 +22,6 @@ USER 10001:10001
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD ["python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.getenv('PORT','8080')+'/health/ready', timeout=3)"]
+    CMD ["python", "-m", "ada_ledger.healthcheck"]
 
 CMD ["adae-host"]

@@ -1,6 +1,6 @@
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:5dd3f2c390e75e750fe22ed499ce8f89a74df399680e3ab36f198922b7fd66b7 -->
+<!-- coderabbit-ai-generated-section:v1:f0ba13a1fc85f2ffe9dd1abac385de415acdfc417646711b520f48bf385e964b -->
 
 # Agent Delegation Attestation Engine (ADAE)
 
@@ -20,9 +20,13 @@ make quickstart
 
 Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, synthetic identity and simulated actions. Compose also starts PostgreSQL and applies the schema for local development. Press Ctrl-C and run `make down` to stop the stack and keep the database volume.
 
+## Download and verify a release
+
+[v0.21.1 release notes and downloads](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) include the Python wheel, source distribution, CycloneDX SBOM and a Sigstore bundle for each. Follow the [artifact verification instructions](RELEASING.md#verify-a-release) before installing. The package is distributed through [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases).
+
 ## Independent review
 
-Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). Check out [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) to reproduce the published results and run the walkthrough below. Include the exact commit in any report.
+Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/shshhsdans-alt/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
 
 On Linux x86-64 with Docker, Make, Bash, curl and `sha256sum`, run:
 
@@ -36,7 +40,7 @@ Review one action from ingress to evidence. Check which identity and policy inpu
 
 - **Protocol and interoperability:** [Delegation envelope](docs/protocol-profile-adae-delegation-v1.md), [ledger state machine](docs/ledger-state-machine.md), [conformance suites](CONFORMANCE.md), [experimental Go verifier](interop/go/README.md).
 - **Implementation boundaries:** [Identity binding](docs/cross-layer-identity-and-spire-workload-api-v1.md), [execution enforcement](docs/execution-enforcement-v1.md), [witnessed evidence](docs/witnessed-evidence-v1.md), [responsibility binding](docs/responsibility-binding-v1.md).
-- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback.
+- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/shshhsdans-alt/ADAE/issues).
 
 ## Verification status
 
@@ -45,7 +49,7 @@ For [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) at 
 | Review area | Reproduce | What to look for |
 | --- | --- | --- |
 | Identity, revocation and offline evidence | `make delegation-walkthrough` | An accepted action, a revocation denial before tool dispatch, and offline evidence verification. |
-| Ledger, parser and offline checks | `make proof-pack` | A JSON and Markdown scorecard in `build/proof-pack/`, including test outcomes and timings. |
+| Ledger, parser and offline checks | [Proof pack guide](proof/README.md): `make proof-pack` | A JSON and Markdown scorecard in `build/proof-pack/`, including test outcomes and timings. |
 | SPIRE CA rollover under load | [Live SPIRE runner](scripts/run_live_spire_independent_workloads.sh) or hosted CI | Signed requests during CA overlap, spend exhaustion, denial after ancestor revocation, and certificate checks after CA pruning. |
 | Depth, clock skew and crash recovery | [Ledger state machine and reproduction steps](docs/ledger-state-machine.md) | Verification at 1, 5 and 10 hops, portable state traces, and single charge recovery after failover during and after commit. |
 | Full local evaluator | [Security engineer evaluation guide](docs/security-engineer-evaluation.md) | Fresh PostgreSQL schema, conformance output and the database-backed assurance checks. |
@@ -67,10 +71,10 @@ For detailed setup, API examples and earlier validation results, see the [refere
 
 ## Project policies
 
-[Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) · [Release guide](RELEASING.md)
+[Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) · [Release guide](RELEASING.md) · [Conformance asset licensing](CONFORMANCE-LICENSES.md)
 
 ## Standards and community review
 
-ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. The current standards package is for technical review only.
+ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. See the [standards alignment guide](docs/standards-alignment.md) for related specifications and the current interoperability limits.
 
 <!-- /coderabbit-ai-generated:v1 -->

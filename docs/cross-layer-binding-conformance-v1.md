@@ -71,4 +71,10 @@ Those require a real mTLS/SPIRE adapter, authenticated trust-bundle lifecycle, d
 
 ## Licensing
 
-This specification and the profile-specific manifest, builder and tests are licensed under Apache-2.0 as listed in `CONFORMANCE-LICENSES.md`. Product implementation files outside that named list remain under the repository's proprietary license.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8e58a696891d5496f24a43e0882e20e9b9af35454b398276f2f10974bb69e4c6 -->
+
+See [conformance asset licensing](../CONFORMANCE-LICENSES.md) for the named assets and the [repository license](../LICENSE) for ADAE as a whole.
+
+<!-- /coderabbit-ai-generated:v1 -->
