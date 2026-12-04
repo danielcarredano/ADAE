@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -49,12 +49,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements/ci.txt
 
-      - name: Install pinned Python bootstrap tools
-        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
+      - name: Install locked Python dependencies and tools
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/ci.txt
 
       - name: Install package and test tools
-        run: python -m pip install -e ".[test,host,spire]" pytest-cov ruff pip-audit==2.10.1
+        run: python -m pip install --no-build-isolation --no-deps -e .
 
       - name: Audit the complete installed environment and generate an SBOM
         shell: bash
@@ -63,8 +65,8 @@ jobs:
           mkdir -p build/security
           python -m pip check
           python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
-          pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
-          pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Lint and compile
         run: |

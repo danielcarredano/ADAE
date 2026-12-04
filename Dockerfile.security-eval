@@ -13,10 +13,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src
 
 WORKDIR /app
+COPY requirements/ci.txt /tmp/adae-requirements.txt
+RUN python -m pip install --only-binary=:all: --require-hashes -r /tmp/adae-requirements.txt
 COPY . /app
 
-RUN python -m pip install --upgrade pip==26.3 setuptools==84.2.1 \
-    && python -m pip install --no-cache-dir -e '.[test,host,spire]' ruff==0.17.6 \
+RUN python -m build --wheel --no-isolation --outdir /tmp/adae-wheel && python -m pip install --no-index --no-deps /tmp/adae-wheel/*.whl \
     && groupadd --gid 10001 adae-eval \
     && useradd --uid 10001 --gid adae-eval --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin adae-eval \
     && mkdir -p /tmp/pycache /tmp/hypothesis /tmp/ruff-cache \

@@ -25,3 +25,5 @@ build
 *.p12
 *.pfx
 secrets
+
+**/node_modules

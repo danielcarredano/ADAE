@@ -13,15 +13,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: adae-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: adae-ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # Preserve completed test evidence for each revision merged to main.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -50,16 +51,16 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: requirements/ci.txt
 
       - name: Install package and test tools
         run: |
-          python -m pip install --upgrade pip==26.3 setuptools==84.2.1
-          python -m pip install -e ".[test,host,spire]" ruff
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/ci.txt
+          python -m pip install --no-build-isolation --no-deps -e .
 
-      - name: Install pinned Python dependency auditor and build tools
+      - name: Prepare artifact directories
         run: |
           mkdir -p build/security build/recovery build/conformance build/dist
-          python -m pip install pip-audit==2.10.1 build
 
       - name: Audit all installed Python dependencies and generate CycloneDX SBOM
         shell: bash
@@ -67,8 +68,8 @@ jobs:
           set -euo pipefail
           python -m pip check
           python -m pip freeze --all | grep -vE '^-e ' > build/security/requirements-audit.txt
-          pip-audit --strict --requirement build/security/requirements-audit.txt --format json --output build/security/pip-audit.json
-          pip-audit --strict --requirement build/security/requirements-audit.txt --format cyclonedx-json --output build/security/python-sbom.cdx.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format json --output build/security/pip-audit.json
+          pip-audit --strict --requirement build/security/requirements-audit.txt --no-deps --disable-pip --format cyclonedx-json --output build/security/python-sbom.cdx.json
 
       - name: Upload dependency audit and SBOM
         if: always()
@@ -251,7 +252,7 @@ jobs:
         run: adae-redteam --bootstrap --report build/conformance/adae-021-redteam-report.json
 
       - name: Build wheel and source distribution
-        run: python -m build --wheel --sdist --outdir build/dist
+        run: python -m build --no-isolation --wheel --sdist --outdir build/dist
 
       - name: Verify packaged migrations, schemas, CLIs and both conformance suites
         run: |
@@ -312,7 +313,8 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/adae-base"
           base="$RUNNER_TEMP/adae-base/bin"
-          "$base/python" -m pip install build/dist/*.whl
+          "$base/python" -m pip install --only-binary=:all: --require-hashes -r requirements/base.txt
+          "$base/python" -m pip install --no-index --no-deps build/dist/*.whl
           "$base/python" -I -c 'from importlib.util import find_spec; assert find_spec("mcp") is None; from ada_ledger.delegation import verify_delegation_chain'
           "$base/adae-verify" --help
           "$base/adae-verify-evidence" --help
@@ -337,9 +339,6 @@ jobs:
           python -m compileall -q tools/security_engineer_eval.py
           ruff check tools/security_engineer_eval.py tests/test_security_engineer_eval.py
           pytest -q tests/test_security_engineer_eval.py
-
-      - name: Pin npm resolver for reproducible Worker lockfile installs
-        run: npm install --global npm@11.6.4
 
       - name: Install Cloudflare Durable Object test dependencies
         working-directory: cloudflare/adae-trust-coordinator
@@ -424,12 +423,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install pinned Python bootstrap tools
-        run: python -m pip install --upgrade pip==26.3 setuptools==84.2.1
-
-      - name: Install package with all extras and pip-audit
+      - name: Install locked Python dependencies and tools
         run: |
-          python -m pip install ".[test,mcp,aws-kms,aws-rds]" "pip-audit==2.10.1"
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/ci.txt
+
+      - name: Install the checked-out package for auditing
+        run: |
+          python -m pip install --no-build-isolation --no-deps -e .
 
       - name: Audit installed dependencies
         run: |
@@ -526,7 +526,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        proof: [depth, after-commit, during-commit]
+        proof: [depth, after-commit, during-commit, split-brain]
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
@@ -542,7 +542,9 @@ jobs:
           go-version: "1.26.11"
           cache-dependency-path: interop/go/go.sum
       - name: Install pinned proof dependencies
-        run: python -m pip install -c proof/constraints.txt -e '.[test]'
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r proof/requirements.txt
+          python -m pip install --no-build-isolation --no-deps -e .
       - name: Run depth, portability and outage proof
         if: matrix.proof == 'depth'
         shell: bash
@@ -566,7 +568,7 @@ jobs:
           mkdir -p build/ledger-proof
           ADA_TEST_BASE_DATABASE_URL="postgresql://postgres@localhost/postgres?host=$lab" \
             make edge-proof | tee build/ledger-proof/depth.json
-          jq -e '.trace_steps_matched == 6 and (.depth | length == 3)' build/ledger-proof/depth.json
+          jq -e '.trace_steps_matched == 6 and .execution_steps_matched == 11 and (.depth | length == 3)' build/ledger-proof/depth.json
       - name: Run failover and executor recovery proof
         if: matrix.proof != 'depth'
         env:
@@ -576,6 +578,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/ledger-proof
           bash proof/failover/run.sh "$PROOF_MODE" | tee "build/ledger-proof/$PROOF_MODE.json"
+          if [[ "$PROOF_MODE" == split-brain ]]; then
+            jq -e '.divergent_writers_fenced_and_rejoined == true' build/ledger-proof/split-brain.json
+          fi
           jq -e '.simulated_payments == 1' "build/ledger-proof/$PROOF_MODE.json"
       - name: Upload proof scorecard
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

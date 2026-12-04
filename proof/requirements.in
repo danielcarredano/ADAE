@@ -1,0 +1,6 @@
+-r constraints.txt
+hatchling>=1.26,<2
+editables==0.6
+build==1.6.1
+grpcio==1.86.0
+protobuf>=7.35.1,<8

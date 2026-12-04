@@ -1,0 +1,4 @@
+hatchling>=1.26,<2
+build==1.6.1
+twine==7.0.0
+cyclonedx-bom==9.0.2
