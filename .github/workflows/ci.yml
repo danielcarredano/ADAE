@@ -71,7 +71,7 @@ jobs:
 
       - name: Upload dependency audit and SBOM
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adae-python-security-${{ github.sha }}
           path: |
@@ -249,13 +249,15 @@ jobs:
           ADA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: adae-redteam --bootstrap --report build/conformance/adae-021-redteam-report.json
 
-      - name: Build 0.21 wheel and source distribution
+      - name: Build wheel and source distribution
         run: python -m build --wheel --sdist --outdir build/dist
 
       - name: Verify packaged migrations, schemas, CLIs and both conformance suites
         run: |
           python - <<'PY'
+          from email.parser import Parser
           from pathlib import Path
+          import tomllib
           from zipfile import ZipFile
           wheel = next(Path("build/dist").glob("*.whl"))
           with ZipFile(wheel) as archive:
@@ -286,10 +288,11 @@ jobs:
                   if path.read_bytes() != archive.read(name):
                       raise SystemExit(f"wheel migration differs from repository: {name}")
               metadata_path = next(path for path in names if path.endswith(".dist-info/METADATA"))
-              metadata = archive.read(metadata_path).decode()
-              if "Version: 0.21.0" not in metadata:
-                  raise SystemExit("wheel metadata version is not 0.21.0")
-              if "License-Expression: Apache-2.0" not in metadata:
+              metadata = Parser().parsestr(archive.read(metadata_path).decode())
+              project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+              if metadata["Version"] != project["version"]:
+                  raise SystemExit("wheel metadata version differs from pyproject.toml")
+              if metadata["License-Expression"] != "Apache-2.0":
                   raise SystemExit("wheel metadata does not declare Apache-2.0")
               license_paths = [path for path in names if ".dist-info/licenses/" in path]
               required_licenses = {"LICENSE", "NOTICE"}
@@ -301,11 +304,21 @@ jobs:
               for script in ("adae-conformance =", "adae-conformance-021 =", "adae-redteam =", "adae-verify =", "adae-witness ="):
                   if script not in entries:
                       raise SystemExit(f"wheel missing console entrypoint: {script}")
-          print(f"Verified {wheel.name}, {len(sources)} migrations matching the repository, both conformance suites, 0.21 metadata and all required entrypoints.")
+          print(f"Verified {wheel.name}, {len(sources)} migrations matching the repository, both conformance suites, package metadata and all required entrypoints.")
           PY
 
+      - name: Smoke test wheel without optional dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/adae-base"
+          base="$RUNNER_TEMP/adae-base/bin"
+          "$base/python" -m pip install build/dist/*.whl
+          "$base/python" -I -c 'from importlib.util import find_spec; assert find_spec("mcp") is None; from ada_ledger.delegation import verify_delegation_chain'
+          "$base/adae-verify" --help
+          "$base/adae-verify-evidence" --help
+          "$base/adae-demo" --help
+
       - name: Set up Node.js for official MCP conformance
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: ".node-version"
 
@@ -378,7 +391,7 @@ jobs:
 
       - name: Upload dependency audit and SBOM evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adae-security-evidence-${{ github.sha }}
           path: |
@@ -499,7 +512,7 @@ jobs:
         run: make proof-pack
       - name: Upload measured scorecards
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adae-proof-pack-${{ github.sha }}
           path: build/proof-pack/scorecard.*
@@ -564,7 +577,7 @@ jobs:
           bash proof/failover/run.sh "$PROOF_MODE" | tee "build/ledger-proof/$PROOF_MODE.json"
           jq -e '.simulated_payments == 1' "build/ledger-proof/$PROOF_MODE.json"
       - name: Upload proof scorecard
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adae-ledger-proof-${{ matrix.proof }}-${{ github.sha }}
           path: build/ledger-proof/${{ matrix.proof }}.json

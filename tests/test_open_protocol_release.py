@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_project_is_declared_under_apache_20_with_license_files():
     with (ROOT / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)["project"]
-    assert project["version"] == "0.21.0"
     assert project["license"] == "Apache-2.0"
     assert project["license-files"] == ["LICENSE", "NOTICE"]
     assert "Apache License" in (ROOT / "LICENSE").read_text(encoding="utf-8")

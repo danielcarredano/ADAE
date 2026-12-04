@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
@@ -99,7 +100,7 @@ def build_evaluation_summary(
         })
     return {
         "schema_version": "adae.security-engineer-evaluation/1",
-        "package_version": "0.21.0",
+        "package_version": version("agent-delegation-attestation-ledger"),
         "git_commit": git_commit or "unknown",
         "status": status,
         "postgres_version_num": postgres_version_num,
@@ -279,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         env = os.environ.copy()
         env["ADA_TEST_DATABASE_URL"] = test_dsn
         env["ADA_TEST_BASE_DATABASE_URL"] = base_dsn
-        env["ADAE_BENCHMARK_VERSION"] = "0.21.0"
+        env["ADAE_BENCHMARK_VERSION"] = version("agent-delegation-attestation-ledger")
         env["ADAE_BENCHMARK_LABEL"] = "ADAE 0.21 reference implementation"
         env["ADAE_BENCHMARK_REGION"] = "local-disposable"
         env["ADAE_BENCHMARK_ENVIRONMENT"] = "Docker Compose / PostgreSQL 17.12"

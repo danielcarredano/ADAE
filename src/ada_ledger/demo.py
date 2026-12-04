@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlparse
 
+from ._mcp_identity import ADAE_SCOPE_EXECUTE, McpPrincipal
 from .canonical_json import canonicalize_json, sha256_json
 from .evidence import verify_execution_evidence_bundle
 from .execution import (
@@ -19,7 +20,6 @@ from .execution import (
     PaymentReferenceExecutor,
 )
 from .interop import SpiffeId, VerifiedSpiffeJwtSvid
-from .mcp_server import ADAE_SCOPE_EXECUTE, McpPrincipal
 from .postgres import LedgerRejected, ReplayDetected
 
 DEMO_TENANT = "aegis-demo-tenant"
