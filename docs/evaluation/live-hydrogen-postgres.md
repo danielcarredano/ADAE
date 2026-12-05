@@ -2,6 +2,9 @@
 
 **Run date:** 2026-12-05  
 **ADAE base revision:** 55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b  
+**Evaluation report SHA-256:** 6ea48d000315dc21144394937e0a3a4636ff948360f6e14489c45e1e40490de6  
+**Harness SHA-256:** 1b7d432c90a4a58c0acc6d9435f587ca2dea8673b65644cc24b55c517d719cf5  
+**Source provenance:** the report records the base revision above and marks the working tree as modified; the harness fingerprint identifies the exact evaluation script bytes.  
 **Model API:** Google Gemini Interactions API, gemini-4-hydrogen  
 **Antigravity agent ID:** antigravity-preview-latest (not completed; see below)
 
