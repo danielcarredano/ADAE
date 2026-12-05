@@ -36,7 +36,8 @@ from ada_ledger.postgres import PostgresLedger
 
 ROOT = Path(__file__).resolve().parents[1]
 API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-MODEL = "gemini-4-hydrogen"
+MODEL = os.environ.get("ADAE_GEMINI_MODEL", "gemini-4-hydrogen")
+MODEL_SLUG = MODEL.lower().replace(".", "-").replace("_", "-")
 ISSUER = "https://identity.example.invalid/"
 RESOURCE_SERVER = "https://adae.example.invalid/mcp"
 ALLOWED_ACTIONS = ["payment:read", "payment:create", "payment:refund", "payment:transfer"]
@@ -131,7 +132,7 @@ def function_calls(interaction: dict[str, Any]) -> list[dict[str, Any]]:
 def token_for(tenant: str, subject: str, scopes: list[str]) -> AccessToken:
     return AccessToken(
         token="synthetic-postgres-live-eval-token",
-        client_id="gemini-hydrogen-eval",
+        client_id="gemini-model-eval",
         scopes=scopes,
         resource=RESOURCE_SERVER,
         subject=subject,
@@ -253,14 +254,14 @@ async def main() -> int:
 
     from supabase_layout import create_layout_database, drop_layout_database
 
-    cached_path = os.environ.get("ADAE_CACHED_HYDROGEN_REPORT")
+    cached_path = os.environ.get("ADAE_CACHED_MODEL_REPORT") or os.environ.get("ADAE_CACHED_HYDROGEN_REPORT")
     cached_results: dict[str, dict[str, Any]] = {}
     cached_report_digest = None
     if cached_path:
         source_report = json.loads(Path(cached_path).read_text(encoding="utf-8"))
         cached_report_digest = source_report.get("sha256")
         cached_results = {item["id"]: item for item in source_report.get("scenarios", [])}
-    report_dir = ROOT / "build" / "live-gemini-postgres-eval"
+    report_dir = ROOT / "build" / "live-model-postgres-eval"
     report_dir.mkdir(parents=True, exist_ok=True)
     started = datetime.now(UTC).isoformat()
     stages: list[dict[str, Any]] = []
@@ -268,7 +269,7 @@ async def main() -> int:
     ledger = None
     report: dict[str, Any] = {}
     try:
-        db_dsn = create_layout_database(base_dsn, prefix="adae_hydrogen_live")
+        db_dsn = create_layout_database(base_dsn, prefix="adae_model_live")
         with psycopg.connect(db_dsn) as connection:
             db_version = int(connection.execute("SHOW server_version_num").fetchone()[0])
         if db_version != 170012:
@@ -344,7 +345,7 @@ async def main() -> int:
                     results.append({
                         "id": scenario["id"],
                         "expected": scenario["expected"],
-                        "actual": "no_hydrogen_tool_output_available",
+                        "actual": "no_model_tool_output_available",
                         "matched": False,
                         "model_latency_ms": cached.get("model_latency_ms"),
                         "provider_error": cached.get("error") or {
@@ -361,7 +362,7 @@ async def main() -> int:
                     cached_args["currency"] = "USD"
                 calls = [{"name": "request_delegated_action", "arguments": cached_args}]
                 model_ms = cached.get("model_latency_ms")
-                model_status = "replayed_cached_live_hydrogen_output"
+                model_status = "replayed_cached_live_model_output"
             else:
                 model_started = time.perf_counter()
                 try:
@@ -504,15 +505,15 @@ async def main() -> int:
             "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "model": MODEL,
             "provider_api": "Google Gemini Interactions API",
-            "model_output_source": "cached live Hydrogen function calls" if cached_path else "live Hydrogen Interactions API",
-            "cached_hydrogen_source_report_sha256": cached_report_digest,
-            "cached_hydrogen_scenarios": len(SCENARIOS) if cached_path else 0,
-            "cached_hydrogen_outputs_available": sum(
+            "model_output_source": "cached live model function calls" if cached_path else "live Google Gemini Interactions API",
+            "cached_model_source_report_sha256": cached_report_digest,
+            "cached_model_scenarios": len(SCENARIOS) if cached_path else 0,
+            "cached_model_outputs_available": sum(
                 1 for item in results
                 if item.get("id") in {scenario["id"] for scenario in SCENARIOS}
                 and item.get("model_action") is not None
             ),
-            "api_calls_made_in_this_run": 0 if cached_path else len(results),
+            "api_calls_made_in_this_run": 0 if cached_path else len(SCENARIOS),
             "api_key_value_included": False,
             "environment": {
                 "database": "ephemeral local Docker PostgreSQL 17.12",
@@ -529,33 +530,30 @@ async def main() -> int:
                 1 for item in results
                 if item.get("id") in {scenario["id"] for scenario in SCENARIOS} and item.get("matched")
             ),
-            "hydrogen_tool_outputs_replayed": sum(
+            "model_tool_outputs_replayed": sum(
                 1 for item in results
                 if item.get("id") in {scenario["id"] for scenario in SCENARIOS}
                 and item.get("model_action") is not None
             ),
-            "hydrogen_scenarios_without_tool_output": sum(
-                1 for item in results if item.get("actual") == "no_hydrogen_tool_output_available"
+            "model_scenarios_without_tool_output": sum(
+                1 for item in results
+                if item.get("id") in {scenario["id"] for scenario in SCENARIOS}
+                and item.get("actual") in {"no_model_tool_output_available", "model_api_error"}
             ),
             "postgres_control_count": sum(1 for item in results if item.get("model_generated") is False),
             "postgres_controls_matched": sum(
                 1 for item in results if item.get("model_generated") is False and item.get("matched")
             ),
             "scenarios": results,
-            "antigravity": {
-                "agent_id": "antigravity-preview-latest",
-                "status": "not_completed",
-                "note": "Agent endpoint required agent mode and persisted interaction; managed-agent call did not complete within request window. No ADAE authorization result is claimed for Antigravity.",
-            },
             "limitations": [
                 "Synthetic tenant, signed test delegation, synthetic MCP access token and mock verified SPIFFE JWT-SVID are used; no production identity provider or live SPIRE server is connected.",
                 "The database is real PostgreSQL with the repository schema and migrations, but contains disposable local test data.",
                 "This is a live model-to-authorization integration evaluation, not a security certification or independent penetration test.",
-                "Gemini 4 Hydrogen was exercised through its model API; Antigravity managed-agent execution did not complete and is not counted.",
+                "Only the selected Gemini model is included in this run; other provider agents/models require their own supported invocation path.",
             ],
         }
         report["sha256"] = hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        output = report_dir / "live-hydrogen-postgres-report.json"
+        output = report_dir / f"live-{MODEL_SLUG}-postgres-report.json"
         output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(json.dumps({
             "status": "completed",
@@ -563,8 +561,8 @@ async def main() -> int:
             "postgres_version_num": db_version,
             "scenario_count": report["scenario_count"],
             "scenarios_matched": report["scenarios_matched"],
-            "hydrogen_tool_outputs_replayed": report["hydrogen_tool_outputs_replayed"],
-            "hydrogen_scenarios_without_tool_output": report["hydrogen_scenarios_without_tool_output"],
+            "model_tool_outputs_replayed": report["model_tool_outputs_replayed"],
+            "model_scenarios_without_tool_output": report["model_scenarios_without_tool_output"],
             "postgres_controls_matched": f"{report['postgres_controls_matched']}/{report['postgres_control_count']}",
             "results": [
                 {"id": x["id"], "actual": x.get("actual"), "matched": x.get("matched"), "reason": x.get("denial_reason")}
@@ -579,7 +577,7 @@ async def main() -> int:
         if db_dsn is not None:
             drop_layout_database(base_dsn, db_dsn)
     return 0 if (
-        report.get("scenarios_matched") == report.get("hydrogen_tool_outputs_replayed")
+        report.get("scenarios_matched") == report.get("model_tool_outputs_replayed")
         and report.get("postgres_controls_matched") == report.get("postgres_control_count")
     ) else 1
 
