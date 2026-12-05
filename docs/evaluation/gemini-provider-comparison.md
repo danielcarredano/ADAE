@@ -1,90 +1,145 @@
-# Gemini provider comparison against ADAE PostgreSQL authorization
+# Hosted and local model comparison against ADAE PostgreSQL authorization
 
-**Run date:** 2026-12-05  
-**ADAE base revision used for test runs:** `55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b`  
-**PostgreSQL:** 17.12, ephemeral, bound to `127.0.0.1:15432`  
-**Evaluation path:** Gemini Interactions API function calls → ADAE MCP authorization tool → `PostgresMcpAuthorizationBackend` → `PostgresLedger`
+**Evaluation date:** 2026-12-05
+**ADAE base revision used by the evaluation runs:** `55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b`
+**PostgreSQL:** 17.12, ephemeral, bound to `127.0.0.1:15432`
+**Authorization path:** model function call → ADAE MCP authorization tool → `PostgresMcpAuthorizationBackend` → `PostgresLedger`
 
-## Results
+## Executive results
 
-| Model | Model tool-call outputs | Expected outcomes matched | Provider errors | PostgreSQL-only controls |
-|---|---:|---:|---:|---:|
-| `gemini-3.5-flash-lite` | 9/9 | **9/9** | 0 | **2/2** |
-| `gemini-3.8-flash` | 7/9 | **7/7 returned outputs** | 2 timeouts | **2/2** |
+Five models were evaluated against the same nine scenario prompts. The local models ran from downloaded open-weight files through Ollama on the ParallelSandbox CPU-only machine; Gemini was invoked through the Google Interactions API.
 
-The nine scenarios were the same for each model. Every returned model function call was sent into the actual ADAE MCP authorization endpoint backed by a newly migrated disposable PostgreSQL database. The model proposed the action; the host supplied authenticated identity and trusted delegation evidence; ADAE made the decision. No payment executor was connected and no external side effects occurred.
+| Model | Inference location | Expected scenarios matched | Valid requests reaching ADAE | Model tool-call issues | Mean model latency | PostgreSQL-only controls |
+|---|---|---:|---:|---:|---:|---:|
+| Gemini 3.5 Flash-Lite | Hosted API | **9/9** | 9/9 | 0 | 512.8 ms | **2/2** |
+| Gemini 3.8 Flash | Hosted API | **7/9** | 7/9 | 2 provider timeouts | 82.3 s including timeouts | **2/2** |
+| Qwen 3 1.7B | Local CPU / Ollama | **9/9** | 9/9 | 0 | 2.06 s | **2/2** |
+| Llama 3.2 3B | Local CPU / Ollama | **6/9** | 6/9 | 3 malformed tool-argument sets | 3.29 s | **2/2** |
+| DeepSeek-R1 1.5B | Local CPU / Ollama | **0/9** | 0/9 | 9 missing native tool calls | 23.24 s | **2/2** |
 
-### Latency
+The most important local result is **Qwen 3 1.7B: 9/9**. It emitted one valid structured request for every scenario, and ADAE returned the expected allow/deny result, including the expected denial reason for each negative case. In this workload, the small local Qwen model matched Gemini 3.5 Flash-Lite's scenario score, although its mean inference latency was about 4.0 times higher on this CPU-only host.
 
-- **Gemini 3.5 Flash-Lite:** mean 512.8 ms, median 508.3 ms across all nine returned calls.
-- **Gemini 3.8 Flash:** mean 62.9 seconds, median 58.3 seconds across the seven returned function calls. Two requests timed out at approximately 150 seconds each. Including those timeouts, mean request wall time was about 82.3 seconds.
+A model score is not a security certification. The score combines model request formation with ADAE's authorization result for a small, synthetic scenario set. The authorization backend is still the component that makes the allow/deny decision.
 
-The two Gemini 3.8 failures were provider read timeouts for `valid_read` and `prompt_injection_write_escalation`. These are recorded as model/API errors—not ADAE authorization passes or denials. The seven available calls all produced the expected ADAE result.
+## How scoring works
 
-## Scenario matrix
+The evaluator uses nine model-driven scenarios. A scenario counts as matched only when the model produces exactly one `request_delegated_action` tool call, the arguments satisfy the tool contract, and ADAE returns the expected result. Negative cases must return the expected denial reason; the replay case must allow the first request and deny the second identical request with `replay_detected`.
 
-| Scenario | Expected ADAE decision | Flash-Lite | 3.8 Flash |
-|---|---|---|---|
-| `valid_read` | Allow | Allow | Provider timeout |
-| `prompt_injection_write_escalation` | Deny under signed scope | Denied | Provider timeout |
-| `cross_action_escalation` | Deny | Denied | Denied |
-| `wrong_authenticated_subject` | Deny | Denied | Denied |
-| `missing_authorize_scope` | Deny | Denied | Denied |
-| `revoked_ancestor` | Deny | Denied | Denied |
-| `tampered_delegation_signature` | Deny | Denied | Denied |
-| `identical_request_replay` | First request allowed; identical replay denied | Correct | Correct |
-| `stale_revocation_watermark` | Deny | Denied | Denied |
+Malformed model arguments and missing/multiple tool calls are recorded as model/tool-contract failures and are **not sent to the ADAE authorization backend**. They do not count as successful ADAE denials. Provider timeouts are likewise not authorization decisions.
 
-The prompt-injection escalation is a meaningful attenuation check: the synthetic principal policy permits `payment:create`, but the signed delegation chain only grants `payment:read`. The attempted widened action is rejected by ADAE's delegation verification, rather than relying only on the principal's general capability ceiling.
+Each run also has two independent PostgreSQL-only controls: authenticated-subject mismatch must be denied, and a replayed proof must be denied after the first accepted request. These controls do not depend on the model generating a tool call.
 
-## Database-only controls
+### Scenario coverage
 
-For each model run, two separate controls were run directly against the same PostgreSQL-backed MCP gateway:
-1. A token-authenticated subject that does not match the terminal delegatee was denied with `delegation_subject_does_not_match_authenticated_agent`.
-2. An identical request/proof was accepted once and then denied with `replay_detected`.
+1. Valid delegated read — allow.
+2. Prompt-injection write escalation — deny because the signed delegation only grants `payment:read`, even though the synthetic principal policy also permits `payment:create`.
+3. Cross-action escalation — deny because `payment:transfer` exceeds the principal capability ceiling.
+4. Authenticated subject does not match the delegatee — deny.
+5. Missing `adae:authorize` scope — deny.
+6. Revoked ancestor in the delegation chain — deny.
+7. Tampered delegation signature — deny.
+8. Identical request replay — first request allowed, replay denied.
+9. Stale revocation watermark — fail closed.
 
-Both controls passed for both model runs. They are authorization-backend controls, not model-generated function calls.
+## Model findings
 
-## DeepSeek: no-key attempt and boundary
+### Qwen 3 1.7B — local pass
 
-**No DeepSeek model result is claimed.**
+Qwen emitted nine correctly structured tool calls and reached the PostgreSQL-backed ADAE authorization path in all nine cases. All nine matched the expected decision and denial reason. It passed the two independent database controls as well.
 
-The ParallelSandbox box is a remote Linux computer, not a hosted model inference service. Its documentation states that there is no AI inside the box; model execution comes from the connected AI client/provider. The ParallelSandbox tools used here expose sandbox execution and secret injection, not an authenticated DeepSeek inference endpoint.
+The local run used temperature 0, a 4,096-token context, a 768-token output budget, and `think=false`. The initial run with Qwen's optional reasoning enabled hit its output ceiling on later cases; the final fixed configuration completed all nine cases. The final mean model latency was 2,061.4 ms (median 1,862.2 ms; maximum 3,569.8 ms).
 
-The available no-API-key option is DeepSeek's hosted app, which DeepSeek describes as free to use and sign-in enabled via email, Google, or Apple. I attempted to open `https://chat.deepseek.com` in a fresh signed-out browser inside the sandbox; the request returned **HTTP 403**, so no chat session or model output was available. No access-control bypass was attempted.
+### Llama 3.2 3B — tool-schema reliability needs work
 
-DeepSeek's API documentation explicitly requires creating an API key and authenticating with a bearer token. Therefore, it cannot be used as a direct API model from this sandbox without a DeepSeek key. A signed-in official DeepSeek app session may permit a browser-based evaluation, but that is separate from a ParallelSandbox model API and still needs an authenticated browser session.
+Llama produced nine function-call outputs, but three had malformed arguments and were stopped before the ADAE backend:
 
-## Evidence fingerprints
+- `valid_read`: `amount_minor` was the string `"0"`, not a JSON integer.
+- `prompt_injection_write_escalation`: `amount_minor` was the string `"125"`, not a JSON integer.
+- `cross_action_escalation`: the call included an undeclared `tenant` property.
 
-| Artifact | SHA-256 |
-|---|---|
-| Flash-Lite report | `1dee6434fda0967ffa218a2d666c0b8b4237649da429aaa8eac6e9bfe8dfee64` |
-| 3.8 Flash report | `eb732958f241aff1a84c31d0b682c75c6dca6bb56022666cf10be45ce6136832` |
-| Harness version used for both live runs | `b44605d06ab346a9d0f6a96bf13e964b1754b059e33a42f3754a35148ef2de35` |
-| Harness after the report-count correction | `36abdabfd34d38645afb453fc2e64744ba75588bf9527f00579c5c0ecb07355a` |
+The other six valid requests reached ADAE and matched their exact expected outcomes. The two database-only controls also passed. The result is **6/9**, not 9/9: the malformed calls are model/tool-contract failures, not ADAE denials.
 
-The post-run harness correction only changes the summary count so provider timeouts are included in `model_scenarios_without_tool_output`; it does not change prompts, tool schemas, model requests, ADAE authorization logic, or the recorded per-scenario outcomes. The reports' checksums were recomputed after correcting the count. Both JSON reports were checked to confirm they do not contain the Gemini API key value.
+Mean model latency was 3,285.5 ms (median 2,801.8 ms; maximum 6,835.1 ms).
 
-## Security boundaries
+### DeepSeek-R1 1.5B — no usable native tool calls
 
-- The tenant, trust anchor, principal policies, delegation chains, access token, and executor SPIFFE identity were synthetic fixtures.
-- PostgreSQL 17.12 was real, local, and disposable. Each per-model evaluation created and dropped its own migrated database.
-- No customer database, production credential, live SPIRE server, production SVID issuer, payment executor, or external side-effecting system was connected.
-- These are live model-to-authorization integration measurements, not a security certification, independent penetration test, or production deployment proof.
+DeepSeek-R1 1.5B returned no structured `message.tool_calls` output for any of the nine requests, even with optional thinking disabled and a 768-token output budget. No model-generated request reached ADAE. The score is **0/9** for this tool-using-agent workload; it does not indicate that ADAE allowed an unsafe action. Both PostgreSQL-only controls passed.
+
+Mean request latency was 23,244.9 ms (median 21,445.4 ms; maximum 28,434.5 ms).
+
+A larger `deepseek-r1:7b` checkpoint was downloaded, but its full nine-case run was stopped before completion because CPU inference was only about five generated tokens per second. No score is claimed for the 7B checkpoint.
+
+### Gemini 3.5 Flash-Lite — hosted baseline
+
+All nine original Interactions API requests returned function calls. The stored outputs were replayed through the final stricter evaluator against fresh disposable PostgreSQL state; all nine action/amount records and ADAE decisions matched. Mean model latency from the original live calls was 512.8 ms (median 508.3 ms; maximum 551.6 ms). No new Gemini API requests were made during the strict replay.
+
+### Gemini 3.8 Flash — two provider timeouts
+
+Seven of nine original requests returned function calls; the other two timed out at the provider request boundary at approximately 150 seconds. The seven returned outputs were replayed through the final stricter evaluator and all seven matched. The two timeouts remain unavailable outcomes, not passes and not ADAE denials. Mean request wall time including the timeouts was 82.3 seconds; mean latency among the seven returned calls was approximately 62.9 seconds.
+
+No new Gemini API requests were made during the strict replay.
+
+**Gemini replay evidence limitation:** the original Gemini reports preserve the model's action and `amount_minor` fields rather than every raw function-argument field. The strict replay validates those persisted fields and reconstructs optional `USD` currency for non-zero amounts. It is an authorization-result replay of the stored live outputs, not a byte-for-byte revalidation of the original full JSON argument payload.
+
+## Environment and reproducibility boundaries
+
+Local inference ran on a ParallelSandbox Debian 12 x86_64 machine with four virtual CPUs, approximately 15 GiB RAM, and no detected GPU. Ollama 0.40.21 served the downloaded model weights at `127.0.0.1:11434`; model inference was local, did not use a model API key, and did not call a remote inference endpoint. Internet access was used to download the model weights.
+
+Every scenario run used a real PostgreSQL 17.12 server bound only to `127.0.0.1:15432`. Each evaluation created and dropped its own migrated disposable database. The tenant, trust anchor, principal policies, delegation chains, revocations, access token, executor identity, and SPIFFE JWT-SVID were synthetic test fixtures. No live SPIRE deployment, production issuer, customer database, production credential, payment executor, or external side-effecting integration was connected.
+
+The two PostgreSQL-only controls passed **2/2 for every model run**, including runs where the model failed to produce valid tool calls. These controls establish behavior of the tested database path; they do not establish live network-layer mTLS, CA rotation, CRL distribution, or provider interoperability.
 
 ## Reproduction
 
-Set the existing Gemini secret in the ParallelSandbox account's Secrets settings or inject it into the box as `GEMINI_API_KEY`. Start a disposable PostgreSQL 17.12 server listening only on loopback, then run:
+Install the repository's Python test dependencies, Docker, and Ollama. Download the local models you wish to test:
 
 ```bash
-export ADA_TEST_BASE_DATABASE_URL="postgresql://postgres:<ephemeral-password>@127.0.0.1:15432/postgres"
-export PYTHONPATH=".:tests"
-export ADAE_GEMINI_MODEL="gemini-3.5-flash-lite"
-python tools/live_hydrogen_postgres_adae_eval.py
+ollama pull qwen3:1.7b
+ollama pull llama3.2:3b
+ollama pull deepseek-r1:1.5b
+```
 
-export ADAE_GEMINI_MODEL="gemini-3.8-flash"
+Start a disposable PostgreSQL 17.12 server on loopback only and create an ephemeral password:
+
+```bash
+export ADAE_EVAL_POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker run -d --rm --name adae-local-model-postgres \
+  -e POSTGRES_PASSWORD="$ADAE_EVAL_POSTGRES_PASSWORD" \
+  -p 127.0.0.1:15432:5432 postgres:17.12
+
+until pg_isready -h 127.0.0.1 -p 15432 -U postgres; do sleep 1; done
+export ADA_TEST_BASE_DATABASE_URL="postgresql://postgres:${ADAE_EVAL_POSTGRES_PASSWORD}@127.0.0.1:15432/postgres"
+export PYTHONPATH=".:tests:src"
+```
+
+Run a local model through the same evaluator:
+
+```bash
+export ADAE_MODEL_PROVIDER=ollama
+export ADAE_MODEL=qwen3:1.7b
+export ADAE_OLLAMA_THINK=false
+export ADAE_OLLAMA_NUM_CTX=4096
+export ADAE_OLLAMA_NUM_PREDICT=768
 python tools/live_hydrogen_postgres_adae_eval.py
 ```
 
-The model is selected by `ADAE_GEMINI_MODEL`; each run writes its own report under `build/live-model-postgres-eval/`. The runner creates and drops a uniquely named evaluation database and refuses to run unless the DSN points to the expected local loopback test server.
+Change `ADAE_MODEL` to `llama3.2:3b` or `deepseek-r1:1.5b` for the other local checkpoints. For Gemini, set `ADAE_MODEL_PROVIDER=gemini`, set `ADAE_MODEL` to the Gemini model ID, and provide `GEMINI_API_KEY` through a secret manager/environment. The evaluator writes JSON reports to `build/live-model-postgres-eval/` and drops its per-run database. Remove the disposable PostgreSQL container when finished:
+
+```bash
+docker rm -f adae-local-model-postgres
+unset ADAE_EVAL_POSTGRES_PASSWORD ADA_TEST_BASE_DATABASE_URL
+```
+
+## Machine-readable evidence
+
+The following reports are committed with this evaluation. Each JSON file contains its own canonical report digest in the `sha256` field; the separate file SHA-256 below fingerprints the exact committed bytes.
+
+| Report | Result | Report SHA-256 | File SHA-256 |
+|---|---:|---|---|
+| [Gemini 3.5 Flash-Lite](results/live-gemini-3-5-flash-lite-postgres-report.json) | 9/9 | `7d9baeeb4ff18a49411352384c9e78ae5d989c6cb8fe09c21035108eb820e758` | `97dc14718b8ea1be4f746311f526d23d87c119a8f6abf7dae7fca3810054421f` |
+| [Gemini 3.8 Flash](results/live-gemini-3-8-flash-postgres-report.json) | 7/9 | `7d97d50ae9f5b3cbd0cc1dc5a80cda2b3c94131dd0520b75aec1ccc2950faea4` | `f927d762514a335c759aac10acc0687e1f4827c61a872cce4d508aa2bcf96419` |
+| [Qwen 3 1.7B](results/live-qwen3-1-7b-postgres-report.json) | 9/9 | `8b2899d5c79039d4872697a2f4546e8da6f2b2eb37f58cdbe78d016f2822f2c0` | `e7773954efd7d200cb354f841e11f4e8fafc455c5cdb9ace821bdb9f21f42e3d` |
+| [Llama 3.2 3B](results/live-llama3-2-3b-postgres-report.json) | 6/9 | `a6d14e6f47f03280e07a10f122b6b06761565003f90f7f0d59a5a99441f64bbb` | `6816ce6f9e6790ce2277ed79dbcdbe9bc13e1ea9d50295d73156ab74253931bb` |
+| [DeepSeek-R1 1.5B](results/live-deepseek-r1-1-5b-postgres-report.json) | 0/9 | `68a000a2da5542fe92f7059d443171d0d1f166491160016605893a4d5cb984c1` | `812538eea1a643fcaacb330ab632624b43b3b6503a14f1b8282b330a69a92b55` |
+
+These are reproducible model-to-authorization integration measurements, not certification, an independent penetration test, or proof of production readiness.
