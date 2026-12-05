@@ -143,3 +143,15 @@ test("rejects non-GET metadata requests and unrelated well-known paths", async (
   assert.equal(options.status, 404);
   assert.equal(unrelated.status, 404);
 });
+
+test("returns 401 for assertions whose header or claims are not JSON objects", async () => {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = { alg: "RS256", kid: "test-key" };
+  for (const [protectedHeader, claims] of [[null, {}], [header, null], [[], {}], [header, []]]) {
+    const response = await handleRequest(new Request("https://edge.example.net/mcp", {
+      headers: { "cf-access-jwt-assertion": `${encode(protectedHeader)}.${encode(claims)}.AA` },
+    }), env, async () => assert.fail("invalid assertion must not trigger an upstream fetch"));
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "access_denied" });
+  }
+});

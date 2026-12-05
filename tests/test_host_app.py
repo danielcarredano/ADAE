@@ -401,19 +401,22 @@ async def test_opt_in_connection_guard_checks_verified_x509_peer_and_rejects_rev
 
     revoked_subject = principal_subject_digest(FakeVerifiedPeer.spiffe_id.value)
     closed: list[bool] = []
-    # The close callback is registered on the next request for this same socket.
+    from ada_ledger.connection_guard import ConnectionState
+
+    connection = ConnectionState()
     second = await request(
         app,
         "/mcp",
         method="POST",
         headers=headers,
-        extensions={"adae.close_connection": lambda: closed.append(True)},
+        extensions={"adae.connection_state": connection, "adae.close_connection": lambda: closed.append(True)},
     )
     assert second[0]["status"] == 200
     assert await app.on_revocation([revoked_subject])
     assert closed == [True]
 
-    later = await request(app, "/mcp", method="POST", headers=headers)
+    later = await request(app, "/mcp", method="POST", headers=headers,
+                          extensions={"adae.connection_state": connection})
     assert later[0]["status"] == 403
     assert b"connection_revoked" in later[1]["body"]
 

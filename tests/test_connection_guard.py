@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
 import socket
@@ -18,12 +19,14 @@ from cryptography.x509.oid import NameOID
 
 from ada_ledger.connection_guard import (
     ConnectionRegistry,
+    ConnectionState,
     RevocationConnectionGuard,
     TransportIdentity,
     asgi_tls_peer_identity,
     certificate_thumbprint,
     connection_key,
     spiffe_id_from_certificate,
+    with_anycorn_connection_state,
 )
 from ada_ledger.revocation_subjects import (
     certificate_subject_digest,
@@ -110,22 +113,31 @@ def test_every_request_on_a_connection_rechecks_revocation_and_revoked_connectio
     oracle = MemoryOracle()
     guard = RevocationConnectionGuard(ok_app, oracle=oracle, trust_domain_tenants={"agents.example.org": TENANT})
 
+    listener = with_anycorn_connection_state(guard)
     async def run():
+        tls = tls_scope(pem)["extensions"]["tls"]
+
+        def scope_on_socket():
+            scope = tls_scope(pem)
+            scope["extensions"]["tls"] = tls
+            return scope
+
         for _ in range(3):
-            status, _h, _b = await call(guard, tls_scope(pem))
-            assert status == 200
-        assert oracle.calls == 3  # no per-connection caching
-        oracle.revoked.add(principal_subject_digest(PEER))
-        status, headers, body = await call(guard, tls_scope(pem))
+            assert (await call(listener, scope_on_socket()))[0] == 200
+        assert oracle.calls == 3
+        revoked_cert = certificate_subject_digest(asgi_tls_peer_identity(scope_on_socket()).cert_thumbprint)
+        oracle.revoked.add(revoked_cert)
+        status, headers, body = await call(listener, scope_on_socket())
         assert status == 403 and body["reason"] == "connection_revoked"
         assert headers[b"connection"] == b"close"
-        oracle.revoked.clear()  # even if the revocation disappeared, the connection stays dead
-        status, _h, _b = await call(guard, tls_scope(pem))
-        assert status == 403
-        status, _h, _b = await call(guard, tls_scope(pem, port=50001))  # a fresh connection is re-evaluated
-        assert status == 200
+        _, replacement_pem = make_svid_certificate()
+        assert (await call(listener, tls_scope(replacement_pem)))[0] == 200
+        assert (await call(listener, scope_on_socket()))[0] == 403
+        assert oracle.calls == 5  # same live socket stays dead without another lookup
 
     asyncio.run(run())
+    gc.collect()
+    assert not guard.registry.connections
 
 
 def test_new_revoked_connection_receives_denial_before_transport_close():
@@ -202,10 +214,12 @@ def test_pushed_revocation_tears_down_matching_idle_connections():
     guard = RevocationConnectionGuard(ok_app, oracle=oracle, registry=registry,
                                       trust_domain_tenants={"agents.example.org": TENANT})
     scope = tls_scope(pem)
-    scope["extensions"]["adae.close_connection"] = lambda: closed.append(connection_key(scope))
+    state = ConnectionState()
+    scope["extensions"]["adae.connection_state"] = state
+    scope["extensions"]["adae.close_connection"] = lambda: closed.append(state.id)
     assert asyncio.run(call(guard, scope))[0] == 200
     victims = asyncio.run(guard.on_revocation([principal_subject_digest(PEER)]))
-    assert victims == [connection_key(scope)] and closed == victims
+    assert victims == [state.id] and closed == victims
     assert asyncio.run(call(guard, scope))[0] == 403
     assert oracle.calls == 1  # the dead connection is refused before any lookup
 
@@ -355,3 +369,29 @@ def test_rfc8705_bound_token_and_trust_domain_tenant_are_enforced_at_the_connect
     assert status(_bearer({"cnf": {"x5t#S256": thumb}, "tenant_id": "other"}), 4)[2]["reason"] == "token_tenant_conflicts_with_trust_domain"
     assert status(_bearer({"cnf": {"x5t#S256": thumb}, "tenant_id": TENANT}), 5)[0] == 200
     assert status([(b"authorization", b"Bearer x"), (b"authorization", b"Bearer y")], 6)[2]["reason"] == "ambiguous_authorization_header"
+
+
+@pytest.mark.asyncio
+async def test_custom_close_callback_failure_does_not_interrupt_other_closures():
+    _, pem = make_svid_certificate()
+    guard = RevocationConnectionGuard(ok_app, oracle=MemoryOracle(),
+                                      trust_domain_tenants={"agents.example.org": TENANT})
+    scopes = [tls_scope(pem), tls_scope(pem)]
+    states = [ConnectionState(), ConnectionState()]
+    completed = []
+
+    def broken():
+        raise OSError("socket is already gone")
+
+    def close():
+        future = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_soon(lambda: (completed.append(True), future.set_result(None)))
+        return future
+
+    for scope, state, closer in zip(scopes, states, [broken, close], strict=True):
+        scope["extensions"].update({"adae.connection_state": state, "adae.close_connection": closer})
+        assert (await call(guard, scope))[0] == 200
+    assert await guard.on_revocation([principal_subject_digest(PEER)]) == [state.id for state in states]
+    assert completed == [True]
+    for scope in scopes:
+        assert (await call(guard, scope))[0] == 403

@@ -33,12 +33,14 @@ async function verifyAccessAssertion(token, env, fetcher = fetch) {
   } catch {
     return false;
   }
+  if (header === null || typeof header !== "object" || Array.isArray(header)
+    || claims === null || typeof claims !== "object" || Array.isArray(claims)) return false;
   if (header.alg !== "RS256" || typeof header.kid !== "string" || header.jku || header.x5u) return false;
   const teamDomain = String(env.CF_ACCESS_TEAM_DOMAIN || "").toLowerCase();
   const audience = String(env.CF_ACCESS_AUD || "");
   if (!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(teamDomain) || !audience) return false;
   const issuer = `https://${teamDomain}`;
-  if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.some((item) => constantTimeEqual(item, audience))) return false;
+  if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.some((item) => typeof item === "string" && constantTimeEqual(item, audience))) return false;
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isInteger(claims.exp) || claims.exp <= now) return false;
   if (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now + 5)) return false;

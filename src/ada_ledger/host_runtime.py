@@ -488,6 +488,7 @@ async def create_production_runtime(
             client_id_claim=config.client_id_claim,
             scope_claim=config.scope_claim,
             algorithms=config.oidc_algorithms,
+            allow_insecure_localhost=config.allow_insecure_localhost,
         )
         cross_layer_verifier = None
         if config.require_cross_layer_binding:

@@ -15,9 +15,9 @@ connection:
   (default 5 s) is rejected;
 * once a connection is found revoked it is remembered as dead: every later
   request on it is refused without another lookup and the response carries
-  ``Connection: close``; registered closers (``adae.close_connection`` ASGI
-  extension, or :meth:`ConnectionRegistry.register_closer`) are invoked so the
-  server can drop the socket / send HTTP/2 GOAWAY;
+  ``Connection: close`` on HTTP/1.x; the ``adae.close_connection`` ASGI extension can drop
+  the socket. Sticky denial and push notifications require server-owned
+  ``adae.connection_state`` shared across requests on one socket;
 * :meth:`RevocationConnectionGuard.on_revocation` lets the revocation outbox
   consumer push revoked subject digests so matching live connections are torn
   down immediately, before their next request.
@@ -30,15 +30,21 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import inspect
 import json
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from .interop import parse_spiffe_id
 from .revocation_subjects import certificate_subject_digest, principal_subject_digest
+
+logger = logging.getLogger(__name__)
 
 _EPOCH_HEADER = b"adae-revocation-epoch"
 _EPOCH_RE = re.compile(r"^\s*(\d{1,18})\s*;\s*observed=(\d{1,12})\s*$")
@@ -125,37 +131,61 @@ def asgi_tls_peer_identity(scope: Mapping[str, Any]) -> TransportIdentity | None
     return TransportIdentity(connection_key(scope), spiffe_id_from_certificate(der), certificate_thumbprint(der))
 
 
+class ConnectionState:
+    """Create one per live socket and share it across its ASGI request scopes."""
+
+    def __init__(self) -> None:
+        self.id = uuid4().hex
+        self.subjects: set[str] = set()
+        self.revoked = False
+        self.closer: Callable[[], Any] | None = None
+
+    async def close(self) -> None:
+        closer, self.closer = self.closer, None
+        if closer is not None:
+            try:
+                result = closer()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:  # a broken adapter must not interrupt other socket closures
+                logger.exception("Revoked connection close callback failed")
+
+
+def with_anycorn_connection_state(app: Any) -> Any:
+    """Anycorn 0.20.1 shares the same TLS metadata dict across a TCP connection."""
+
+    async def wrapped(scope, receive, send):
+        if scope.get("type") == "http":
+            extensions = scope.get("extensions") or {}
+            tls = extensions.get("tls")
+            if isinstance(tls, dict):
+                state = tls.get("_adae_connection_state")
+                if state is None:
+                    state = tls["_adae_connection_state"] = ConnectionState()
+                scope = {**scope, "extensions": {**extensions, "adae.connection_state": state}}
+        return await app(scope, receive, send)
+
+    return wrapped
+
+
 @dataclass
 class ConnectionRegistry:
-    """Live connections and the subjects bound to them."""
+    """Index live connections without owning their lifetime."""
 
-    subjects: dict[str, set[str]] = field(default_factory=dict)
-    dead: set[str] = field(default_factory=set)
-    closers: dict[str, list[Callable[[], Any]]] = field(default_factory=dict)
+    connections: WeakValueDictionary[str, ConnectionState] = field(default_factory=WeakValueDictionary)
 
-    def bind(self, key: str, subjects: Iterable[str]) -> None:
-        self.subjects.setdefault(key, set()).update(subjects)
-
-    def register_closer(self, key: str, closer: Callable[[], Any]) -> None:
-        self.closers.setdefault(key, []).append(closer)
-
-    async def kill(self, key: str) -> None:
-        self.dead.add(key)
-        for closer in self.closers.pop(key, []):
-            result = closer()
-            if asyncio.iscoroutine(result):
-                await result
+    def bind(self, state: ConnectionState, subjects: Iterable[str]) -> None:
+        state.subjects.update(subjects)
+        self.connections[state.id] = state
 
     async def on_revocation(self, digests: Iterable[str]) -> list[str]:
         revoked = set(digests)
-        victims = [key for key, subjects in self.subjects.items() if subjects & revoked and key not in self.dead]
-        for key in victims:
-            await self.kill(key)
-        return victims
-
-    def forget(self, key: str) -> None:
-        self.subjects.pop(key, None)
-        self.closers.pop(key, None)
+        victims = [state for state in self.connections.values() if state.subjects & revoked and not state.revoked]
+        for state in victims:
+            state.revoked = True
+        for state in victims:
+            await state.close()
+        return [state.id for state in victims]
 
 
 IdentityResolver = Callable[[Mapping[str, Any]], "TransportIdentity | None | Awaitable[TransportIdentity | None]"]
@@ -198,9 +228,13 @@ class RevocationConnectionGuard:
     async def __call__(self, scope, receive, send):
         if scope.get("type") != "http":
             return await self.app(scope, receive, send)
-        key = connection_key(scope)
-        if key in self.registry.dead:
-            return await self._deny(send, 403, "connection_revoked")
+        extensions = scope.get("extensions") or {}
+        state = extensions.get("adae.connection_state")
+        tracked = isinstance(state, ConnectionState)
+        if not tracked:
+            state = ConnectionState()
+        if state.revoked:
+            return await self._deny(scope, send, 403, "connection_revoked")
         try:
             resolved = self.identity_resolver(scope)
             identity = await resolved if asyncio.iscoroutine(resolved) else resolved
@@ -208,39 +242,40 @@ class RevocationConnectionGuard:
             identity = None
         if identity is None:
             if self.require_identity:
-                return await self._deny(send, 401, "transport_identity_required", close=True)
+                return await self._deny(scope, send, 401, "transport_identity_required", close=True)
             return await self.app(scope, receive, send)
         tenant_id = identity.tenant_id or self.trust_domain_tenants.get(identity.trust_domain)
         if not tenant_id:
-            return await self._deny(send, 403, "trust_domain_not_registered", close=True)
+            return await self._deny(scope, send, 403, "trust_domain_not_registered", close=True)
         subjects = identity.subject_digests()
-        self.registry.bind(key, subjects)
-        closer = (scope.get("extensions") or {}).get("adae.close_connection")
-        if callable(closer) and key not in self.registry.closers:
-            self.registry.register_closer(key, closer)
+        if tracked:
+            self.registry.bind(state, subjects)
+        closer = extensions.get("adae.close_connection")
+        if callable(closer) and state.closer is None and not state.revoked:
+            state.closer = closer
         try:
             self.checks += 1
             revoked = await self.oracle.revoked_subjects(tenant_id=tenant_id, subject_digests=subjects)
             current_epoch = await self.oracle.current_epoch(tenant_id=tenant_id)
         except Exception:  # noqa: BLE001 - revocation backend failure fails closed
-            return await self._deny(send, 503, "revocation_state_unavailable")
-        if revoked:
+            return await self._deny(scope, send, 503, "revocation_state_unavailable")
+        if revoked or state.revoked:
             # Mark the connection dead before the awaited response write so a
             # concurrent HTTP/2 stream cannot pass the guard. Send the denial
             # before invoking the transport closer: closing first can discard
             # the 403 before it reaches the peer.
-            self.registry.dead.add(key)
+            state.revoked = True
             try:
-                await self._deny(send, 403, "connection_revoked", close=True)
+                await self._deny(scope, send, 403, "connection_revoked", close=True)
             finally:
-                await self.registry.kill(key)
+                await state.close()
             return
         binding_error = self._check_token_binding(scope, identity, tenant_id)
         if binding_error:
-            return await self._deny(send, 401, binding_error, close=True)
+            return await self._deny(scope, send, 401, binding_error, close=True)
         epoch_error = self._check_epoch_header(scope, current_epoch)
         if epoch_error:
-            return await self._deny(send, 409, epoch_error, extra={"current_epoch": current_epoch})
+            return await self._deny(scope, send, 409, epoch_error, extra={"current_epoch": current_epoch})
         return await self.app(scope, receive, send)
 
     def _check_token_binding(self, scope, identity: TransportIdentity, tenant_id: str) -> str | None:
@@ -295,10 +330,10 @@ class RevocationConnectionGuard:
         return None
 
     @staticmethod
-    async def _deny(send, status: int, reason: str, *, close: bool = True, extra: Mapping[str, Any] | None = None):
+    async def _deny(scope, send, status: int, reason: str, *, close: bool = True, extra: Mapping[str, Any] | None = None):
         body = json.dumps({"allowed": False, "fail_closed": True, "reason": reason, **(extra or {})}).encode()
         headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
-        if close:
+        if close and scope.get("http_version", "1.1") in {"1.0", "1.1"}:
             headers.append((b"connection", b"close"))
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": body})
@@ -306,6 +341,7 @@ class RevocationConnectionGuard:
 
 __all__ = [
     "ConnectionRegistry",
+    "ConnectionState",
     "LedgerRevocationOracle",
     "RevocationConnectionGuard",
     "RevocationOracle",
@@ -314,4 +350,5 @@ __all__ = [
     "certificate_thumbprint",
     "connection_key",
     "spiffe_id_from_certificate",
+    "with_anycorn_connection_state",
 ]

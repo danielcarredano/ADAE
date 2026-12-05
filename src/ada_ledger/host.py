@@ -19,6 +19,7 @@ from .connection_guard import (
     LedgerRevocationOracle,
     RevocationConnectionGuard,
     TransportIdentity,
+    with_anycorn_connection_state,
 )
 from .host_runtime import ProductionHostRuntime
 from .interop import parse_spiffe_id
@@ -608,7 +609,7 @@ def main() -> None:
             config.keyfile = mtls.server_keyfile
             config.ca_certs = mtls.trust_bundle_file
             config.verify_mode = ssl.CERT_REQUIRED
-        anyio.run(serve, app, config)
+        anyio.run(serve, with_anycorn_connection_state(app), config)
         return
     uvicorn.run(
         app,

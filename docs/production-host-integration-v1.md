@@ -297,7 +297,13 @@ ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD=true
 ADAE_REQUIRE_REVOCATION_EPOCH_HEADER=false
 ```
 
-This mode requires an active tenant mapping for the verified SPIFFE trust domain in `ada_tenant_trust_domains`. The guard obtains peer identity only from the host's cryptographically verified TLS state; it never trusts identity headers. Each HTTP request (including subsequent requests on HTTP/1.1 keep-alive or HTTP/2 connections) queries durable revocation state and requires a certificate-bound bearer token (`cnf.x5t#S256`) matching the verified peer certificate. A revoked identity is denied and the connection is marked dead. When the ASGI server provides the `adae.close_connection` extension, the guard invokes it; the revocation event consumer can also call `ManagedRuntimeASGI.on_revocation(subject_digests)` to close registered connections without waiting for another request. ASGI servers that do not expose a close hook can only be guaranteed to deny subsequent requests; in-flight stream termination requires a server-specific adapter and must be tested in the target deployment.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1609723f8014ca8ff9bb36d66cec0ec121f59f1300d643254f1b0f0f16df6dbb -->
+
+This mode requires an active tenant mapping for the verified SPIFFE trust domain in `ada_tenant_trust_domains`. The guard obtains peer identity only from the host's cryptographically verified TLS state; it never trusts identity headers. Each HTTP request (including subsequent requests on HTTP/1.1 keep-alive or HTTP/2 connections) queries durable revocation state and requires a certificate-bound bearer token (`cnf.x5t#S256`) matching the verified peer certificate. The bundled Anycorn listener keeps revocation state for each TLS socket, so a closed connection's state cannot carry over to a new socket. Other server adapters can provide an `adae.connection_state` ASGI extension containing one `ConnectionState` instance per socket, shared across streams and released when the socket closes. With that state and an `adae.close_connection` callback, the revocation consumer can call `ManagedRuntimeASGI.on_revocation(subject_digests)` to close matching idle sockets. A callback alone can still close a socket when its request is denied. Servers without those hooks check durable revocation on each request; in-flight stream termination requires testing against the target server.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The connection guard is opt-in to preserve existing 0.20 customer-host behavior. The database acceptance and execution RPCs always re-check the delegation and revocation epoch independently; enabling this host middleware does not replace those controls.
 
