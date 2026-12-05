@@ -58,11 +58,20 @@ retries. This is in addition to the existing consumer acknowledgement check.
   + RFC 8705 `x5t#S256`); tenant comes from a registered trust-domain mapping;
 * **no per-connection authorization cache**: every request/stream queries the
   revocation oracle (the ledger) for the identity's subjects;
-* a revoked connection is remembered dead: later requests are refused without a
-  lookup, responses carry `Connection: close`, registered closers
-  (`adae.close_connection` extension) run so servers can drop the socket/GOAWAY;
-* `on_revocation(digests)` lets the revocation outbox consumer tear down
-  matching idle connections before their next request;
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:23622d37db4978c1316c0aef4808b3db80ad4d9f3d4b5854883d6be45fa523cc -->
+
+* when the server supplies state scoped to a live socket, it remembers that the
+  socket was revoked. A new socket always starts with fresh state, even if it
+  reuses the same endpoints. Without this state, each request queries the ledger;
+* a denied request signals `Connection: close` or invokes the
+  `adae.close_connection` callback if present;
+* `on_revocation(digests)` lets the outbox consumer mark matching live sockets
+  revoked and invoke their registered close callbacks. The registry releases its
+  entries when the server releases the socket state;
+
+<!-- /coderabbit-ai-generated:v1 -->
 * failures (no identity, unknown trust domain, oracle down) fail closed.
 
 Tests run a real uvicorn server, reuse one keep-alive socket (asserted by the

@@ -148,6 +148,24 @@ def test_host_config_allows_only_explicit_local_insecure_settings():
         local_config(executor_spiffe_id="spiffe://elsewhere.org/service/adae").validate()
 
 
+def test_oidc_http_requires_explicit_loopback_mode():
+    from ada_ledger.oidc import OidcJwksTokenVerifier
+
+    urls = {
+        "issuer": "http://localhost:9000/issuer",
+        "jwks_url": "http://127.0.0.1:9000/jwks",
+        "audience": "http://[::1]:8765/mcp",
+    }
+    with pytest.raises(ValueError, match="HTTPS"):
+        OidcJwksTokenVerifier(**urls)
+    OidcJwksTokenVerifier(**urls, allow_insecure_localhost=True)
+    for field in urls:
+        with pytest.raises(ValueError, match="HTTPS"):
+            OidcJwksTokenVerifier(
+                **{**urls, field: "http://id.example.org/"}, allow_insecure_localhost=True,
+            )
+
+
 def test_environment_config_requires_core_host_settings_and_hides_database_url():
     env = {
         "ADAE_DATABASE_URL": "postgresql://user:password@db.example.net/adae?sslmode=verify-full",
@@ -252,7 +270,7 @@ async def test_runtime_composes_host_and_closes_ledger_after_success():
     runtime = await create_production_runtime(
         attestation=FakeAttestation(),
         config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
-        token_verifier=FakeVerifier(), database_password_provider=database_password_provider,
+        database_password_provider=database_password_provider,
         receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     assert runtime.schema_report["postgres_version_num"] == 170000

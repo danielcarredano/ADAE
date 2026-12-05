@@ -40,10 +40,15 @@ class OidcJwksTokenVerifier:
         tenant_resolver: Any | None = None,
         require_certificate_bound: bool = False,
         require_at_jwt_typ: bool = False,
+        allow_insecure_localhost: bool = False,
     ) -> None:
         for label, value in (("issuer", issuer), ("JWKS URL", jwks_url), ("audience", audience)):
             parts = urlsplit(value) if isinstance(value, str) else None
-            if not value or parts is None or parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+            local_http = (
+                allow_insecure_localhost is True and parts is not None and parts.scheme == "http"
+                and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+            if not value or parts is None or (parts.scheme != "https" and not local_http) or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
                 raise ValueError(f"{label} must be a fixed absolute HTTPS URL without credentials, query or fragment")
         if not algorithms or len(set(algorithms)) != len(algorithms) or any(item not in self.SAFE_ALGORITHMS for item in algorithms):
             raise ValueError("OIDC algorithms must be a non-empty unique asymmetric allowlist")

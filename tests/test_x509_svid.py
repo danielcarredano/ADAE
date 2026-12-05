@@ -309,6 +309,7 @@ async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp
     from anycorn import serve
     from anycorn.config import Config
 
+    from ada_ledger.connection_guard import with_anycorn_connection_state
     from ada_ledger.host import ManagedRuntimeASGI
 
     pki = Pki(tmp_path)
@@ -355,7 +356,7 @@ async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp
     config.verify_mode = ssl.CERT_REQUIRED
     config.alpn_protocols = ["http/1.1"]
     stopped = asyncio.Event()
-    serving = asyncio.create_task(serve(app, config, shutdown_trigger=stopped.wait))
+    serving = asyncio.create_task(serve(with_anycorn_connection_state(app), config, shutdown_trigger=stopped.wait))
 
     client_context = _client_context(pki)
     writer = None
@@ -372,6 +373,12 @@ async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp
                 await asyncio.sleep(0.05)
         else:
             raise AssertionError("Anycorn mTLS listener did not become available") from last_error
+        writer.write(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        await writer.drain()
+        response = await asyncio.wait_for(reader.readuntil(b"0\r\n\r\n"), timeout=5)
+        assert response.startswith(b"HTTP/1.1 200")
+        connection = runtime.received_scope["extensions"]["adae.connection_state"]
+
         writer.write(
             b"GET /mcp HTTP/1.1\r\nHost: localhost\r\n"
             b"X-SPIFFE-ID: spiffe://example.org/ns/attacker/sa/header-only\r\n"
@@ -381,6 +388,7 @@ async def test_anycorn_mtls_host_uses_live_asgi_tls_peer_not_identity_header(tmp
         response = await asyncio.wait_for(reader.read(), timeout=5)
         assert response.startswith(b"HTTP/1.1 200")
         assert b"8\r\naccepted\r\n" in response
+        assert runtime.received_scope["extensions"]["adae.connection_state"] is connection
         peer = runtime.received_scope["state"]["adae_verified_transport_peer"]
         assert peer.spiffe_id.value == SPIFFE_ID
         assert peer.spiffe_id.value != "spiffe://example.org/ns/attacker/sa/header-only"
@@ -635,3 +643,82 @@ async def test_container_readiness_uses_verified_mtls_and_the_readiness_status(t
         assert not await asyncio.to_thread(_check, env)
         with pytest.raises(ssl.SSLCertVerificationError):
             await asyncio.to_thread(_check, {**env, "ADAE_MTLS_SERVER_NAME": "wrong.example"})
+
+
+@pytest.mark.asyncio
+async def test_anycorn_http2_revocation_denies_streams_on_same_socket(tmp_path: Path):
+    import socket
+
+    import httpx2
+    from anycorn import serve
+    from anycorn.config import Config
+
+    from ada_ledger.connection_guard import (
+        RevocationConnectionGuard,
+        with_anycorn_connection_state,
+    )
+    from ada_ledger.revocation_subjects import principal_subject_digest
+
+    pki = Pki(tmp_path)
+    subject = principal_subject_digest(SPIFFE_ID)
+    seen = []
+
+    class Oracle:
+        async def revoked_subjects(self, *, tenant_id, subject_digests):
+            return set()
+
+        async def current_epoch(self, *, tenant_id):
+            return 0
+
+    async def app(scope, receive, send):
+        seen.append(scope["extensions"]["adae.connection_state"].id)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    guard = RevocationConnectionGuard(app, oracle=Oracle(), trust_domain_tenants={TRUST_DOMAIN: "tenant"})
+
+    async def served(scope, receive, send):
+        if scope["type"] == "http":
+            await guard(scope, receive, send)
+        else:
+            event = await receive()
+            await send({"type": event["type"] + ".complete"})
+            event = await receive()
+            await send({"type": event["type"] + ".complete"})
+
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    config = Config()
+    config.bind = [f"127.0.0.1:{port}"]
+    config.certfile = str(pki.server_cert)
+    config.keyfile = str(pki.server_key)
+    config.ca_certs = str(pki.root_file)
+    config.verify_mode = ssl.CERT_REQUIRED
+    config.alpn_protocols = ["h2"]
+    stopped = asyncio.Event()
+    serving = asyncio.create_task(serve(with_anycorn_connection_state(served), config, shutdown_trigger=stopped.wait))
+    try:
+        async with httpx2.AsyncClient(
+            verify=_client_context(pki), http2=True, trust_env=False, timeout=5,
+        ) as client:
+            url = f"https://localhost:{port}/mcp"
+            for attempt in range(50):
+                try:
+                    first = await client.get(url)
+                    break
+                except httpx2.ConnectError:
+                    if attempt == 49:
+                        raise
+                    await asyncio.sleep(0.05)
+            assert first.http_version == "HTTP/2" and first.status_code == 200
+            assert await guard.on_revocation([subject]) == seen
+            for result in await asyncio.gather(client.get(url), client.get(url)):
+                assert result.http_version == "HTTP/2" and result.status_code == 403
+                assert result.json()["reason"] == "connection_revoked"
+                assert "connection" not in result.headers
+            assert len(seen) == 1
+            assert guard.checks == 1
+    finally:
+        stopped.set()
+        await asyncio.wait_for(serving, timeout=10)
