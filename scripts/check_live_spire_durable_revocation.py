@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from ada_ledger.connection_guard import (
+    ConnectionState,
     LedgerRevocationOracle,
     RevocationConnectionGuard,
     certificate_thumbprint,
@@ -183,6 +184,7 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
             writer.close()
             await writer.wait_closed()
             return
+        connection_state = ConnectionState()
         try:
             while not reader.at_eof() and not writer.is_closing():
                 try:
@@ -207,6 +209,7 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
                     "server": (str(sockname[0]), int(sockname[1])), "state": {},
                     "extensions": {
                         "tls": {"client_cert_chain": [peer_pem]},
+                        "adae.connection_state": connection_state,
                         "adae.close_connection": writer.close,
                     },
                 }
