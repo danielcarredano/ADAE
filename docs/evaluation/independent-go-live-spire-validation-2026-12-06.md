@@ -10,7 +10,7 @@ All three workflows completed successfully for the revision above:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| ADAE CI | [#315? no — run 317](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036368) | **success** |
+| ADAE CI | [run 317](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036368) | **success** |
 | ADAE conformance & red-team | [run 53](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036560) | **success** |
 | CodeQL | [run 54](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036244) | **success** |
 
