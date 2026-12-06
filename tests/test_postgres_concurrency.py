@@ -101,11 +101,13 @@ def call_bundle(tenant_id: str, nonce: str, agent: str, child_digest: str, actio
     if barrier:
         barrier.wait(timeout=10)
     with psycopg.connect(DSN) as conn, conn.transaction():
+        # Match the production 0.21 evidence schema: persisted bundle and
+        # verification digests use the explicit sha256:<lowercase-hex> form.
         verification = {
-            "bundle_digest": "bundle-test-digest",
+            "bundle_digest": "sha256:" + hashlib.sha256(f"bundle:{nonce}".encode()).hexdigest(),
             "profile_version": "adae-test-v1",
             "trust_policy_version": "policy-test-v1",
-            "result_digest": "verification-test-digest",
+            "result_digest": "sha256:" + hashlib.sha256(f"verification:{nonce}".encode()).hexdigest(),
             "result_json": {},
             "spiffe_identity": {
                 "spiffe_id": "test-consumer",
