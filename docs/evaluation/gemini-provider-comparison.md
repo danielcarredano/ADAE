@@ -143,3 +143,8 @@ The following reports are committed with this evaluation. Each JSON file contain
 | [DeepSeek-R1 1.5B](results/live-deepseek-r1-1-5b-postgres-report.json) | 0/9 | `68a000a2da5542fe92f7059d443171d0d1f166491160016605893a4d5cb984c1` | `812538eea1a643fcaacb330ab632624b43b3b6503a14f1b8282b330a69a92b55` |
 
 These are reproducible model-to-authorization integration measurements, not certification, an independent penetration test, or proof of production readiness.
+
+
+## Subsequent PostgreSQL integration validation
+
+The database-backed integration checks were subsequently exercised on PostgreSQL 17.12, including the previously skipped concurrency, revocation, provenance, liability, and CRL persistence paths. See the [PostgreSQL integration security regression report](postgresql-integration-security-regression.md) for the reproducible run, results, and scope boundaries.
