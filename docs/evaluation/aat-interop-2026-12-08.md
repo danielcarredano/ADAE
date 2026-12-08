@@ -1,89 +1,72 @@
-# ADAE × Tenuo AAT interoperability evaluation
+# ADAE × Tenuo AAT -02 property-level interoperability evaluation
 
 **Evaluation date:** 2026-12-08  
-**ADAE profile:** `adae-delegation/1`, package `0.21.2a1`  
-**AAT specification:** `draft-niyikiza-oauth-attenuating-agent-tokens-02` (individual Internet-Draft)  
-**Tenuo repository revision:** `c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac`  
-**AAT vector suite:** 229 cases, SHA-256 `b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b`  
-**ADAE verifier source baseline:** `55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b`  
-**Adapter/evaluation commit:** `d485b1e1422c61cf11f327d0fb3428346bdd94cb26148c127bb062c5ae6a910e`  
-**Runtime:** Python 3.11.18, cryptography 51.0.1
+**Evaluation status:** Experimental, property-level comparison
+**ADAE profile evaluated:** `adae-delegation/1` plus the experimental `adae-argument-constraints/1` companion profile
 
-## Executive result
+## Scope and reproducibility
 
-This is a **property-level comparison**, not an AAT/JWS implementation and not a claim of full interoperability. The adapter translates only properties that ADAE v1 can express faithfully into synthetic ADAE delegation envelopes. AAT JWS compact tokens are not passed to the ADAE verifier.
+The source suite is Tenuo's pinned `draft-niyikiza-oauth-attenuating-agent-tokens-02` vector corpus.
 
-| Measure | Result |
-|---|---:|
-| AAT vectors in pinned suite | 229 |
-| Explicit ADAE property mappings | 48 (20.96%) |
-| Matching mapped decisions | 46 |
-| Profile-level decision differences | 2 |
-| Explicitly skipped cases | 181 |
-| Missing/unreported cases | 0 |
+- Tenuo repository revision: `c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac`
+- Vector count: 229
+- Expected suite SHA-256: `b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b`
+- ADAE evaluation commit: `e9b98d7c9b6e7bf7638375415bb00d6bbbcb1a194e200a8bccaa58d6af61cd97`
+- AAT adapter source SHA-256: `c309e305d3ed020e006f12316356b406896bfe9bd6de3e0d40899a76832b7d4c`
+- Runtime: Python 3.11.18; cryptography 51.0.1
 
-Tenuo's `compare_results.py` independently produced the same verdict counts and suite hash. The two differences below are documented profile differences, not being presented as implementation bugs or silently “fixed” to imitate AAT.
+Run the comparison from the ADAE repository root:
 
-## Decision differences
-
-| AAT vector | AAT expected | ADAE observed | Explanation |
-|---|---|---|---|
-| `J.27.1` — unrecognized claims | PERMIT | DENY | AAT ignores unrecognized claims. ADAE v1 uses a closed payload field set and rejects unknown members. |
-| `J.27.6` — holder JWK optional members | PERMIT | DENY | AAT accepts optional JWK members. ADAE v1 requires exactly `kty`, `crv`, `kid`, and `x`. |
-
-These are normative compatibility choices. Any future change should be considered as a protocol-profile revision with explicit security and extension-processing rules, not a test-only workaround.
-
-## Skipped coverage
-
-| Reason category | Cases |
-|---|---:|
-| AAT nested argument-constraint algebra (`all`, `any`, `one_of`, `range`, `contains`, `subset`, optional/wildcard semantics) | 104 |
-| AAT PoP JWT, nonce, and replay-cache processing | 37 |
-| Other AAT JOSE/JWS serialization and header processing | 17 |
-| No faithful ADAE v1 mapping currently defined | 18 |
-| Raw JSON/JCS parsing and numeric-lexeme behavior not exercised by ADAE's parsed-envelope API | 4 |
-| Multiple trust anchors with distinct issuer bindings (ADAE verifier accepts one `expected_root_issuer` per call) | 1 |
-| **Total skipped** | **181** |
-
-A skipped vector is not a pass. In particular, the 104 argument-constraint cases identify a substantial feature difference: ADAE's current delegation profile carries action/resource/audience sets and ceilings, not AAT's general nested tool-argument constraint language. The PoP/nonce cases require a separate request-path adapter; this run only exercises delegation-envelope properties.
-
-## Properties exercised
-
-The 48 mapped vectors cover valid root authorization, duplicate identifiers, parent-authorized child signatures, issuer continuity, audience/action attenuation, hop continuity and depth ceilings, exact signed-parent digest binding, validity-window attenuation, signature integrity, root trust configuration, and selected public-JWK/structural validation. Each mapped vector uses deterministic synthetic Ed25519 keys and a generated ADAE chain, and is verified by the repository's `verify_delegation_chain` implementation.
-
-`J.10.c` isolates a terminal parent: the root ceiling is 2, the intermediate delegation ceiling is 1, and the grandchild attempts to raise its own ceiling to 2. ADAE rejects specifically with `child increases parent hop ceiling`.
-
-`J.27.3` is a positive control for same-holder-key derivation: the child uses the exact parent-authorized signing key but delegates to a different principal. ADAE accepts it. This isolates key reuse from principal-cycle/self-delegation behavior.
-
-`J.21.22` is explicitly skipped rather than forced into a misleading mismatch. The AAT vector tests a trust-anchor collection in which each key is associated with its own issuer. ADAE's current API takes one `expected_root_issuer` per verification call, so the two profiles cannot be compared fairly on that case through this API.
-
-## Reproduction
-
-From the ADAE repository root, clone Tenuo alongside it and run:
-
-```bash
-git clone https://github.com/tenuo-ai/tenuo.git ../tenuo
-python -m pip install -e '.[test]'
+~~~bash
 python tools/aat_interop/run.py \
   --suite ../tenuo/tests/vectors/aat-jws-vectors.json \
-  --out-dir build/aat-interop
-python ../tenuo/ietf/vectors/compare_results.py \
-  build/aat-interop/results.json \
-  --suite ../tenuo/tests/vectors/aat-jws-vectors.json \
-  --json
-```
+  --out-dir docs/evaluation/results/aat-interop-run
+~~~
 
-The runner pins both the 229-vector count and exact suite SHA-256. It writes `results.json` in Tenuo's accepted comparison format, a per-vector `cases.json`, and a provenance-rich `report.json`.
+The result file is accepted by Tenuo's `compare_results.py` comparator. The comparator reports no missing vector IDs; its nonzero exit is due to the two profile differences below.
 
-## ADAE regression validation for this branch
+## Results
 
-- ADAE CI lint scope: passed (`ruff check src tests conformance scripts tools`).
-- Python compilation scope: passed (`python -m compileall -q src tests conformance scripts tools`).
-- Full Python suite with a fresh disposable PostgreSQL 17 database: **697 passed, 19 skipped**.
-- New adapter unit tests: **11 passed**, included in the full suite.
+| Classification | Count |
+|---|---:|
+| Total pinned AAT vectors | 229 |
+| Explicitly mapped and evaluated | 154 |
+| Agreements | 152 |
+| Profile differences | 2 |
+| Explicit skips | 75 |
+| Mapped coverage | 67.25% |
+| Missing vector IDs | 0 |
 
-The skipped Python tests are existing environment-conditional tests; no live customer identity provider, production SPIRE deployment, customer database, signing keys, or external side effects were used in this AAT evaluation.
+The 49 base-profile mappings exercise selected delegation envelope, issuer, audience, hop, chain and attenuation properties. A further 105 vectors are mapped through the signed argument-constraint companion verifier. For those argument cases, the adapter manually translates each decoded AAT `authorization_details.tools` map and its request arguments into freshly signed synthetic ADAE delegation and companion envelopes. ADAE's base delegation chain is verified independently before its terminal argument predicates and child attenuation are evaluated.
 
-## Scope and interpretation
+This adapter does **not** pass AAT compact JWS bytes to ADAE. It does not claim to verify AAT JOSE serialization, AAT token claims outside the mapped property, AAT proof-of-possession JWTs, nonce semantics or replay-cache behavior. It is a comparative evaluation of explicitly translated properties, not wire-format interoperability or AAT conformance.
 
-This report is a reproducible comparison against the pinned AAT -02 vector corpus. It is not an IETF conformance result, IETF endorsement, WIMSE working-group adoption, SPIFFE/SPIRE endorsement, independent security audit, certification, or proof of production readiness. It is a first property-level interoperability artifact intended to make similarities, differences, and unsupported areas inspectable by other implementers.
+## The two profile differences
+
+1. **`J.27.1` — unknown non-critical claims.** AAT accepts the additional claim tested by this vector. ADAE `adae-delegation/1` deliberately uses a closed payload schema and rejects unknown members. This remains a documented strict-profile difference.
+2. **`J.27.6` — optional JWK members.** AAT accepts the optional JWK members in this vector. ADAE's v1 signing-key JWK profile requires exactly `kty`, `crv`, `kid`, and `x`. This remains a documented strict-profile difference.
+
+These differences were not relaxed merely to make the comparator green.
+
+## Explicit skips
+
+| Reason | Count |
+|---|---:|
+| AAT proof-of-possession JWT, nonce or replay-cache behavior | 30 |
+| Combined AAT PoP/HTA and raw JSON/JCS lexical or duplicate-member behavior | 6 |
+| Raw JSON/JCS lexical parsing, duplicate-member handling, malformed extraction or unsupported property translation | 6 |
+| AAT JOSE/JWS serialization and header processing | 17 |
+| Raw JSON/JCS parsing and numeric-lexeme behavior | 4 |
+| Multiple trust anchors with different issuers in one verifier call | 1 |
+| No semantically faithful ADAE v1 mapping defined | 11 |
+| **Total skips** | **75** |
+
+The multiple-trust-anchor case remains skipped because ADAE's current verifier call accepts one expected root issuer. Mapping a key from another issuer into the first issuer's trust set would test a misconfigured trust store, not equivalent behavior.
+
+## Separate experimental application-constraint profile
+
+The additional `adae-argument-constraints/1` profile is specified in [the protocol profile](../protocol-profile-adae-argument-constraints-v1.md), with its JSON Schema at [`schemas/adae-argument-constraints-v1.schema.json`](../../schemas/adae-argument-constraints-v1.schema.json) and deterministic offline vectors at [`conformance/argument-constraints-v1/vectors.json`](../../conformance/argument-constraints-v1/vectors.json).
+
+The profile preserves the closed `adae-delegation/1` payload. A signed companion envelope binds to each complete signed delegation envelope and to its preceding companion. The reference implementation verifies signatures and child attenuation, then checks the exact invocation arguments at the MCP authorization boundary. It remains opt-in via the server-side `ADAE_REQUIRE_ARGUMENT_CONSTRAINTS` setting; omission preserves legacy behavior by default, while enabling the flag requires a valid companion chain.
+
+The offline profile runner reports 7/7 expected outcomes. Passing those vectors or this AAT property comparison is not IETF standardization, certification, independent third-party review, or production security assurance.

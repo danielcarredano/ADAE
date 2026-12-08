@@ -22,11 +22,15 @@
     "translation": "AAT duplicate jti is mapped to ADAE duplicate delegation id; failure ordering is not compared."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Valid 3-level chain"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Valid 3-level chain",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "delegation signature verification failed",
@@ -267,186 +271,258 @@
     "title": "crit is an empty array"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.8.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Empty parent map: derived introduces constraint keys (step 4p2)"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Empty parent map: derived introduces constraint keys (step 4p2)",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.8.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Empty tool map at the leaf: extra arguments are permitted"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Empty tool map at the leaf: extra arguments are permitted",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "unrecognized constraint_type 'no_such_type'",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Unknown constraint_type is fail-closed at the leaf"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Unknown constraint_type is fail-closed at the leaf",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.limit does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Flatten all to a bare range is rejected even when the range is narrower"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Flatten all to a bare range is rejected even when the range is narrower",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "unrecognized constraint_type 'no_such_type'",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Unknown constraint_type on a tool that is not invoked"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Unknown constraint_type on a tool that is not invoked",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "range.min must not exceed range.max",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Malformed range (min greater than max)"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Malformed range (min greater than max)",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.8.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Argument number that does not survive the JCS round trip"
   },
   {
     "classification": "SKIP",
     "expected": "PERMIT",
     "id": "J.8.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Argument above 2^53 that survives the JCS round trip"
   },
   {
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.8.9",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Constraint literal that does not survive the JCS round trip"
   },
   {
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.8.10",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "Argument whose double is exact but whose JCS form is another number"
   },
   {
     "classification": "SKIP",
     "expected": "PERMIT",
     "id": "J.8.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Argument whose double is inexact but whose JCS form is the same number"
   },
   {
     "classification": "SKIP",
     "expected": "PERMIT",
     "id": "J.8.12",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "Argument written with an exponent"
   },
   {
     "classification": "SKIP",
     "expected": "PERMIT",
     "id": "J.8.13",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Argument with a fraction"
   },
   {
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.8.14",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "Argument with more precision than a double holds"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.8.15",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Constraint tree exactly MAX_CONSTRAINT_DEPTH deep"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Constraint tree exactly MAX_CONSTRAINT_DEPTH deep",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "constraint tree exceeds MAX_ARGUMENT_CONSTRAINT_DEPTH",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.16",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Constraint tree one level deeper than MAX_CONSTRAINT_DEPTH"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Constraint tree one level deeper than MAX_CONSTRAINT_DEPTH",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "one_of.values must be a non-empty array",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.17",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of with an empty values array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of with an empty values array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "exact.value must be a JSON scalar",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.18",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "exact whose value is an array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "exact whose value is an array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "not_one_of.excluded must be an array",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.19",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "not_one_of whose excluded is a string"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "not_one_of whose excluded is a string",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "range.max must be a finite JSON number",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.20",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range whose bound is a string"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range whose bound is a string",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "min_inclusive must be boolean and requires min",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.21",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range with min_inclusive but no min"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range with min_inclusive but no min",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "min_inclusive must be boolean and requires min",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.22",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range inclusivity flag that is a string"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range inclusivity flag that is a string",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "optional is permitted only as a boolean on a top-level argument entry",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.23",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "optional that is a string"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "optional that is a string",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "range.min must not exceed range.max",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.8.24",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Malformed constraint in a derived token, on a tool that is not invoked"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Malformed constraint in a derived token, on a tool that is not invoked",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'mode' is not admitted by the closed-world map",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.9.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Closed-world: unconstrained extra argument"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Closed-world: unconstrained extra argument",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "required argument 'path' is absent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.9.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Closed-world: constrained argument absent"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Closed-world: constrained argument absent",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "delegation does not authorize this hop, audience, or action",
@@ -460,25 +536,33 @@
     "translation": "The leaf omits the requested action, so the request is not authorized."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.9.4",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
-    "title": "Prefix presentation of a valid chain"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Prefix presentation of a valid chain",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.9.5",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "Invocation arguments repeat a member name"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "tool 'delete_file' is not authorized by the terminal argument-constraint map",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.9.6",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "A tool named only by a scope claim in a derived token"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A tool named only by a scope claim in a derived token",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "hop values must be contiguous and start at zero",
@@ -543,11 +627,15 @@
     "translation": "A root plus eight derivations is checked against ADAE's 16-envelope configured bound and hop ceiling 8."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for read_file.path does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "I4 violation: one_of widened"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "I4 violation: one_of widened",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "child actions escalate parent authority",
@@ -561,18 +649,26 @@
     "translation": "The child adds an action absent from its parent while retaining the requested action."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child omits required parent argument search_index.limit",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.11.c",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "I4 violation: constraint key dropped from a closed-world map"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "I4 violation: constraint key dropped from a closed-world map",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for read_file.path does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.11.d",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "I4 violation: one_of relaxed to wildcard"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "I4 violation: one_of relaxed to wildcard",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "child does not bind the exact preceding parent",
@@ -680,277 +776,433 @@
     "title": "Header-supplied key is not used"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.15.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: derived adds a clause"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: derived adds a clause",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.limit does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.15.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: derived drops a parent clause"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: derived drops a parent clause",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.15.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: one derived clause covers two parent clauses"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: one derived clause covers two parent clauses",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.15.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: one exact covers two parent wildcards"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: one exact covers two parent wildcards",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.limit does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.15.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: a derived clause fails subsumption"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: a derived clause fails subsumption",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'limit' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.15.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all: leaf check evaluates every clause"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all: leaf check evaluates every clause",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.16.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: derived removes alternatives"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: derived removes alternatives",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.format does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.16.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: derived adds an alternative"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: derived adds an alternative",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "any.constraints must be a non-empty array",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.16.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: empty derived any"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: empty derived any",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.16.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: leaf check accepts a listed alternative"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: leaf check accepts a listed alternative",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'format' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.16.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: leaf check rejects a removed alternative"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: leaf check rejects a removed alternative",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.16.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: cross-type clause subsumption"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: cross-type clause subsumption",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.16.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: one parent clause split into two derived clauses"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: one parent clause split into two derived clauses",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.limit does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.16.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "any: derived clause covered only by the union of parent clauses"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "any: derived clause covered only by the union of parent clauses",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.17.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "not_one_of: derived adds an exclusion"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "not_one_of: derived adds an exclusion",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for publish.label does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.17.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "not_one_of: derived drops an exclusion"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "not_one_of: derived drops an exclusion",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.17.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "contains: derived adds a required element"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "contains: derived adds a required element",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for publish.tags does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.17.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "contains: derived drops a required element"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "contains: derived drops a required element",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.17.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "subset: derived shrinks the allowed set"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "subset: derived shrinks the allowed set",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for publish.roles does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.17.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "subset: derived adds an allowed element"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "subset: derived adds an allowed element",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.17.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range: exclusive derived bound at the same min is tighter"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range: exclusive derived bound at the same min is tighter",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for publish.limit does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.17.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range: inclusive derived bound under an exclusive parent widens"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range: inclusive derived bound under an exclusive parent widens",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for export.format does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.18.1",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "derived all under parent any is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "derived all under parent any is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.18.2",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "nested all[any[...]]: derived removes an alternative"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "nested all[any[...]]: derived removes an alternative",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.1",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "exact under any is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "exact under any is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "not_one_of under one_of is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "not_one_of under one_of is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of to exact with a value outside the set"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of to exact with a value outside the set",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "exact under not_one_of is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "exact under not_one_of is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of under not_one_of is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of under not_one_of is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of under exact is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of under exact is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of under range is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of under range is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.19.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range to exact inside the range"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range to exact inside the range",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.9",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range to exact outside the range"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range to exact outside the range",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.10",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "exact to a different exact"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "exact to a different exact",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range: derived min below the parent's"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range: derived min below the parent's",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.12",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range: derived drops a bound the parent has"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range: derived drops a bound the parent has",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child constraint for pick.v does not attenuate parent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.13",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range: inclusive derived max under an exclusive parent max"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range: inclusive derived max under an exclusive parent max",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.19.14",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A wildcard parent subsumes every core type"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A wildcard parent subsumes every core type",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child wildcard re-admits omitted optional argument read_text_file.head",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.19.15",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived empty map under a closed parent"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived empty map under a closed parent",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "classification": "SKIP",
@@ -1047,7 +1299,7 @@
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.20.14",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "PoP iat written with a fraction"
   },
   {
@@ -1068,7 +1320,7 @@
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.20.17",
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "title": "PoP hta number that does not survive the JCS round trip"
   },
   {
@@ -1130,46 +1382,70 @@
     "translation": "Root issuer differs from ADAE's configured expected_root_issuer."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "all.constraints must be a non-empty array",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Root carries an empty all constraint"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Root carries an empty all constraint",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "tools must be an object",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.8",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "AAT entry without a tools member"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "AAT entry without a tools member",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "hop values must be contiguous and start at zero",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.9",
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "title": "Root del_depth is false rather than the integer 0"
+    "observed": "DENY",
+    "property": "hop must be an integer, not a boolean",
+    "scenario": "root_hop_boolean",
+    "title": "Root del_depth is false rather than the integer 0",
+    "translation": "AAT false del_depth is mapped to a boolean ADAE root hop and rejected as non-integer."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "tool 'read_file' argument map must be an object",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.10",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A tools value that is not a constraint-map object"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A tools value that is not a constraint-map object",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "all.constraints must be a non-empty array",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "all whose constraints member is not an array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "all whose constraints member is not an array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "range contains unknown member(s): maximum",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.12",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range with an undefined member"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range with an undefined member",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "classification": "SKIP",
@@ -1265,165 +1541,257 @@
     "translation": "A root signed by the second configured key is tested with its matching expected issuer."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Optional arguments may be omitted"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Optional arguments may be omitted",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A present optional argument is constrained"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A present optional argument is constrained",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'head' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A present optional argument that violates its constraint"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A present optional argument that violates its constraint",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "The * entry admits an unnamed argument"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "The * entry admits an unnamed argument",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "required argument 'path' is absent",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A required argument is still required"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A required argument is still required",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'encoding' is not admitted by the closed-world map",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Without *, an unnamed argument is rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Without *, an unnamed argument is rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token makes an optional argument required"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token makes an optional argument required",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child makes required parent argument read_text_file.path optional",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token makes a required argument optional"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token makes a required argument optional",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'head' is not admitted by the closed-world map",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.9",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token omits an optional argument, which forbids it"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token omits an optional argument, which forbids it",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.10",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token omits an optional argument; invocation without it"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token omits an optional argument; invocation without it",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child omits required parent argument read_text_file.path",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token omits a required argument"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token omits a required argument",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'encoding' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.12",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token constrains an argument the parent admitted via *"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token constrains an argument the parent admitted via *",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.13",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token constrains an argument the parent admitted via *; value allowed"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token constrains an argument the parent admitted via *; value allowed",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child adds wildcard arguments for tool 'read_text_file'",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.14",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token adds * when the parent has none"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token adds * when the parent has none",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child adds argument read_text_file.encoding outside parent authority",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.15",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token names an argument the parent neither names nor admits"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token names an argument the parent neither names nor admits",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "child wildcard re-admits omitted optional argument read_text_file.head",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.16",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token omits an optional argument but keeps *"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token omits an optional argument but keeps *",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.17",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Empty parent map is equivalent to *"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Empty parent map is equivalent to *",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "optional is permitted only as a boolean on a top-level argument entry",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.18",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "optional inside all is not well-formed"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "optional inside all is not well-formed",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "the '*' entry must be wildcard and must not have optional",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.19",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A * entry that is not a wildcard is not well-formed"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A * entry that is not a wildcard is not well-formed",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.20",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token names a new optional argument under the parent's *"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token names a new optional argument under the parent's *",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.22.21",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token drops *"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token drops *",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'encoding' is not admitted by the closed-world map",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.22",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived token drops *; unnamed argument rejected"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived token drops *; unnamed argument rejected",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "the '*' entry must be wildcard and must not have optional",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.22.23",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "A * entry carrying optional is not well-formed"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "A * entry carrying optional is not well-formed",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "chain must be a non-empty sequence",
@@ -1454,7 +1822,7 @@
     "classification": "SKIP",
     "expected": "DENY",
     "id": "J.23.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "title": "Signed claims object contains a duplicate member name"
   },
   {
@@ -1628,18 +1996,26 @@
     "title": "Root with two AAT entries"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "tool 'read_file' argument map must be an object",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.25.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Derived tools value that is an array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Derived tools value that is an array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "tool 'read_file' argument map must be an object",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.25.9",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "Root tools value that is an empty array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "Root tools value that is an empty array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "classification": "SKIP",
@@ -1649,88 +2025,136 @@
     "title": "Derived authorization_details that is an object"
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'format' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.1",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "one_of rejects a value outside the set"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "one_of rejects a value outside the set",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'label' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.2",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "not_one_of rejects an excluded value"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "not_one_of rejects an excluded value",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'tags' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.3",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "contains rejects an array missing a required element"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "contains rejects an array missing a required element",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'tags' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.4",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "contains rejects a value that is not an array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "contains rejects a value that is not an array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'roles' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.5",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "subset rejects an element outside the allowed set"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "subset rejects an element outside the allowed set",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'roles' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.6",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "subset rejects a value that is not an array"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "subset rejects a value that is not an array",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'limit' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.7",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range rejects a value that is not a number"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range rejects a value that is not a number",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'limit' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.8",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range rejects its exclusive min"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range rejects its exclusive min",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "argument 'size' violates its signed constraint",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.26.9",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range rejects its exclusive max"
+    "observed": "DENY",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range rejects its exclusive max",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.26.10",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "range accepts its inclusive bounds"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "range accepts its inclusive bounds",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.26.11",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "contains compares as sets"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "contains compares as sets",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": null,
+    "classification": "AGREE",
     "expected": "PERMIT",
     "id": "J.26.12",
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "title": "subset compares as sets"
+    "observed": "PERMIT",
+    "property": "signed application argument constraint evaluation and attenuation",
+    "scenario": "signed_companion_argument_constraints",
+    "title": "subset compares as sets",
+    "translation": "AAT per-hop authorization_details.tools maps and invocation args are mapped to fresh ADAE signed companion envelopes; the base ADAE delegation chain is verified independently before terminal argument predicates and attenuation."
   },
   {
     "adae_reason": "delegation payload has missing or unknown fields",
