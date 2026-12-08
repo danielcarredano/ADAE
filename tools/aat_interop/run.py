@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Property-level adapter for Tenuo's AAT JWS vectors and ADAE delegation v1.
 
 This intentionally creates equivalent ADAE envelopes for a curated set of
