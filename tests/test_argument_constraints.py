@@ -430,3 +430,32 @@ def test_integral_float_hop_matches_json_schema_integer_semantics():
         sidecars[index] = sign_argument_constraints(payload, signers[index])
 
     assert _verify(chain, sidecars, root_jwk, {"amount": 30, "currency": "USD"})
+
+
+def test_empty_child_map_is_only_accepted_under_parent_wildcard_authority():
+    chain, root_jwk, signers = _fixture()
+    parent = {"pay": {"*": {"constraint_type": "wildcard"}}}
+    empty_child = {"pay": {}}
+    sidecars = _sidecar_chain(chain, signers, [parent, empty_child, empty_child])
+
+    _verify(chain, sidecars, root_jwk, {"unlisted": {"nested": ["any", "value"]}})
+
+
+def test_named_child_narrows_parent_wildcard_for_unlisted_arguments():
+    chain, root_jwk, signers = _fixture()
+    parent = {"pay": {"*": {"constraint_type": "wildcard"}}}
+    child = {"pay": {"reference": {"constraint_type": "exact", "value": "A-1"}}}
+    sidecars = _sidecar_chain(chain, signers, [parent, child, child])
+
+    _verify(chain, sidecars, root_jwk, {"reference": "A-1"})
+    with pytest.raises(ArgumentConstraintError, match="not admitted by the closed-world map"):
+        _verify(chain, sidecars, root_jwk, {"unlisted": "B-2"})
+
+
+def test_literal_wildcard_key_cannot_encode_a_restrictive_values_predicate():
+    chain, root_jwk, signers = _fixture()
+    invalid_wildcard = {"pay": {"*": {"values": ["a"]}}}
+    sidecars = _sidecar_chain(chain, signers, [invalid_wildcard] * 3)
+
+    with pytest.raises(ArgumentConstraintError):
+        _verify(chain, sidecars, root_jwk, {"unlisted": "a"})
