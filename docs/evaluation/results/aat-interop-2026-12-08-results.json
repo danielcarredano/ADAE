@@ -307,8 +307,7 @@
     "verdict": "DENY"
   },
   "J.21.22": {
-    "reason": "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.23": {
     "verdict": "PERMIT"

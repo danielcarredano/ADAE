@@ -1523,11 +1523,15 @@
     "translation": "The delegated JWK declares RSA while carrying Ed25519 material."
   },
   {
-    "classification": "SKIP",
+    "adae_reason": "https://auth.example.com: root key is not trusted; https://auth.example.org: root issuer does not match trusted root principal",
+    "classification": "AGREE",
     "expected": "DENY",
     "id": "J.21.22",
-    "reason": "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics.",
-    "title": "Root iss names another trust anchor's issuer"
+    "observed": "DENY",
+    "property": "a root issuer and signing key must belong to the same trust anchor",
+    "scenario": "issuer_bound_trust_anchors",
+    "title": "Root iss names another trust anchor's issuer",
+    "translation": "A root naming the primary issuer is signed by the secondary key. Verify once per original issuer/key pair and permit only if at least one call accepts."
   },
   {
     "adae_reason": null,
