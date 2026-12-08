@@ -429,9 +429,9 @@ h11==0.16.0 \
 hatchling==1.33.0 \
     --hash=sha256:415290b84f464d2884303fca8974d38e7b85579069fab02a15db0828fbb1446d \
     --hash=sha256:4c422bd4d554fcff5de5b73e9596f85e41e9f97f7e553d8f7595ecb31a627bef
-http-message-signatures==3.0.0 \
-    --hash=sha256:c289966e1b2950517cd57aed166be5e981de96f0cd29f69173f09ac547a8552a \
-    --hash=sha256:fcb26b157462483b4d6b264df8c9c1a796439a78a3d42ad412bcbf507f39db01
+http-message-signatures==3.1.0 \
+    --hash=sha256:54f2dbef51424b40989d647edf1f5df2ea9a5b15b51a18c1ffc416d8ceec8c97 \
+    --hash=sha256:8552197726b2949d69d7fc4b2220d87ed5ed9e3681e964ea4acbf45ad3912bbc
 http-sf==1.5.0 \
     --hash=sha256:031282bd376549b04fcaa397d9ef351acdc5bd383435cccd1d8ea17b1661c80e \
     --hash=sha256:b54cfa55f428dd7cb1cfcc6fbd5020f967060df136ffa37cab5b9798f647612f
