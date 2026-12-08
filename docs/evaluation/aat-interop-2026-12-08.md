@@ -15,9 +15,9 @@ The source suite is Tenuo's pinned `draft-niyikiza-oauth-attenuating-agent-token
 
 <!-- coderabbit-ai-generated-section:v1:1d2b9e3323aa83c2bd7c9118db6ac06f06588cc4e11a3f8068c7d8764e888d6b -->
 
-- ADAE evaluation commit: `dda61b43752e2f8d3ed1049573734be2cd5ef973514459e61c2b1746d286d91d`
-- AAT adapter source SHA-256: `5cd708422d15ec203516623b9eee3fc8563a548e1bb11a91666788d4aa7710b1`
-- Runtime: Python 3.11.16; cryptography 51.0.1
+- ADAE evaluation commit: `87d985d77627d5a946165f3ad400de3aa3a919cd938f50504f801da1438bfc2b`
+- AAT adapter source SHA-256: `a9e4a6ca427048791c962133a48ba45ad868ca867660b1673ce64ed00175483e`
+- Runtime: Python 3.11.2; cryptography 51.0.1
 
 Run the comparison from the ADAE repository root:
 
@@ -34,14 +34,14 @@ The result file is accepted by Tenuo's `compare_results.py` comparator. The comp
 | Classification | Count |
 |---|---:|
 | Total pinned AAT vectors | 229 |
-| Explicitly mapped and evaluated | 155 |
-| Agreements | 153 |
+| Explicitly mapped and evaluated | 154 |
+| Agreements | 152 |
 | Profile differences | 2 |
-| Explicit skips | 74 |
-| Mapped coverage | 67.69% |
+| Explicit skips | 75 |
+| Mapped coverage | 67.25% |
 | Missing vector IDs | 0 |
 
-The 50 base-profile mappings exercise selected delegation envelope, issuer, audience, hop, chain and attenuation properties. A further 105 vectors are mapped through the signed argument-constraint companion verifier. For those argument cases, the adapter manually translates each decoded AAT `authorization_details.tools` map and its request arguments into freshly signed synthetic ADAE delegation and companion envelopes. ADAE's base delegation chain is verified independently before its terminal argument predicates and child attenuation are evaluated.
+The 49 base-profile mappings exercise selected delegation envelope, issuer, audience, hop, chain and attenuation properties. A further 105 vectors are mapped through the signed argument-constraint companion verifier. For those argument cases, the adapter manually translates each decoded AAT `authorization_details.tools` map and its request arguments into freshly signed synthetic ADAE delegation and companion envelopes. ADAE's base delegation chain is verified independently before its terminal argument predicates and child attenuation are evaluated.
 
 This adapter does **not** pass AAT compact JWS bytes to ADAE. It does not claim to verify AAT JOSE serialization, AAT token claims outside the mapped property, AAT proof-of-possession JWTs, nonce semantics or replay-cache behavior. It is a comparative evaluation of explicitly translated properties, not wire-format interoperability or AAT conformance.
 
@@ -61,10 +61,13 @@ These differences were not relaxed merely to make the comparator green.
 | Raw JSON/JCS lexical parsing, duplicate-member handling, malformed extraction or unsupported property translation | 6 |
 | AAT JOSE/JWS serialization and header processing | 17 |
 | Raw JSON/JCS parsing and numeric-lexeme behavior | 4 |
+| Exponent notation in raw AAT JSON (including J.24.5) | 1 |
 | No semantically faithful ADAE v1 mapping defined | 11 |
-| **Total skips** | **74** |
+| **Total skips** | **75** |
 
-Following Niki Niyikiza's suggestion, the J.21.22 mapping runs the ADAE verifier once per issuer and its bound key. Either call can permit a valid chain. The mismatched root is denied by both pairs; positive controls confirm that each correctly paired root can be accepted. This mapping requires no change to the verifier's trust contract.
+J.24.5 is now explicitly skipped because the property being tested is exponent notation in the original serialized AAT JSON (`2e0`). This adapter receives decoded objects and therefore cannot distinguish that wire spelling from an equivalent numeric value. It must not claim to test raw-token lexical behavior.
+
+The J.21.22 and J.21.23 cases use the same ordered two-anchor evaluator. J.21.22 is the negative control: the root names the primary issuer but is signed by the secondary key, so neither issuer/key pair accepts it. J.21.23 is the positive control: the root names and is signed by the secondary anchor; the first pair rejects and the second pair accepts. The adapter tests each issuer/key pair separately and does not change ADAE's one-expected-root-per-verifier-call trust contract.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -74,4 +77,4 @@ The additional `adae-argument-constraints/1` profile is specified in [the protoc
 
 The profile preserves the closed `adae-delegation/1` payload. A signed companion envelope binds to each complete signed delegation envelope and to its preceding companion. The reference implementation verifies signatures and child attenuation, then checks the exact invocation arguments at the MCP authorization boundary. It remains opt-in via the server-side `ADAE_REQUIRE_ARGUMENT_CONSTRAINTS` setting; omission preserves legacy behavior by default, while enabling the flag requires a valid companion chain.
 
-The offline profile runner reports 7/7 expected outcomes. Passing those vectors or this AAT property comparison is not IETF standardization, certification, independent third-party review, or production security assurance.
+The offline profile runner reports 7/7 expected outcomes in its published vector corpus; this is a corpus result, not a claim that every possible profile behavior is covered. Passing those vectors or this AAT property comparison is not IETF standardization, certification, independent third-party review, or production security assurance.

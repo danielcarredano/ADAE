@@ -1,0 +1,336 @@
+{
+  "suite": "aat-jws-vectors.json",
+  "suite_sha256": "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b",
+  "spec": "draft-niyikiza-oauth-attenuating-agent-tokens-02",
+  "vectors": 229,
+  "reported": 229,
+  "agree": 152,
+  "differ": 2,
+  "skipped": 75,
+  "missing": 0,
+  "deny_agreed": 114,
+  "same_step": 0,
+  "no_step": 114,
+  "step_differences": [],
+  "disagreements": [
+    {
+      "id": "J.27.1",
+      "expected": "PERMIT",
+      "expected_step": null,
+      "got": "DENY",
+      "got_step": null,
+      "title": "Unrecognized claims are ignored"
+    },
+    {
+      "id": "J.27.6",
+      "expected": "PERMIT",
+      "expected_step": null,
+      "got": "DENY",
+      "got_step": null,
+      "title": "Holder JWK with optional members"
+    }
+  ],
+  "skipped_ids": [
+    {
+      "id": "J.5",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.6.1",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.2",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.3",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.4",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.5",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.6",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.6.7",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.1",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.2",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.3",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.4",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.5",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.6",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.7",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.8",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.9",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.10",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.11",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.12",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.13",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.7.14",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.7.15",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.8.7",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.8.8",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.8.9",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.8.10",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.8.11",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.8.12",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.8.13",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.8.14",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.9.5",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.10.e",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.13.d",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.13.f",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.14.b",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.14.c",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.20.1",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.2",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.3",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.4",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.5",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.6",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.7",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.8",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.9",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.10",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.11",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.12",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.13",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.14",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.20.15",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.16",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.20.17",
+      "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    },
+    {
+      "id": "J.21.4",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.21.5",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.21.13",
+      "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API."
+    },
+    {
+      "id": "J.21.14",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.21.15",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.21.16",
+      "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API."
+    },
+    {
+      "id": "J.21.17",
+      "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API."
+    },
+    {
+      "id": "J.21.18",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.23.2",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.23.3",
+      "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
+    },
+    {
+      "id": "J.23.4",
+      "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping."
+    },
+    {
+      "id": "J.24.5",
+      "reason": "This vector distinguishes exponent notation in raw AAT JSON; a decoded-object adapter cannot observe the original numeric lexeme, so this wire-format case is explicitly skipped."
+    },
+    {
+      "id": "J.25.1",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.25.2",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.25.3",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.25.4",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.25.5",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.25.6",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.25.7",
+      "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred."
+    },
+    {
+      "id": "J.25.10",
+      "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
+    },
+    {
+      "id": "J.27.2",
+      "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API."
+    }
+  ],
+  "missing_ids": []
+}

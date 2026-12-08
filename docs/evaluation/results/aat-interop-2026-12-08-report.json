@@ -5,17 +5,18 @@
   },
   "aat_spec": "draft-niyikiza-oauth-attenuating-agent-tokens-02",
   "aat_suite_expected_sha256": "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b",
-  "aat_suite_file": "vectors.json",
+  "aat_suite_file": "aat-jws-vectors.json",
   "aat_suite_sha256": "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b",
   "aat_suite_vector_count": 229,
-  "adae_evaluation_commit": "dda61b43752e2f8d3ed1049573734be2cd5ef973514459e61c2b1746d286d91d",
+  "adae_base_revision": "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b",
+  "adae_evaluation_commit": "87d985d77627d5a946165f3ad400de3aa3a919cd938f50504f801da1438bfc2b",
   "adae_package_version": "0.21.2a1",
   "adae_profile": "adae-delegation/1",
-  "adae_verifier_source_revision": "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b",
+  "adae_verifier_source_revision": "87d985d77627d5a946165f3ad400de3aa3a919cd938f50504f801da1438bfc2b",
   "adae_worktree_dirty": false,
   "adapter_mode": "manual property-level mappings to synthetic ADAE delegation envelopes and signed argument-constraint companion chains; AAT JWS bytes are not passed to ADAE",
-  "adapter_source_sha256": "5cd708422d15ec203516623b9eee3fc8563a548e1bb11a91666788d4aa7710b1",
-  "created_at_utc": "2026-12-08T20:32:23.188487+00:00",
+  "adapter_source_sha256": "a9e4a6ca427048791c962133a48ba45ad868ca867660b1673ce64ed00175483e",
+  "created_at_utc": "2026-12-08T23:52:10.990666+00:00",
   "evaluation": "ADAE v1 property-level comparison against Tenuo AAT JWS vectors",
   "implementation_language": "Python",
   "license": "Apache-2.0",
@@ -46,7 +47,7 @@
   "report_version": "1.0",
   "runtime": {
     "cryptography": "51.0.1",
-    "python": "3.11.16"
+    "python": "3.11.2"
   },
   "scope_and_limitations": [
     "This is a property-level adapter, not an AAT/JWS verifier and not a claim of full AAT interoperability.",
@@ -63,17 +64,18 @@
     "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.": 30,
     "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.": 11,
     "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.": 6,
+    "This vector distinguishes exponent notation in raw AAT JSON; a decoded-object adapter cannot observe the original numeric lexeme, so this wire-format case is explicitly skipped.": 1,
     "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.": 6,
     "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.": 17,
     "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.": 4
   },
-  "tenuo_repository_revision": null,
+  "tenuo_repository_revision": "c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac",
   "totals": {
-    "agree": 153,
-    "coverage_percent": 67.69,
-    "mapped": 155,
+    "agree": 152,
+    "coverage_percent": 67.25,
+    "mapped": 154,
     "mismatch": 2,
-    "skipped": 74,
+    "skipped": 75,
     "vectors": 229
   }
 }
