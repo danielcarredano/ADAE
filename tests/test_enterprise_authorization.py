@@ -8,6 +8,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from ada_ledger.argument_constraints import (
+    argument_constraints_digest,
+    sign_argument_constraints,
+)
 from ada_ledger.binding import (
     VerifiedCrossLayerBinding,
     VerifiedTransportIdentityBinding,
@@ -43,11 +47,14 @@ def jwk(key: Ed25519PrivateKey, kid: str) -> dict[str, str]:
 
 
 _DELEGATEE_SIGNERS: dict[str, LocalEd25519Signer] = {}
+_DELEGATION_PRIVATE_KEYS: dict[str, Ed25519PrivateKey] = {}
 
 
 def make_chain(*, terminal_subject: str = "agent:c"):
     root_key, a_key, b_key, c_key = (Ed25519PrivateKey.generate() for _ in range(4))
     _DELEGATEE_SIGNERS["c-key"] = LocalEd25519Signer("c-key", private_key=c_key)
+    _DELEGATION_PRIVATE_KEYS.clear()
+    _DELEGATION_PRIVATE_KEYS.update({"root-key": root_key, "a-key": a_key, "b-key": b_key, "c-key": c_key})
     root = sign_delegation(
         {
             "version": "adae-delegation/1",
@@ -218,26 +225,47 @@ class FakeLedger:
         }
 
 
-def make_backend(ledger: FakeLedger, *, policy_version="test-policy-v1"):
+def make_backend(ledger: FakeLedger, *, policy_version="test-policy-v1", require_argument_constraints=False):
     return PostgresMcpAuthorizationBackend(
         ledger=ledger,
         executor_svid=executor_svid(),
         executor_svid_audience="adae-mcp-executor",
         policy_version=policy_version,
         clock=lambda: NOW,
+        require_argument_constraints=require_argument_constraints,
     )
 
 
+def make_argument_constraints(chain, tools_by_hop):
+    envelopes = []
+    for hop, (delegation, tools) in enumerate(zip(chain, tools_by_hop, strict=True)):
+        payload = delegation["payload"]
+        sidecar = {
+            "version": "adae-argument-constraints/1",
+            "delegation_id": payload["id"],
+            "delegation_digest": delegation_digest(delegation),
+            "parent_digest": argument_constraints_digest(envelopes[-1]) if envelopes else None,
+            "hop": hop,
+            "issuer": payload["issuer"],
+            "issuer_key_id": payload["issuer_key_id"],
+            "tools": tools,
+        }
+        envelopes.append(sign_argument_constraints(sidecar, _DELEGATION_PRIVATE_KEYS[payload["issuer_key_id"]]))
+    return tuple(envelopes)
+
+
 def action_request(chain, *, subject="agent:c", action="payment:read", amount_minor=0, currency=None,
-                   proof_override=None, epoch=2, observed_at=None, cnf=None):
+                   proof_override=None, epoch=2, observed_at=None, cnf=None, parameters=None,
+                   argument_constraints_chain=None):
     effective_currency = currency
+    safe_parameters = dict(parameters or {})
     action_claim = {
         "action": action,
         "resource": "account:123",
         "audience": "payments-api",
         "amount_minor": amount_minor,
         "currency": effective_currency,
-        "parameters": {},
+        "parameters": safe_parameters,
     }
     digests = [delegation_digest(envelope) for envelope in chain]
     proof = proof_override if proof_override is not None else create_delegatee_proof(
@@ -268,7 +296,124 @@ def action_request(chain, *, subject="agent:c", action="payment:read", amount_mi
         revocation_epoch=epoch,
         revocation_epoch_observed_at=int((observed_at or NOW).timestamp()) if observed_at is not None or epoch is not None else None,
         delegatee_proof=proof,
+        parameters=safe_parameters,
+        argument_constraints_chain=argument_constraints_chain,
     )
+
+
+@pytest.mark.asyncio
+async def test_signed_argument_constraints_are_enforced_and_recorded_in_action_evidence():
+    chain, root = make_chain()
+    sidecars = make_argument_constraints(
+        chain,
+        [
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 0, "max": 200},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 5, "max": 190},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 10, "max": 180},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+        ],
+    )
+    ledger = FakeLedger(root)
+    request = action_request(
+        chain,
+        amount_minor=125,
+        currency="USD",
+        parameters={"amount": 125, "currency": "USD"},
+        argument_constraints_chain=sidecars,
+    )
+
+    decision = await make_backend(ledger, require_argument_constraints=True).authorize_action(request)
+
+    assert decision.allowed is True
+    assert len(ledger.consume_calls) == 1
+    verification = ledger.consume_calls[0]["verification"]
+    result_json = verification["result_json"]
+    assert result_json["argument_constraints_profile"] == "adae-argument-constraints/1"
+    assert result_json["argument_constraints_chain"] == list(sidecars)
+    assert result_json["argument_constraints_digests"] == [
+        argument_constraints_digest(item) for item in sidecars
+    ]
+    aggregate = sha256_json(list(sidecars))
+    assert result_json["argument_constraints_digest"] == aggregate
+    assert verification["bundle_digest"] == sha256_json({
+        "request_id": request.request_id,
+        "principal_subject": request.principal.subject,
+        "delegation_digest": request.delegation_digest,
+        "action": request.action,
+        "resource": request.resource,
+        "audience": request.audience,
+        "argument_constraints_digest": aggregate,
+    })
+
+
+@pytest.mark.asyncio
+async def test_signed_argument_constraints_deny_out_of_profile_parameters_before_ledger_commit():
+    chain, root = make_chain()
+    sidecars = make_argument_constraints(
+        chain,
+        [
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 0, "max": 200},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 5, "max": 190},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+            {"payment:read": {
+                "amount": {"constraint_type": "range", "min": 10, "max": 180},
+                "currency": {"constraint_type": "exact", "value": "USD"},
+            }},
+        ],
+    )
+    ledger = FakeLedger(root)
+    request = action_request(
+        chain,
+        amount_minor=125,
+        currency="USD",
+        parameters={"amount": 181, "currency": "USD"},
+        argument_constraints_chain=sidecars,
+    )
+
+    decision = await make_backend(ledger).authorize_action(request)
+
+    assert decision.allowed is False
+    assert decision.reason == "argument_constraints_invalid_or_denied"
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_required_argument_constraints_profile_fails_closed_when_sidecar_is_missing():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+
+    decision = await make_backend(ledger, require_argument_constraints=True).authorize_action(
+        action_request(chain)
+    )
+
+    assert decision.allowed is False
+    assert decision.reason == "argument_constraints_profile_required"
+    assert ledger.consume_calls == []
+
+
+def test_backend_rejects_non_boolean_argument_constraint_requirement():
+    _chain, root = make_chain()
+    with pytest.raises(TypeError, match="require_argument_constraints must be boolean"):
+        PostgresMcpAuthorizationBackend(
+            ledger=FakeLedger(root),
+            executor_svid=executor_svid(),
+            executor_svid_audience="adae-mcp-executor",
+            clock=lambda: NOW,
+            require_argument_constraints=1,
+        )
 
 
 @pytest.mark.asyncio

@@ -133,6 +133,52 @@ async def test_server_registers_oauth_protected_adae_tools():
 
 
 @pytest.mark.asyncio
+async def test_mcp_adapter_preserves_optional_argument_constraint_sidecar_chain(monkeypatch):
+    backend = FakeBackend()
+    sidecars = [{"payload": {"test_fixture": True}, "signature": "test-signature"}]
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        access_token(),
+        "adae_authorize_action",
+        {
+            "action": "payment:read",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "argument_constraints_chain": sidecars,
+        },
+    )
+
+    assert result["allowed"] is True
+    assert backend.action_request is not None
+    assert backend.action_request.argument_constraints_chain == tuple(sidecars)
+
+
+@pytest.mark.asyncio
+async def test_mcp_adapter_rejects_sidecar_chain_length_mismatch_before_backend(monkeypatch):
+    backend = FakeBackend()
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        access_token(),
+        "adae_authorize_action",
+        {
+            "action": "payment:read",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "argument_constraints_chain": [],
+        },
+    )
+
+    assert result["allowed"] is False
+    assert result["decision"] == "indeterminate"
+    assert backend.action_request is None
+    assert backend.calls == 0
+
+
+@pytest.mark.asyncio
 async def test_authorize_uses_verified_tenant_and_subject_not_tool_arguments(monkeypatch):
     backend = FakeBackend()
     result = await call_tool(

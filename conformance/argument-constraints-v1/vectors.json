@@ -1,0 +1,213 @@
+{
+  "argument_constraints_chain": [
+    {
+      "payload": {
+        "delegation_digest": "b5b8b465ac4908ae188ad8d02014f92654cb2151b2fbb561c816f32bfda76717",
+        "delegation_id": "vector-root",
+        "hop": 0,
+        "issuer": "org:example",
+        "issuer_key_id": "root-test-key",
+        "parent_digest": null,
+        "tools": {
+          "invoice:create": {
+            "amount_minor": {
+              "constraint_type": "range",
+              "max": 400000,
+              "min": 1
+            },
+            "currency": {
+              "constraint_type": "exact",
+              "value": "USD"
+            },
+            "memo": {
+              "constraint_type": "exact",
+              "optional": true,
+              "value": "invoice"
+            }
+          }
+        },
+        "version": "adae-argument-constraints/1"
+      },
+      "signature": "f6QTJM66fkP5pMA6Nh67i3rUAHalW8U6y0EaWNthM5SvDnK0zLPFyKbn_sZTov658Hdb46-8qA15QsfzR8VoAw"
+    },
+    {
+      "payload": {
+        "delegation_digest": "2ae1c9ae37499b66654a9703c12243623c96061640447bd71debb8fe0060a1e2",
+        "delegation_id": "vector-child",
+        "hop": 1,
+        "issuer": "agent:worker-a",
+        "issuer_key_id": "worker-a-test-key",
+        "parent_digest": "cf0371e8e1448ed2cfcd8e1e62bcaa16841e7b9b932d8a535fc32e1489643eec",
+        "tools": {
+          "invoice:create": {
+            "amount_minor": {
+              "constraint_type": "range",
+              "max": 250000,
+              "min": 100
+            },
+            "currency": {
+              "constraint_type": "exact",
+              "value": "USD"
+            }
+          }
+        },
+        "version": "adae-argument-constraints/1"
+      },
+      "signature": "6ZMcCqLaRFN-BPkSrXyP0CXfKjK8yHns1Elp8pukx45eUhnUoD0QhABwHumtKB7koWMwn8Hvk2uvEihMYihrAA"
+    }
+  ],
+  "base_profile": "adae-delegation/1",
+  "cases": [
+    {
+      "arguments": {
+        "amount_minor": 1000,
+        "currency": "USD"
+      },
+      "expected": "permit",
+      "id": "ACV1-001",
+      "name": "within-terminal-range"
+    },
+    {
+      "arguments": {
+        "amount_minor": 99,
+        "currency": "USD"
+      },
+      "expected": "deny",
+      "id": "ACV1-002",
+      "name": "below-terminal-range"
+    },
+    {
+      "arguments": {
+        "amount_minor": 250001,
+        "currency": "USD"
+      },
+      "expected": "deny",
+      "id": "ACV1-003",
+      "name": "above-terminal-range"
+    },
+    {
+      "arguments": {
+        "amount_minor": 1000,
+        "currency": "EUR"
+      },
+      "expected": "deny",
+      "id": "ACV1-004",
+      "name": "wrong-exact-currency"
+    },
+    {
+      "arguments": {
+        "admin": true,
+        "amount_minor": 1000,
+        "currency": "USD"
+      },
+      "expected": "deny",
+      "id": "ACV1-005",
+      "name": "unknown-argument-closed-world"
+    },
+    {
+      "arguments": {
+        "currency": "USD"
+      },
+      "expected": "deny",
+      "id": "ACV1-006",
+      "name": "missing-required-amount"
+    },
+    {
+      "arguments": {
+        "amount_minor": true,
+        "currency": "USD"
+      },
+      "expected": "deny",
+      "id": "ACV1-007",
+      "name": "boolean-is-not-a-number"
+    }
+  ],
+  "created_for_test_only": true,
+  "delegation_chain": [
+    {
+      "payload": {
+        "actions": [
+          "invoice:create"
+        ],
+        "audience": [
+          "adae-vector-service"
+        ],
+        "currency": "USD",
+        "delegatee": "agent:worker-a",
+        "delegatee_signing_key": {
+          "crv": "Ed25519",
+          "kid": "worker-a-test-key",
+          "kty": "OKP",
+          "x": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA"
+        },
+        "expires_at": 1800003600,
+        "hop": 0,
+        "id": "vector-root",
+        "issuer": "org:example",
+        "issuer_key_id": "root-test-key",
+        "max_calls": 10,
+        "max_hops": 2,
+        "max_spend_minor": 1000000,
+        "not_before": 1799999940,
+        "parent_digest": null,
+        "resources": [
+          "invoice:123",
+          "invoice:456"
+        ],
+        "root_id": "argument-constraints-vector-tree",
+        "version": "adae-delegation/1"
+      },
+      "signature": "WJ33XvinWcNbCatUD6zOjMSSCFzUT94ZRyijy4d2PQDxbXIkGeOxRtm-F5yZv7Esgwh_Zt8tVqAlzvbeEH-sCQ"
+    },
+    {
+      "payload": {
+        "actions": [
+          "invoice:create"
+        ],
+        "audience": [
+          "adae-vector-service"
+        ],
+        "currency": "USD",
+        "delegatee": "agent:worker-b",
+        "delegatee_signing_key": {
+          "crv": "Ed25519",
+          "kid": "worker-b-test-key",
+          "kty": "OKP",
+          "x": "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4"
+        },
+        "expires_at": 1800003600,
+        "hop": 1,
+        "id": "vector-child",
+        "issuer": "agent:worker-a",
+        "issuer_key_id": "worker-a-test-key",
+        "max_calls": 5,
+        "max_hops": 1,
+        "max_spend_minor": 500000,
+        "not_before": 1799999940,
+        "parent_digest": "b5b8b465ac4908ae188ad8d02014f92654cb2151b2fbb561c816f32bfda76717",
+        "resources": [
+          "invoice:123"
+        ],
+        "root_id": "argument-constraints-vector-tree",
+        "version": "adae-delegation/1"
+      },
+      "signature": "QCxyk1LaUffQlLPffl8sRbltKQ9T6l5a0mBB13BcpwiaeEnCSxQfmLYOyLD9wPjtTToBCqDJIxis9GL249BdDw"
+    }
+  ],
+  "expected_audience": "adae-vector-service",
+  "expected_root_issuer": "org:example",
+  "profile": "adae-argument-constraints/1",
+  "required_action": "invoice:create",
+  "required_resource": "invoice:123",
+  "suite": "ADAE Argument Constraints v1",
+  "trusted_root_keys": {
+    "root-test-key": {
+      "crv": "Ed25519",
+      "kid": "root-test-key",
+      "kty": "OKP",
+      "x": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+    }
+  },
+  "vector_set_version": 1,
+  "verification_time_unix": 1800000000
+}

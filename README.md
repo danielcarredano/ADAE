@@ -38,7 +38,7 @@ The [walkthrough](examples/delegation_walkthrough/README.md) uses separate SPIRE
 
 Review one action from ingress to evidence. Check which identity and policy inputs the verifier trusts, where nonce and spend are committed, what revocation can still stop, and what the offline verifier can independently establish.
 
-- **Protocol and interoperability:** [Delegation envelope](docs/protocol-profile-adae-delegation-v1.md), [ledger state machine](docs/ledger-state-machine.md), [conformance suites](CONFORMANCE.md), [experimental Go verifier](interop/go/README.md).
+- **Protocol and interoperability:** [Delegation envelope](docs/protocol-profile-adae-delegation-v1.md), [experimental signed argument-constraint companion](docs/protocol-profile-adae-argument-constraints-v1.md) and [offline vectors](conformance/argument-constraints-v1/vectors.json), [ledger state machine](docs/ledger-state-machine.md), [conformance suites](CONFORMANCE.md), [experimental Go verifier](interop/go/README.md).
 - **Implementation boundaries:** [Identity binding](docs/cross-layer-identity-and-spire-workload-api-v1.md), [execution enforcement](docs/execution-enforcement-v1.md), [witnessed evidence](docs/witnessed-evidence-v1.md), [responsibility binding](docs/responsibility-binding-v1.md).
 - **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/shshhsdans-alt/ADAE/issues).
 

@@ -22,19 +22,16 @@
     "verdict": "PERMIT"
   },
   "J.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.11.b": {
     "verdict": "DENY"
   },
   "J.11.c": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.11.d": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.12": {
     "verdict": "DENY"
@@ -74,160 +71,121 @@
     "verdict": "SKIP"
   },
   "J.15.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.15.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.15.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.15.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.15.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.15.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.16.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.16.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.16.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.16.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.16.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.16.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.16.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.16.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.17.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.17.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.17.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.17.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.17.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.17.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.17.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.17.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.18.1": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.18.2": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.19.1": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.10": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.12": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.13": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.14": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.19.15": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.19.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.19.9": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.2": {
     "verdict": "DENY"
@@ -253,7 +211,7 @@
     "verdict": "SKIP"
   },
   "J.20.14": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.20.15": {
@@ -265,7 +223,7 @@
     "verdict": "SKIP"
   },
   "J.20.17": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.20.2": {
@@ -304,16 +262,13 @@
     "verdict": "DENY"
   },
   "J.21.10": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.12": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.13": {
     "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.",
@@ -352,8 +307,7 @@
     "verdict": "DENY"
   },
   "J.21.22": {
-    "reason": "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.23": {
     "verdict": "PERMIT"
@@ -373,108 +327,82 @@
     "verdict": "DENY"
   },
   "J.21.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.8": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.21.9": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.10": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.12": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.13": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.14": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.15": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.16": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.17": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.18": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.19": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.20": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.21": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.22": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.23": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.22.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.22.9": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.23.1": {
     "verdict": "DENY"
@@ -488,7 +416,7 @@
     "verdict": "SKIP"
   },
   "J.23.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.24.1": {
@@ -557,60 +485,46 @@
     "verdict": "SKIP"
   },
   "J.25.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.25.9": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.10": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.26.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.26.12": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.26.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.26.9": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.27.1": {
     "verdict": "DENY"
@@ -632,8 +546,7 @@
     "verdict": "DENY"
   },
   "J.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.4": {
     "verdict": "DENY"
@@ -749,122 +662,102 @@
     "verdict": "SKIP"
   },
   "J.8.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.8.10": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.8.11": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.8.12": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.8.13": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.8.14": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.8.15": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.8.16": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.17": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.18": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.19": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.8.20": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.21": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.22": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.23": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.24": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.3": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.4": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.5": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.6": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.8.7": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.8.8": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.8.9": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "reason": "This vector is not safely comparable through the signed companion property adapter: it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed authorization_details extraction, or semantics outside the explicitly mapped constraint/attenuation cases. No verdict is inferred from a partial mapping.",
     "verdict": "SKIP"
   },
   "J.9.1": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.9.2": {
-    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   },
   "J.9.3": {
     "verdict": "DENY"
   },
   "J.9.4": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
-    "verdict": "SKIP"
+    "verdict": "PERMIT"
   },
   "J.9.5": {
-    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "reason": "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser.",
     "verdict": "SKIP"
   },
   "J.9.6": {
-    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
-    "verdict": "SKIP"
+    "verdict": "DENY"
   }
 }

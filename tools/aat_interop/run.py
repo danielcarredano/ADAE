@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import platform
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -23,6 +24,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from ada_ledger.argument_constraints import (
+    ARGUMENT_CONSTRAINTS_PROFILE,
+    ArgumentConstraintError,
+    argument_constraints_digest,
+    sign_argument_constraints,
+    verify_argument_constraints_chain,
+)
 from ada_ledger.delegation import (
     DelegationChainError,
     delegation_digest,
@@ -69,11 +77,13 @@ CASE_MAP: dict[str, dict[str, str]] = {
     "J.14": {"scenario": "invalid_root_signature", "property": "root signature integrity", "translation": "One bit of the root Ed25519 signature is flipped."},
     "J.21.1": {"scenario": "root_has_parent_digest", "property": "root has no parent", "translation": "A root envelope with a non-null parent_digest is rejected."},
     "J.21.2": {"scenario": "root_hop_nonzero", "property": "root depth is zero", "translation": "Root hop is changed from zero to one."},
+    "J.21.9": {"scenario": "root_hop_boolean", "property": "hop must be an integer, not a boolean", "translation": "AAT false del_depth is mapped to a boolean ADAE root hop and rejected as non-integer."},
     "J.21.3": {"scenario": "root_private_delegatee_key", "property": "delegated key is public-only", "translation": "Private key material is injected into the delegated public JWK."},
     "J.21.6": {"scenario": "root_issuer_mismatch", "property": "root issuer matches out-of-band trust configuration", "translation": "Root issuer differs from ADAE's configured expected_root_issuer."},
     "J.21.19": {"scenario": "max_depth_boundary", "property": "maximum delegation depth boundary is inclusive", "translation": "ADAE accepts a root whose max_hops is exactly 8."},
     "J.21.20": {"scenario": "empty_root_id", "property": "delegation identifier must be non-empty", "translation": "Empty AAT jti is mapped to an empty ADAE delegation id."},
     "J.21.21": {"scenario": "root_wrong_key_type", "property": "delegated public key type is validated", "translation": "The delegated JWK declares RSA while carrying Ed25519 material."},
+    "J.21.22": {"scenario": "issuer_bound_trust_anchors", "property": "a root issuer and signing key must belong to the same trust anchor", "translation": "A root naming the primary issuer is signed by the secondary key. Verify once per original issuer/key pair and permit only if at least one call accepts."},
     "J.21.23": {"scenario": "second_root_anchor", "property": "alternate trusted root key", "translation": "A root signed by the second configured key is tested with its matching expected issuer."},
     "J.23.1": {"scenario": "empty_chain", "property": "empty delegation chain rejected", "translation": "The empty AAT chain is mapped to an empty ADAE envelope sequence."},
     "J.24.1": {"scenario": "nonstring_root_id", "property": "delegation identifier type validation", "translation": "A non-string AAT jti is mapped to a non-string ADAE id."},
@@ -93,6 +103,25 @@ CASE_MAP: dict[str, dict[str, str]] = {
     "J.27.5": {"scenario": "child_audience_other", "property": "audience restrictions apply at every hop", "translation": "Child narrows an allowed root audience to a different audience, excluding the requested endpoint."},
     "J.27.6": {"scenario": "optional_jwk_member", "property": "JWK extension member handling", "translation": "AAT accepts optional JWK members; ADAE v1 requires exactly kty, crv, kid, and x."},
 }
+
+# These pinned AAT -02 vectors exercise only authorization_details.tools
+# argument predicates, nested operators, malformed maps, or child attenuation.
+# Each is evaluated via freshly signed ADAE companion envelopes. AAT compact
+# JWS, request-PoP and replay behavior are not consumed by this adapter.
+ARGUMENT_CASE_IDS = frozenset(
+    [f"J.15.{i}" for i in range(1, 7)]
+    + [f"J.16.{i}" for i in range(1, 9)]
+    + [f"J.17.{i}" for i in range(1, 9)]
+    + [f"J.18.{i}" for i in range(1, 3)]
+    + [f"J.19.{i}" for i in range(1, 16)]
+    + ["J.21.7", "J.21.11", "J.21.12"]
+    + [f"J.22.{i}" for i in range(1, 24)]
+    + [f"J.26.{i}" for i in range(1, 13)]
+    + [f"J.8.{i}" for i in [1, 2, 3, 4, 5, 6, *range(15, 25)]]
+    + [f"J.9.{i}" for i in [1, 2, 4, 6]]
+    + ["J.11", "J.11.c", "J.11.d", "J.3", "J.21.8", "J.21.10", "J.25.8", "J.25.9"]
+)
+ARGUMENT_CASE_PROPERTY = "signed application argument constraint evaluation and attenuation"
 
 
 def _private(label: str) -> Ed25519PrivateKey:
@@ -241,6 +270,8 @@ def _apply(scenario: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], 
         root["parent_digest"] = "0" * 64; _sign(chain, 0, state["root_signer"])
     elif scenario == "root_hop_nonzero":
         root["hop"] = 1; _sign(chain, 0, state["root_signer"])
+    elif scenario == "root_hop_boolean":
+        root["hop"] = False; _sign(chain, 0, state["root_signer"])
     elif scenario in {"root_private_delegatee_key", "child_private_delegatee_key"}:
         index = 0 if scenario.startswith("root_") else 1
         if index == 1:
@@ -311,17 +342,137 @@ def _apply(scenario: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], 
     return chain, verify_kwargs
 
 
+def _evaluate_trust_anchors(
+    chain: list[dict[str, Any]],
+    anchors: tuple[tuple[str, dict[str, str]], ...],
+    now: int,
+) -> tuple[str, str | None]:
+    reasons = []
+    accepted = False
+    for issuer, jwk in anchors:
+        try:
+            verify_delegation_chain(
+                chain,
+                trusted_root_keys={jwk["kid"]: jwk},
+                expected_root_issuer=issuer,
+                expected_audience=TARGET_AUDIENCE,
+                required_action=TARGET_ACTION,
+                required_resource=TARGET_RESOURCE,
+                now=datetime.fromtimestamp(now, UTC),
+            )
+        except DelegationChainError as exc:
+            reasons.append(f"{issuer}: {exc}")
+        else:
+            accepted = True
+    return ("PERMIT", None) if accepted else ("DENY", "; ".join(reasons))
+
+
+def _evaluate_issuer_binding(now: int) -> tuple[str, str | None]:
+    primary, secondary = "root-primary", "root-secondary"
+    anchors = (
+        (ROOT_ISSUER, _jwk(_private(primary), primary)),
+        (SECOND_ISSUER, _jwk(_private(secondary), secondary)),
+    )
+    chain = _base_chain(
+        now, root_issuer=ROOT_ISSUER, root_signer_label=secondary, root_kid=secondary,
+    )["chain"]
+    return _evaluate_trust_anchors(chain, anchors, now)
+
+
+def _evaluate_argument_case(vector: dict[str, Any], default_now: int) -> tuple[str, str | None]:
+    """Translate an AAT decoded tools map into a signed ADAE companion chain."""
+    tool = vector.get("tool")
+    arguments = vector.get("args")
+    aat_chain = vector.get("chain")
+    if not isinstance(tool, str) or not tool or not isinstance(arguments, dict):
+        raise ValueError("argument-property vector must contain a tool name and JSON argument object")
+    if not isinstance(aat_chain, list) or not 1 <= len(aat_chain) <= 16:
+        raise ValueError("argument-property vector must contain a 1-16 hop AAT claim chain")
+
+    tool_maps: list[Any] = []
+    for index, token in enumerate(aat_chain):
+        claims = token.get("payload") if isinstance(token, dict) else None
+        details = claims.get("authorization_details") if isinstance(claims, dict) else None
+        if not isinstance(details, list):
+            raise TypeError(f"AAT hop {index} has no authorization_details array")
+        entries = [
+            item for item in details
+            if isinstance(item, dict) and item.get("type") == "attenuating_agent_token"
+        ]
+        if len(entries) != 1:
+            raise ValueError(f"AAT hop {index} does not have exactly one AAT authorization-details entry")
+        # Preserve malformed values (array/null/etc.) as signed profile input:
+        # the ADAE verifier, not this adapter, must reject their invalid shape.
+        tool_maps.append(entries[0].get("tools"))
+
+    now = int(vector.get("now", default_now))
+    state = _base_chain(now, length=len(tool_maps), actions=[tool])
+    delegations = state["chain"]
+    verify_delegation_chain(
+        delegations,
+        trusted_root_keys=state["trust"],
+        expected_root_issuer=state["expected_issuer"],
+        expected_audience=TARGET_AUDIENCE,
+        required_action=tool,
+        required_resource=TARGET_RESOURCE,
+        now=datetime.fromtimestamp(now, UTC),
+        max_chain_length=state["max_chain_length"],
+    )
+    sidecars: list[dict[str, Any]] = []
+    parent_digest: str | None = None
+    for hop, (delegation, tools) in enumerate(zip(delegations, tool_maps, strict=True)):
+        payload = delegation["payload"]
+        sidecar_payload = {
+            "version": ARGUMENT_CONSTRAINTS_PROFILE,
+            "delegation_id": payload["id"],
+            "delegation_digest": delegation_digest(delegation),
+            "parent_digest": parent_digest,
+            "hop": hop,
+            "issuer": payload["issuer"],
+            "issuer_key_id": payload["issuer_key_id"],
+            "tools": tools,
+        }
+        signer = state["root_signer"] if hop == 0 else state["holders"][hop - 1]
+        envelope = sign_argument_constraints(sidecar_payload, signer)
+        sidecars.append(envelope)
+        parent_digest = argument_constraints_digest(envelope)
+    try:
+        verify_argument_constraints_chain(
+            delegations, sidecars, trusted_root_keys=state["trust"],
+            tool_name=tool, arguments=arguments,
+        )
+        return "PERMIT", None
+    except ArgumentConstraintError as exc:
+        return "DENY", str(exc)
+
+
 def _skip_reason(vector: dict[str, Any]) -> str:
-    if vector.get("id") == "J.21.22":
-        return "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics."
     text = f"{vector.get('title', '')} {vector.get('description', '')}".lower()
-    if any(x in text for x in ("proof of possession", "pop", "nonce", "replay", "hta", "aat_tool", "holder key")):
+    requires_pop = (
+        any(x in text for x in ("proof of possession", "proof-of-possession", "nonce", "replay", "hta", "aat_tool", "holder key"))
+        or re.search(r"\bpop\b", text)
+    )
+    requires_raw_json = any(
+        x in text
+        for x in (
+            "jcs", "number", "fraction", "exponent", "duplicate member", "repeated member",
+            "repeat a member", "json", "double", "precision", "round trip",
+        )
+    )
+    if requires_pop and requires_raw_json:
+        return "This vector couples AAT proof-of-possession/hta or replay validation with raw JSON/JCS lexical or duplicate-member behavior; this adapter implements neither the AAT PoP flow nor a raw-byte request parser."
+    if requires_pop:
         return "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping."
     if any(x in text for x in ("constraint", "argument", "one_of", "not_one_of", "range", "contains", "subset", "wildcard", "optional", "all:", "any:")):
-        return "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed."
+        return (
+            "This vector is not safely comparable through the signed companion property adapter: "
+            "it requires raw JSON/JCS lexical parsing, duplicate-member handling, malformed "
+            "authorization_details extraction, or semantics outside the explicitly mapped "
+            "constraint/attenuation cases. No verdict is inferred from a partial mapping."
+        )
     if any(x in text for x in ("jws", "jwt", "header", "authorization_details", "alg", "typ", "crit", "compact")):
         return "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope."
-    if any(x in text for x in ("jcs", "number", "fraction", "exponent", "duplicate member", "json")):
+    if requires_raw_json:
         return "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API."
     if any(x in text for x in ("size", "token exceeds", "chain exceeds")):
         return "AAT token/chain wire-size enforcement is not directly comparable to ADAE's configured envelope-count bound in this adapter."
@@ -360,7 +511,7 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
     if suite_hash != EXPECTED_AAT_SUITE_SHA256:
         raise ValueError(f"AAT suite SHA-256 changed: expected {EXPECTED_AAT_SUITE_SHA256}, got {suite_hash}")
     vector_by_id = {v["id"]: v for v in vectors}
-    unknown_map_ids = sorted(set(CASE_MAP) - set(vector_by_id))
+    unknown_map_ids = sorted((set(CASE_MAP) | set(ARGUMENT_CASE_IDS)) - set(vector_by_id))
     if unknown_map_ids:
         raise ValueError(f"adapter map references missing AAT vector IDs: {unknown_map_ids}")
 
@@ -370,31 +521,51 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
         vector_id = vector["id"]
         expected = vector["expected"]["verdict"]
         mapping = CASE_MAP.get(vector_id)
-        if mapping is None:
+        argument_case = vector_id in ARGUMENT_CASE_IDS
+        if mapping is None and not argument_case:
             reason = _skip_reason(vector)
             results[vector_id] = {"verdict": "SKIP", "reason": reason}
             details.append({"id": vector_id, "title": vector.get("title"), "expected": expected,
                             "classification": "SKIP", "reason": reason})
             continue
         now = int(vector.get("now", suite["params"]["now"]))
-        state = _base_chain(now)
-        try:
+        if argument_case:
+            observed, reason = _evaluate_argument_case(vector, int(suite["params"]["now"]))
+        elif mapping["scenario"] == "issuer_bound_trust_anchors":
+            observed, reason = _evaluate_issuer_binding(now)
+        else:
+            state = _base_chain(now)
             chain, kwargs = _apply(mapping["scenario"], state)
-            verify_delegation_chain(chain, **kwargs)
-            observed, reason = "PERMIT", None
-        except DelegationChainError as exc:
-            observed, reason = "DENY", str(exc)
+            try:
+                verify_delegation_chain(chain, **kwargs)
+            except DelegationChainError as exc:
+                observed, reason = "DENY", str(exc)
+            else:
+                observed, reason = "PERMIT", None
         classification = "AGREE" if observed == expected else "MISMATCH"
         results[vector_id] = {"verdict": observed}
-        details.append({
-            "id": vector_id, "title": vector.get("title"), "expected": expected,
-            "observed": observed, "classification": classification,
-            "property": mapping["property"], "scenario": mapping["scenario"],
-            "translation": mapping["translation"], "adae_reason": reason,
-        })
+        if argument_case:
+            details.append({
+                "id": vector_id, "title": vector.get("title"), "expected": expected,
+                "observed": observed, "classification": classification,
+                "property": ARGUMENT_CASE_PROPERTY, "scenario": "signed_companion_argument_constraints",
+                "translation": (
+                    "AAT per-hop authorization_details.tools maps and invocation args are mapped to "
+                    "fresh ADAE signed companion envelopes; the base ADAE delegation chain is "
+                    "verified independently before terminal argument predicates and attenuation."
+                ),
+                "adae_reason": reason,
+            })
+        else:
+            details.append({
+                "id": vector_id, "title": vector.get("title"), "expected": expected,
+                "observed": observed, "classification": classification,
+                "property": mapping["property"], "scenario": mapping["scenario"],
+                "translation": mapping["translation"], "adae_reason": reason,
+            })
 
     counts = Counter(d["classification"] for d in details)
-    mapped = len(CASE_MAP)
+    mapped = len(CASE_MAP) + len(ARGUMENT_CASE_IDS)
     mismatches = [d for d in details if d["classification"] == "MISMATCH"]
     skipped = [d for d in details if d["classification"] == "SKIP"]
     report = {
@@ -417,7 +588,7 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
         "runtime": {"python": platform.python_version(), "cryptography": _package_version("cryptography")},
         "implementation_language": "Python",
         "license": "Apache-2.0",
-        "adapter_mode": "manual property-level mappings to synthetic ADAE envelopes; AAT JWS bytes are not passed to ADAE",
+        "adapter_mode": "manual property-level mappings to synthetic ADAE delegation envelopes and signed argument-constraint companion chains; AAT JWS bytes are not passed to ADAE",
         "totals": {
             "vectors": len(vectors), "mapped": mapped,
             "agree": counts.get("AGREE", 0), "mismatch": counts.get("MISMATCH", 0),
@@ -428,11 +599,13 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
         "skip_reason_counts": dict(Counter(d["reason"] for d in skipped)),
         "scope_and_limitations": [
             "This is a property-level adapter, not an AAT/JWS verifier and not a claim of full AAT interoperability.",
-            "Only vector IDs with an explicit mapping in CASE_MAP are evaluated; all others are SKIP with a reason.",
+            "Only vector IDs explicitly listed in CASE_MAP or ARGUMENT_CASE_IDS are evaluated; all others are SKIP with a reason.",
+            "The explicitly listed argument-property mappings manually translate pinned AAT authorization_details.tools maps and request args into fresh ADAE signed companion envelopes. They evaluate ADAE companion predicates and attenuation; they do not verify AAT compact JWS bytes, unrelated JWT claims, JOSE headers, PoP JWTs, nonce semantics, or replay-cache behavior.",
+            "Raw JSON/JCS numeric-lexeme admissibility and duplicate-member parsing are not tested by this decoded-object property adapter and remain SKIP.",
             "Mapped cases use deterministic synthetic Ed25519 keys and freshly generated ADAE envelopes; no customer keys, identity provider, SPIRE deployment, or external side effect is used.",
             "The AAT compare utility compares verdicts only. Property-level results intentionally omit AAT Section 8 step numbers.",
-            "ADAE v1 uses a closed payload/JWK field set, while AAT explicitly accepts unknown non-critical claims and optional JWK members; these are intentional profile differences in this comparison.",
-            "The AAT multi-trust-anchor issuer-binding vector J.21.22 is SKIP: ADAE's current verifier accepts one expected_root_issuer per call and does not model one trust-anchor list with a distinct issuer bound to each key. The adapter does not misconfigure one issuer across another issuer's key merely to force a verdict.",
+            "ADAE delegation v1 uses a closed payload/JWK field set, while AAT explicitly accepts unknown non-critical claims and optional JWK members; these remain intentional profile differences in this comparison.",
+            "J.21.22 evaluates each issuer and its bound key separately, permitting only if at least one issuer/key pair accepts.",
             "Do not silently change ADAE's normative profile based on a mismatch; first decide whether each profile difference is desired and document it.",
         ],
     }

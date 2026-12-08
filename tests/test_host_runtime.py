@@ -178,7 +178,12 @@ def test_environment_config_requires_core_host_settings_and_hides_database_url()
     }
     config = ProductionHostConfig.from_env(env)
     assert config.db_pool_min == 2
+    assert config.require_argument_constraints is False
     assert "password" not in repr(config)
+    enabled_config = ProductionHostConfig.from_env({**env, "ADAE_REQUIRE_ARGUMENT_CONSTRAINTS": "true"})
+    assert enabled_config.require_argument_constraints is True
+    with pytest.raises(HostIntegrationError, match="ADAE_REQUIRE_ARGUMENT_CONSTRAINTS must be true or false"):
+        ProductionHostConfig.from_env({**env, "ADAE_REQUIRE_ARGUMENT_CONSTRAINTS": "sometimes"})
     with pytest.raises(HostIntegrationError, match="missing required"):
         ProductionHostConfig.from_env({})
 
@@ -256,7 +261,7 @@ async def test_runtime_fails_closed_when_receipt_signer_is_missing():
     with pytest.raises(HostIntegrationError, match="durable Ed25519 receipt signer"):
         await create_production_runtime(
         attestation=FakeAttestation(),
-            config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+            config=local_config(require_argument_constraints=True), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
             token_verifier=FakeVerifier(), ledger_factory=TrackingLedger,
         )
     assert ledger_instances == []
@@ -269,13 +274,14 @@ async def test_runtime_composes_host_and_closes_ledger_after_success():
 
     runtime = await create_production_runtime(
         attestation=FakeAttestation(),
-        config=local_config(), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
+        config=local_config(require_argument_constraints=True), svid_provider=FakeSvidProvider(), adapters=[FakeAdapter()],
         database_password_provider=database_password_provider,
         receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
     )
     assert runtime.schema_report["postgres_version_num"] == 170000
     assert runtime.ledger.init_kwargs["password_provider"] is database_password_provider
     assert runtime.authorization_backend.consumer_id == SPIFFE_ID
+    assert runtime.authorization_backend.require_argument_constraints is True
     assert runtime.execution_gateway.executor_id == SPIFFE_ID
     assert runtime.app is runtime.app
     await runtime.close()

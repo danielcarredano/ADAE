@@ -33,8 +33,14 @@ AAT Section 8 step numbers are not reported because the ADAE envelope is a diffe
 
 The mapped set covers root trust/issuer handling, signature integrity, parent-key authorization, exact parent-digest linkage, contiguous hop/depth limits, temporal attenuation, audience/action attenuation, duplicate identifiers, and selected structural/JWK validation properties.
 
-The current ADAE envelope does not define AAT's JOSE headers, `authorization_details`, general-purpose nested argument-constraint algebra (`all`, `any`, `one_of`, `range`, `contains`, `subset`, etc.), or AAT PoP JWT `hta` processing. Those cases are skipped unless a separate integration-level mapping is added.
+<!-- coderabbit-ai-generated:v1 -->
 
-Some mapped differences are intentional or profile-level: ADAE v1 uses a closed payload/JWK field set, forbids principal cycles/self-delegation, and its root verifier currently takes a global `expected_root_issuer` alongside a root-key map rather than binding an issuer separately to each root key. Do not silently change the normative profile based on a mismatch; first decide whether the profile boundary is desired and document it.
+<!-- coderabbit-ai-generated-section:v1:50c426c7fe048a581a13a4f000de47996385ff14b9d0b6595e9425fc99b1922d -->
+
+The experimental signed companion profile maps selected argument constraint cases. AAT JOSE/JWS, proof of possession, nonce, replay, and raw serialization behaviors remain outside the mapped scope. J.21.22 checks a root against each original issuer/key pair separately; the overall result is PERMIT if either call accepts.
+
+The adapter and comparator return exit status 1 for the documented verdict differences. Translation and adapter errors fail the run instead of being counted as verifier denials.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 All keys and identities in the fixtures are deterministic synthetic test data. The adapter performs no network calls, live SPIRE operations, customer database access, or external side effects.

@@ -1,5 +1,14 @@
 """Agent Delegation Attestation Engine: trust and evidence adapters."""
 
+from .argument_constraints import (
+    ARGUMENT_CONSTRAINTS_PROFILE,
+    MAX_ARGUMENT_BYTES,
+    MAX_ARGUMENT_CONSTRAINT_DEPTH,
+    ArgumentConstraintError,
+    argument_constraints_digest,
+    sign_argument_constraints,
+    verify_argument_constraints_chain,
+)
 from .aws_kms import KmsEd25519Signer, KmsKeyConfigurationError
 from .aws_rds import RdsIamConfigurationError, RdsIamDatabasePasswordProvider
 from .binding import (
@@ -191,15 +200,19 @@ __all__ = [
     "ADAE_HTTP_COVERED_COMPONENTS",
     "ADAE_HTTP_SIGNATURE_LABEL",
     "ADAE_HTTP_SIGNATURE_TAG",
+    "ARGUMENT_CONSTRAINTS_PROFILE",
     "DELEGATEE_PROOF_PROFILE",
     "DELEGATEE_PROOF_TYP",
     "INTEROP_SCENARIOS",
+    "MAX_ARGUMENT_BYTES",
+    "MAX_ARGUMENT_CONSTRAINT_DEPTH",
     "SUBJECT_DELEGATION",
     "SUBJECT_KEY",
     "SUBJECT_PRINCIPAL",
     "AWSBedrockAgentCoreAdapter",
     "AcceptanceRequest",
     "AembitAdapter",
+    "ArgumentConstraintError",
     "CanonicalizationError",
     "CloudOperationReferenceExecutor",
     "CloudflareTrustCoordinator",
@@ -296,6 +309,7 @@ __all__ = [
     "Witness",
     "X509CrlFileError",
     "approval_digest",
+    "argument_constraints_digest",
     "assert_revocation_event_claims",
     "build_consistency_proof",
     "build_inclusion_proof",
@@ -324,6 +338,7 @@ __all__ = [
     "scenario_matrix_as_dict",
     "sha256_json",
     "sha256_json_text",
+    "sign_argument_constraints",
     "sign_delegation",
     "sign_http_message",
     "sign_jws",
@@ -331,6 +346,7 @@ __all__ = [
     "sign_responsibility_record",
     "trust_anchor_subject_digest",
     "unique_digests",
+    "verify_argument_constraints_chain",
     "verify_checkpoint",
     "verify_checkpoint_transition",
     "verify_consistency_proof",
