@@ -1,0 +1,1797 @@
+[
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.1",
+    "observed": "PERMIT",
+    "property": "valid root delegation",
+    "scenario": "valid_root",
+    "title": "Minimal valid root token, single-token chain",
+    "translation": "AAT root holder authorization is represented by one trusted ADAE root envelope."
+  },
+  {
+    "adae_reason": "delegation id is repeated within the chain",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.2",
+    "observed": "DENY",
+    "property": "per-chain token identifier uniqueness",
+    "scenario": "duplicate_id",
+    "title": "Duplicate jti in chain (cycle detection, step 2c)",
+    "translation": "AAT duplicate jti is mapped to ADAE duplicate delegation id; failure ordering is not compared."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Valid 3-level chain"
+  },
+  {
+    "adae_reason": "delegation signature verification failed",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.4",
+    "observed": "DENY",
+    "property": "parent-authorized child signing key",
+    "scenario": "forged_child_signer",
+    "title": "I1 violation: derived token signed by a key that does not hold the parent",
+    "translation": "Child signature is made by a key other than the key named by its parent."
+  },
+  {
+    "adae_reason": "delegation signature verification failed",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.4.b",
+    "observed": "DENY",
+    "property": "parent-authorized child signing key",
+    "scenario": "forged_child_signer",
+    "title": "I1 violation: iss claims the parent holder but signature is the Attacker's",
+    "translation": "Child retains the parent-authorized issuer/key id but its signature is made by an attacker key; failure ordering is not compared."
+  },
+  {
+    "adae_reason": "child issuer is not the preceding delegatee",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.4.c",
+    "observed": "DENY",
+    "property": "child issuer equals parent delegatee",
+    "scenario": "child_issuer_mismatch",
+    "title": "I1 violation: signature verifies, iss is not the parent holder thumbprint",
+    "translation": "Child is signed by the parent key but names a different issuer principal."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.5",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Expired root token"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.6.1",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP without aat_aud, enforcement point requires audience"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.6.2",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP aat_aud does not identify this enforcement point"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.6.3",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP without aat_aud, enforcement point does not require audience"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.6.4",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP aat_aud mismatch is fatal even without an audience policy"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.6.5",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Nonce required, PoP omits nonce"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.6.6",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Nonce required, PoP carries the issued nonce"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.6.7",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Nonce required, PoP carries a nonce this enforcement point did not issue"
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.6.8",
+    "observed": "PERMIT",
+    "property": "audience includes enforcement point",
+    "scenario": "valid_root",
+    "title": "Root aud names this enforcement point",
+    "translation": "The expected audience is a member of the root audience set."
+  },
+  {
+    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.6.9",
+    "observed": "DENY",
+    "property": "root audience mismatch",
+    "scenario": "root_audience_other",
+    "title": "Root aud names another enforcement point",
+    "translation": "The required audience is absent from the root audience set."
+  },
+  {
+    "adae_reason": "audience must be a non-empty string array",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.6.10",
+    "observed": "DENY",
+    "property": "audience required",
+    "scenario": "empty_audience",
+    "title": "Chain audience required, no token carries aud",
+    "translation": "An empty audience set is invalid in ADAE v1."
+  },
+  {
+    "adae_reason": "audience must be a non-empty string array",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.6.11",
+    "observed": "DENY",
+    "property": "audience member type validation",
+    "scenario": "mixed_audience",
+    "title": "Chain audience array contains a non-string value",
+    "translation": "A non-string audience member is rejected by ADAE's string-set validator."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.1",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP JWT missing typ"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.2",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "AAT presented where a PoP is expected (type confusion)"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.3",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "AAT with typ aat-pop+jwt in the chain"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.4",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "AAT missing typ"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.5",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "AAT with the deprecated polymorphic alg EdDSA"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.6",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "crit lists a header parameter the enforcement point does not understand"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.7",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Derived token missing typ"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.8",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Derived token with the deprecated polymorphic alg EdDSA"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.9",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Derived token crit lists a parameter the enforcement point does not understand"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.10",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP JWT with the deprecated polymorphic alg EdDSA"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.11",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP JWT crit lists a parameter the enforcement point does not understand"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.7.12",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Unrecognized header parameters are ignored"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.7.13",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "A header jwk on an AAT is ignored"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.7.14",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "A header jwk on the PoP JWT is ignored"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.7.15",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "crit is an empty array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Empty parent map: derived introduces constraint keys (step 4p2)"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Empty tool map at the leaf: extra arguments are permitted"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Unknown constraint_type is fail-closed at the leaf"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Flatten all to a bare range is rejected even when the range is narrower"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Unknown constraint_type on a tool that is not invoked"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Malformed range (min greater than max)"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Argument number that does not survive the JCS round trip"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Argument above 2^53 that survives the JCS round trip"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.9",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Constraint literal that does not survive the JCS round trip"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.10",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Argument whose double is exact but whose JCS form is another number"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Argument whose double is inexact but whose JCS form is the same number"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.12",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Argument written with an exponent"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.13",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Argument with a fraction"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.14",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Argument with more precision than a double holds"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.8.15",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Constraint tree exactly MAX_CONSTRAINT_DEPTH deep"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.16",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Constraint tree one level deeper than MAX_CONSTRAINT_DEPTH"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.17",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of with an empty values array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.18",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "exact whose value is an array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.19",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "not_one_of whose excluded is a string"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.20",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range whose bound is a string"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.21",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range with min_inclusive but no min"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.22",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range inclusivity flag that is a string"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.23",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "optional that is a string"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.8.24",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Malformed constraint in a derived token, on a tool that is not invoked"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.9.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Closed-world: unconstrained extra argument"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.9.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Closed-world: constrained argument absent"
+  },
+  {
+    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.9.3",
+    "observed": "DENY",
+    "property": "leaf action remains within every ancestor scope",
+    "scenario": "child_action_missing",
+    "title": "Tool dropped at L2 cannot be invoked",
+    "translation": "The leaf omits the requested action, so the request is not authorized."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.9.4",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Prefix presentation of a valid chain"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.9.5",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Invocation arguments repeat a member name"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.9.6",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "A tool named only by a scope claim in a derived token"
+  },
+  {
+    "adae_reason": "hop values must be contiguous and start at zero",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.10",
+    "observed": "DENY",
+    "property": "contiguous delegation depth",
+    "scenario": "depth_skip",
+    "title": "I2 violation: del_depth skips a level",
+    "translation": "A child hop index skips the immediately preceding depth."
+  },
+  {
+    "adae_reason": "child increases parent hop ceiling",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.10.b",
+    "observed": "DENY",
+    "property": "maximum delegation depth cannot increase",
+    "scenario": "child_hops_raised",
+    "title": "I2 violation: del_max_depth raised above parent",
+    "translation": "Child raises max_hops above the parent's ceiling."
+  },
+  {
+    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.10.c",
+    "observed": "DENY",
+    "property": "terminal delegation cannot be extended",
+    "scenario": "terminal_parent",
+    "title": "I2 violation: derivation from a terminal token",
+    "translation": "An intermediate envelope at max_hops 1 cannot authorize hop 2, even though the root ceiling is also 1."
+  },
+  {
+    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.10.d",
+    "observed": "DENY",
+    "property": "delegation ceiling cannot be below current hop",
+    "scenario": "child_hops_below_current",
+    "title": "I2 violation: derived del_max_depth below its del_depth",
+    "translation": "The child is at hop 1 but sets max_hops to 0."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.10.e",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "I2 violation: depth skips a level and then repeats"
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.10.f",
+    "observed": "PERMIT",
+    "property": "maximum supported delegation depth boundary",
+    "scenario": "max_depth_boundary",
+    "title": "Chain at MAX_DELEGATION_DEPTH",
+    "translation": "A root plus eight derivations is checked against ADAE's 16-envelope configured bound and hop ceiling 8."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "I4 violation: one_of widened"
+  },
+  {
+    "adae_reason": "child actions escalate parent authority",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.11.b",
+    "observed": "DENY",
+    "property": "action scope cannot widen",
+    "scenario": "child_action_widen",
+    "title": "I4 violation: tool not present in parent",
+    "translation": "The child adds an action absent from its parent while retaining the requested action."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.11.c",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "I4 violation: constraint key dropped from a closed-world map"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.11.d",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "I4 violation: one_of relaxed to wildcard"
+  },
+  {
+    "adae_reason": "child does not bind the exact preceding parent",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.12",
+    "observed": "DENY",
+    "property": "child binds exact complete signed parent",
+    "scenario": "parent_digest_mismatch",
+    "title": "I5 violation: par_hash over a different parent",
+    "translation": "Child parent_digest is replaced with a digest for another parent."
+  },
+  {
+    "adae_reason": "child does not bind the exact preceding parent",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.12.b",
+    "observed": "DENY",
+    "property": "child binds exact complete signed parent",
+    "scenario": "parent_digest_mismatch",
+    "title": "I5 violation: par_hash over the payload segment only",
+    "translation": "A payload-only/wrong parent digest is represented by a non-matching complete-envelope digest."
+  },
+  {
+    "adae_reason": "child validity exceeds parent validity",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.13",
+    "observed": "DENY",
+    "property": "child expiry cannot exceed parent expiry",
+    "scenario": "child_expiry_widen",
+    "title": "I3 violation: derived exp beyond parent exp",
+    "translation": "Child expires later than its parent."
+  },
+  {
+    "adae_reason": "child validity exceeds parent validity",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.13.b",
+    "observed": "DENY",
+    "property": "child validity cannot begin before parent validity",
+    "scenario": "child_nbf_widen",
+    "title": "I3 violation: derived iat earlier than parent iat",
+    "translation": "Child not_before is earlier than parent not_before."
+  },
+  {
+    "adae_reason": "delegation is outside its validity interval",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.13.c",
+    "observed": "DENY",
+    "property": "expired child delegation is rejected",
+    "scenario": "child_expired",
+    "title": "I3 violation: derived token expired while its parent is valid",
+    "translation": "Child expires at now while the parent remains valid."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.13.d",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "I3 violation: derived iat beyond MAX_IAT_SKEW"
+  },
+  {
+    "adae_reason": "delegation is outside its validity interval",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.13.e",
+    "observed": "DENY",
+    "property": "delegation validity window must be non-empty",
+    "scenario": "child_empty_window",
+    "title": "I3 violation: derived exp equal to its iat",
+    "translation": "Child not_before equals expires_at."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.13.f",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Every inclusive lifetime bound at its limit"
+  },
+  {
+    "adae_reason": "delegation signature verification failed",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.14",
+    "observed": "DENY",
+    "property": "root signature integrity",
+    "scenario": "invalid_root_signature",
+    "title": "Invalid signature: one bit flipped in the root signature",
+    "translation": "One bit of the root Ed25519 signature is flipped."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.14.b",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "alg: none rejected unconditionally"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.14.c",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Header-supplied key is not used"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.15.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: derived adds a clause"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.15.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: derived drops a parent clause"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.15.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: one derived clause covers two parent clauses"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.15.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: one exact covers two parent wildcards"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.15.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: a derived clause fails subsumption"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.15.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all: leaf check evaluates every clause"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.16.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: derived removes alternatives"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.16.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: derived adds an alternative"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.16.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: empty derived any"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.16.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: leaf check accepts a listed alternative"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.16.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: leaf check rejects a removed alternative"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.16.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: cross-type clause subsumption"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.16.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: one parent clause split into two derived clauses"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.16.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "any: derived clause covered only by the union of parent clauses"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.17.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "not_one_of: derived adds an exclusion"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.17.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "not_one_of: derived drops an exclusion"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.17.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "contains: derived adds a required element"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.17.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "contains: derived drops a required element"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.17.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "subset: derived shrinks the allowed set"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.17.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "subset: derived adds an allowed element"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.17.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range: exclusive derived bound at the same min is tighter"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.17.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range: inclusive derived bound under an exclusive parent widens"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.18.1",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "derived all under parent any is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.18.2",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "nested all[any[...]]: derived removes an alternative"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.1",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "exact under any is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "not_one_of under one_of is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of to exact with a value outside the set"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "exact under not_one_of is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of under not_one_of is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of under exact is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of under range is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.19.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range to exact inside the range"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.9",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range to exact outside the range"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.10",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "exact to a different exact"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range: derived min below the parent's"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.12",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range: derived drops a bound the parent has"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.13",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range: inclusive derived max under an exclusive parent max"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.19.14",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A wildcard parent subsumes every core type"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.19.15",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived empty map under a closed parent"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.1",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP signed by the wrong holder key"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.2",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP aat_id references a different token"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.3",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Leaf exact rejects invocation args before PoP hta is compared"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.4",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP iat outside the clock window"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.5",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP hta does not match invocation args"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.6",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP aat_tool does not match the invocation tool"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.7",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP replayed on a sibling leaf with the same jti"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.8",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP without hta"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.20.9",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Tracked PoP jti accepted for the first time"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.10",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Tracked PoP jti replay is denied"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.11",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Rejected PoP is not entered in the replay cache"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.12",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP hta repeats a member with different values"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.13",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP jti is an empty string"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.14",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP iat written with a fraction"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.15",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP iat beyond the clock window in the future"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.20.16",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP iat in the future, inside the clock window"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.20.17",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "PoP hta number that does not survive the JCS round trip"
+  },
+  {
+    "adae_reason": "root parent_digest must be null",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.1",
+    "observed": "DENY",
+    "property": "root has no parent",
+    "scenario": "root_has_parent_digest",
+    "title": "Root token carries par_hash",
+    "translation": "A root envelope with a non-null parent_digest is rejected."
+  },
+  {
+    "adae_reason": "hop values must be contiguous and start at zero",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.2",
+    "observed": "DENY",
+    "property": "root depth is zero",
+    "scenario": "root_hop_nonzero",
+    "title": "Root token del_depth is not 0",
+    "translation": "Root hop is changed from zero to one."
+  },
+  {
+    "adae_reason": "public JWK must contain exactly kty, crv, kid, and x",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.3",
+    "observed": "DENY",
+    "property": "delegated key is public-only",
+    "scenario": "root_private_delegatee_key",
+    "title": "cnf.jwk contains private key material",
+    "translation": "Private key material is injected into the delegated public JWK."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.4",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root iat is more than MAX_IAT_SKEW in the future"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.5",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root lifetime exceeds MAX_TOKEN_LIFETIME"
+  },
+  {
+    "adae_reason": "root issuer does not match trusted root principal",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.6",
+    "observed": "DENY",
+    "property": "root issuer matches out-of-band trust configuration",
+    "scenario": "root_issuer_mismatch",
+    "title": "Root iss does not match the verifying trust anchor",
+    "translation": "Root issuer differs from ADAE's configured expected_root_issuer."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Root carries an empty all constraint"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.8",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "AAT entry without a tools member"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.9",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root del_depth is false rather than the integer 0"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.10",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A tools value that is not a constraint-map object"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "all whose constraints member is not an array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.12",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range with an undefined member"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.13",
+    "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.",
+    "title": "Root exp written with an exponent"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.14",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root exp equal to its iat"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.15",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root del_max_depth above MAX_DELEGATION_DEPTH"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.16",
+    "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.",
+    "title": "Root del_max_depth written with a fraction"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.17",
+    "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.",
+    "title": "Root del_max_depth written with an exponent"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.18",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root without del_max_depth"
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.21.19",
+    "observed": "PERMIT",
+    "property": "maximum delegation depth boundary is inclusive",
+    "scenario": "max_depth_boundary",
+    "title": "Root del_max_depth equal to MAX_DELEGATION_DEPTH",
+    "translation": "ADAE accepts a root whose max_hops is exactly 8."
+  },
+  {
+    "adae_reason": "id must be a non-empty string",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.20",
+    "observed": "DENY",
+    "property": "delegation identifier must be non-empty",
+    "scenario": "empty_root_id",
+    "title": "Root jti is an empty string",
+    "translation": "Empty AAT jti is mapped to an empty ADAE delegation id."
+  },
+  {
+    "adae_reason": "signing key must be an Ed25519 OKP JWK",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.21.21",
+    "observed": "DENY",
+    "property": "delegated public key type is validated",
+    "scenario": "root_wrong_key_type",
+    "title": "Root cnf.jwk has a key type inconsistent with Ed25519",
+    "translation": "The delegated JWK declares RSA while carrying Ed25519 material."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.21.22",
+    "reason": "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics.",
+    "title": "Root iss names another trust anchor's issuer"
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.21.23",
+    "observed": "PERMIT",
+    "property": "alternate trusted root key",
+    "scenario": "second_root_anchor",
+    "title": "Root signed by the second trust anchor's key",
+    "translation": "A root signed by the second configured key is tested with its matching expected issuer."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Optional arguments may be omitted"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A present optional argument is constrained"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A present optional argument that violates its constraint"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "The * entry admits an unnamed argument"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A required argument is still required"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Without *, an unnamed argument is rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token makes an optional argument required"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token makes a required argument optional"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.9",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token omits an optional argument, which forbids it"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.10",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token omits an optional argument; invocation without it"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token omits a required argument"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.12",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token constrains an argument the parent admitted via *"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.13",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token constrains an argument the parent admitted via *; value allowed"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.14",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token adds * when the parent has none"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.15",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token names an argument the parent neither names nor admits"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.16",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token omits an optional argument but keeps *"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.17",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Empty parent map is equivalent to *"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.18",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "optional inside all is not well-formed"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.19",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A * entry that is not a wildcard is not well-formed"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.20",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token names a new optional argument under the parent's *"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.22.21",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token drops *"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.22",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived token drops *; unnamed argument rejected"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.22.23",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "A * entry carrying optional is not well-formed"
+  },
+  {
+    "adae_reason": "chain must be a non-empty sequence",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.23.1",
+    "observed": "DENY",
+    "property": "empty delegation chain rejected",
+    "scenario": "empty_chain",
+    "title": "Empty chain",
+    "translation": "The empty AAT chain is mapped to an empty ADAE envelope sequence."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.23.2",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Token exceeds MAX_TOKEN_SIZE"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.23.3",
+    "reason": "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.",
+    "title": "Chain exceeds MAX_CHAIN_SIZE"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.23.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Signed claims object contains a duplicate member name"
+  },
+  {
+    "adae_reason": "id must be a non-empty string",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.1",
+    "observed": "DENY",
+    "property": "delegation identifier type validation",
+    "scenario": "nonstring_root_id",
+    "title": "A jti that is not a string",
+    "translation": "A non-string AAT jti is mapped to a non-string ADAE id."
+  },
+  {
+    "adae_reason": "id must be a non-empty string",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.2",
+    "observed": "DENY",
+    "property": "delegation identifier must be non-empty",
+    "scenario": "empty_child_id",
+    "title": "Intermediate token jti is an empty string",
+    "translation": "The intermediate AAT jti is mapped to an empty ADAE child id."
+  },
+  {
+    "adae_reason": "public JWK must contain exactly kty, crv, kid, and x",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.3",
+    "observed": "DENY",
+    "property": "delegated key is public-only",
+    "scenario": "child_private_delegatee_key",
+    "title": "Derived cnf.jwk contains private key material",
+    "translation": "Private key material is injected into the child's delegated public JWK."
+  },
+  {
+    "adae_reason": "hop values must be contiguous and start at zero",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.4",
+    "observed": "DENY",
+    "property": "hop is an integer",
+    "scenario": "fractional_child_hop",
+    "title": "Derived del_depth written with a fraction",
+    "translation": "Fractional AAT del_depth is mapped to a floating-point ADAE hop."
+  },
+  {
+    "adae_reason": "hop values must be contiguous and start at zero",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.5",
+    "observed": "DENY",
+    "property": "hop is an integer",
+    "scenario": "exponent_child_hop",
+    "title": "Derived del_depth written with an exponent",
+    "translation": "Exponent-encoded AAT depth is mapped to a non-integer JSON float in ADAE."
+  },
+  {
+    "adae_reason": "not_before must be a non-negative integer",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.6",
+    "observed": "DENY",
+    "property": "time bounds are integers",
+    "scenario": "fractional_child_nbf",
+    "title": "Derived iat with a fraction",
+    "translation": "Fractional AAT iat is mapped to a floating-point ADAE not_before."
+  },
+  {
+    "adae_reason": "delegation payload has missing or unknown fields",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.7",
+    "observed": "DENY",
+    "property": "child issuer field required",
+    "scenario": "missing_child_issuer",
+    "title": "Derived token without iss",
+    "translation": "The derived token's missing iss is mapped to a missing ADAE issuer field."
+  },
+  {
+    "adae_reason": "delegation payload has missing or unknown fields",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.8",
+    "observed": "DENY",
+    "property": "parent link field required",
+    "scenario": "missing_child_parent_digest",
+    "title": "Derived token without par_hash",
+    "translation": "The derived token's missing par_hash is mapped to a missing ADAE parent_digest field."
+  },
+  {
+    "adae_reason": "actions contains duplicate values",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.9",
+    "observed": "DENY",
+    "property": "action scope is a duplicate-free set",
+    "scenario": "duplicate_child_actions",
+    "title": "Derived token repeats a tool identifier",
+    "translation": "Repeated AAT tool identifiers are mapped to duplicate ADAE action identifiers."
+  },
+  {
+    "adae_reason": "signing key must be an Ed25519 OKP JWK",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.10",
+    "observed": "DENY",
+    "property": "delegated key curve is validated",
+    "scenario": "child_wrong_curve",
+    "title": "Derived cnf.jwk has the wrong curve",
+    "translation": "The child delegated JWK uses an unsupported curve."
+  },
+  {
+    "adae_reason": "invalid base64url value",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.24.11",
+    "observed": "DENY",
+    "property": "delegated public key length is validated",
+    "scenario": "child_short_key",
+    "title": "Derived cnf.jwk has a short public-key value",
+    "translation": "The child delegated JWK has a truncated public-key value."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.25.1",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Root with an entry of another type alongside its AAT entry"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.2",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "A tool granted only by an entry of another type"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.3",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Leaf whose only entry has another type"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.4",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Intermediate token with no AAT entry"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.5",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Leaf with no AAT entry"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.6",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Intermediate token with two AAT entries"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.7",
+    "reason": "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.",
+    "title": "Root with two AAT entries"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Derived tools value that is an array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.9",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "Root tools value that is an empty array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.25.10",
+    "reason": "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.",
+    "title": "Derived authorization_details that is an object"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.1",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "one_of rejects a value outside the set"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.2",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "not_one_of rejects an excluded value"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.3",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "contains rejects an array missing a required element"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.4",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "contains rejects a value that is not an array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.5",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "subset rejects an element outside the allowed set"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.6",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "subset rejects a value that is not an array"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.7",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range rejects a value that is not a number"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.8",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range rejects its exclusive min"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "DENY",
+    "id": "J.26.9",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range rejects its exclusive max"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.26.10",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "range accepts its inclusive bounds"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.26.11",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "contains compares as sets"
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.26.12",
+    "reason": "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.",
+    "title": "subset compares as sets"
+  },
+  {
+    "adae_reason": "delegation payload has missing or unknown fields",
+    "classification": "MISMATCH",
+    "expected": "PERMIT",
+    "id": "J.27.1",
+    "observed": "DENY",
+    "property": "unknown extension claim handling",
+    "scenario": "unknown_claim",
+    "title": "Unrecognized claims are ignored",
+    "translation": "AAT permits unknown claims; ADAE's v1 closed payload field set rejects an unknown member."
+  },
+  {
+    "classification": "SKIP",
+    "expected": "PERMIT",
+    "id": "J.27.2",
+    "reason": "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.",
+    "title": "Payloads that are not JCS"
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.27.3",
+    "observed": "PERMIT",
+    "property": "derivation with the same holder key",
+    "scenario": "same_holder_key",
+    "title": "Derivation to the same holder key",
+    "translation": "Child is issued by the parent-authorized principal and delegates the same holder public key onward to a different principal; ADAE does not require a fresh key for each hop."
+  },
+  {
+    "adae_reason": null,
+    "classification": "AGREE",
+    "expected": "PERMIT",
+    "id": "J.27.4",
+    "observed": "PERMIT",
+    "property": "audience is a set",
+    "scenario": "multi_audience_root",
+    "title": "Root aud is an array that includes this enforcement point",
+    "translation": "A root audience array containing the enforcement point maps to an ADAE audience set."
+  },
+  {
+    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "classification": "AGREE",
+    "expected": "DENY",
+    "id": "J.27.5",
+    "observed": "DENY",
+    "property": "audience restrictions apply at every hop",
+    "scenario": "child_audience_other",
+    "title": "Derived token aud names another enforcement point",
+    "translation": "Child narrows an allowed root audience to a different audience, excluding the requested endpoint."
+  },
+  {
+    "adae_reason": "public JWK must contain exactly kty, crv, kid, and x",
+    "classification": "MISMATCH",
+    "expected": "PERMIT",
+    "id": "J.27.6",
+    "observed": "DENY",
+    "property": "JWK extension member handling",
+    "scenario": "optional_jwk_member",
+    "title": "Holder JWK with optional members",
+    "translation": "AAT accepts optional JWK members; ADAE v1 requires exactly kty, crv, kid, and x."
+  }
+]
