@@ -54,3 +54,8 @@ def test_adapter_synthetic_time_is_utc_aware():
     chain, kwargs = _apply("valid_root", state)
     assert kwargs["now"] == datetime.fromtimestamp(NOW, UTC)
     assert verify_delegation_chain(chain, **kwargs) == ("adae-node-0",)
+
+
+def test_terminal_parent_rejects_a_child_that_raises_its_depth_ceiling():
+    with pytest.raises(DelegationChainError, match="child increases parent hop ceiling"):
+        verify_scenario("terminal_parent")
