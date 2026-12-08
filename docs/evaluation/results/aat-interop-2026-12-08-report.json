@@ -1,0 +1,77 @@
+{
+  "aat_expected_verdict_counts": {
+    "DENY": 175,
+    "PERMIT": 54
+  },
+  "aat_spec": "draft-niyikiza-oauth-attenuating-agent-tokens-02",
+  "aat_suite_expected_sha256": "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b",
+  "aat_suite_file": "aat-jws-vectors.json",
+  "aat_suite_sha256": "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b",
+  "aat_suite_vector_count": 229,
+  "adae_evaluation_commit": "8558644e7fad7e4efe4d7cd536fbc7421b67de0652820b340f0345a6105e54e0",
+  "adae_package_version": "0.21.2a1",
+  "adae_profile": "adae-delegation/1",
+  "adae_verifier_source_revision": "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b",
+  "adae_worktree_dirty": false,
+  "adapter_mode": "manual property-level mappings to synthetic ADAE envelopes; AAT JWS bytes are not passed to ADAE",
+  "adapter_source_sha256": "04d48325f194f4008b04f56839c8c079fe4d2460cf7c2c644859118d42018254",
+  "created_at_utc": "2026-12-08T09:39:53.775367+00:00",
+  "evaluation": "ADAE v1 property-level comparison against Tenuo AAT JWS vectors",
+  "implementation_language": "Python",
+  "license": "Apache-2.0",
+  "mismatches": [
+    {
+      "adae_reason": "delegation payload has missing or unknown fields",
+      "classification": "MISMATCH",
+      "expected": "PERMIT",
+      "id": "J.27.1",
+      "observed": "DENY",
+      "property": "unknown extension claim handling",
+      "scenario": "unknown_claim",
+      "title": "Unrecognized claims are ignored",
+      "translation": "AAT permits unknown claims; ADAE's v1 closed payload field set rejects an unknown member."
+    },
+    {
+      "adae_reason": "public JWK must contain exactly kty, crv, kid, and x",
+      "classification": "MISMATCH",
+      "expected": "PERMIT",
+      "id": "J.27.6",
+      "observed": "DENY",
+      "property": "JWK extension member handling",
+      "scenario": "optional_jwk_member",
+      "title": "Holder JWK with optional members",
+      "translation": "AAT accepts optional JWK members; ADAE v1 requires exactly kty, crv, kid, and x."
+    }
+  ],
+  "report_version": "1.0",
+  "runtime": {
+    "cryptography": "51.0.1",
+    "python": "3.11.18"
+  },
+  "scope_and_limitations": [
+    "This is a property-level adapter, not an AAT/JWS verifier and not a claim of full AAT interoperability.",
+    "Only vector IDs with an explicit mapping in CASE_MAP are evaluated; all others are SKIP with a reason.",
+    "Mapped cases use deterministic synthetic Ed25519 keys and freshly generated ADAE envelopes; no customer keys, identity provider, SPIRE deployment, or external side effect is used.",
+    "The AAT compare utility compares verdicts only. Property-level results intentionally omit AAT Section 8 step numbers.",
+    "ADAE v1 uses a closed payload/JWK field set, while AAT explicitly accepts unknown non-critical claims and optional JWK members; these are intentional profile differences in this comparison.",
+    "The AAT multi-trust-anchor issuer-binding vector J.21.22 is SKIP: ADAE's current verifier accepts one expected_root_issuer per call and does not model one trust-anchor list with a distinct issuer bound to each key. The adapter does not misconfigure one issuer across another issuer's key merely to force a verdict.",
+    "Do not silently change ADAE's normative profile based on a mismatch; first decide whether each profile difference is desired and document it."
+  ],
+  "skip_reason_counts": {
+    "AAT proof-of-possession JWT, nonce, or replay-cache behavior is outside this envelope-only adapter; it needs a separate request-path integration mapping.": 37,
+    "AAT's nested tool-argument constraint algebra has no direct representation in ADAE delegation v1; no equivalent result is claimed.": 104,
+    "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics.": 1,
+    "No semantically faithful ADAE v1 mapping is defined for this vector yet; it is explicitly skipped rather than inferred.": 18,
+    "This vector tests AAT JOSE/JWS serialization or header processing, not a property shared with ADAE's signed JSON envelope.": 17,
+    "This vector tests raw JSON/JCS parsing or numeric-lexeme behavior that is not exercised by ADAE's already-parsed envelope API.": 4
+  },
+  "tenuo_repository_revision": "c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac",
+  "totals": {
+    "agree": 46,
+    "coverage_percent": 20.96,
+    "mapped": 48,
+    "mismatch": 2,
+    "skipped": 181,
+    "vectors": 229
+  }
+}
