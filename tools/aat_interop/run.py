@@ -31,6 +31,7 @@ from ada_ledger.argument_constraints import (
     sign_argument_constraints,
     verify_argument_constraints_chain,
 )
+from ada_ledger.canonical_json import sha256_json
 from ada_ledger.delegation import (
     DelegationChainError,
     delegation_digest,
@@ -39,6 +40,7 @@ from ada_ledger.delegation import (
 )
 
 ADAE_BASE_REVISION = "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b"
+AAT_REPOSITORY_REVISION = "c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac"
 ADAE_PROFILE = "adae-delegation/1"
 ADAE_VERSION = "0.21.2a1"
 AAT_SPEC = "draft-niyikiza-oauth-attenuating-agent-tokens-02"
@@ -64,12 +66,12 @@ CASE_MAP: dict[str, dict[str, str]] = {
     "J.9.3": {"scenario": "child_action_missing", "property": "leaf action remains within every ancestor scope", "translation": "The leaf omits the requested action, so the request is not authorized."},
     "J.10": {"scenario": "depth_skip", "property": "contiguous delegation depth", "translation": "A child hop index skips the immediately preceding depth."},
     "J.10.b": {"scenario": "child_hops_raised", "property": "maximum delegation depth cannot increase", "translation": "Child raises max_hops above the parent's ceiling."},
-    "J.10.c": {"scenario": "terminal_parent", "property": "terminal delegation cannot be extended", "translation": "An intermediate envelope at max_hops 1 cannot authorize hop 2, even though the root ceiling is also 1."},
+    "J.10.c": {"scenario": "terminal_parent", "property": "terminal delegation cannot be extended", "translation": "The root ceiling is max_hops 2, but the intermediate envelope narrows its ceiling to max_hops 1 and cannot authorize hop 2."},
     "J.10.d": {"scenario": "child_hops_below_current", "property": "delegation ceiling cannot be below current hop", "translation": "The child is at hop 1 but sets max_hops to 0."},
     "J.10.f": {"scenario": "max_depth_boundary", "property": "maximum supported delegation depth boundary", "translation": "A root plus eight derivations is checked against ADAE's 16-envelope configured bound and hop ceiling 8."},
     "J.11.b": {"scenario": "child_action_widen", "property": "action scope cannot widen", "translation": "The child adds an action absent from its parent while retaining the requested action."},
     "J.12": {"scenario": "parent_digest_mismatch", "property": "child binds exact complete signed parent", "translation": "Child parent_digest is replaced with a digest for another parent."},
-    "J.12.b": {"scenario": "parent_digest_mismatch", "property": "child binds exact complete signed parent", "translation": "A payload-only/wrong parent digest is represented by a non-matching complete-envelope digest."},
+    "J.12.b": {"scenario": "payload_only_parent_digest", "property": "child binds exact complete signed parent envelope", "translation": "Child parent_digest is set to the canonical digest of the parent payload only, then the child is correctly re-signed."},
     "J.13": {"scenario": "child_expiry_widen", "property": "child expiry cannot exceed parent expiry", "translation": "Child expires later than its parent."},
     "J.13.b": {"scenario": "child_nbf_widen", "property": "child validity cannot begin before parent validity", "translation": "Child not_before is earlier than parent not_before."},
     "J.13.c": {"scenario": "child_expired", "property": "expired child delegation is rejected", "translation": "Child expires at now while the parent remains valid."},
@@ -90,7 +92,6 @@ CASE_MAP: dict[str, dict[str, str]] = {
     "J.24.2": {"scenario": "empty_child_id", "property": "delegation identifier must be non-empty", "translation": "The intermediate AAT jti is mapped to an empty ADAE child id."},
     "J.24.3": {"scenario": "child_private_delegatee_key", "property": "delegated key is public-only", "translation": "Private key material is injected into the child's delegated public JWK."},
     "J.24.4": {"scenario": "fractional_child_hop", "property": "hop is an integer", "translation": "Fractional AAT del_depth is mapped to a floating-point ADAE hop."},
-    "J.24.5": {"scenario": "exponent_child_hop", "property": "hop is an integer", "translation": "Exponent-encoded AAT depth is mapped to a non-integer JSON float in ADAE."},
     "J.24.6": {"scenario": "fractional_child_nbf", "property": "time bounds are integers", "translation": "Fractional AAT iat is mapped to a floating-point ADAE not_before."},
     "J.24.7": {"scenario": "missing_child_issuer", "property": "child issuer field required", "translation": "The derived token's missing iss is mapped to a missing ADAE issuer field."},
     "J.24.8": {"scenario": "missing_child_parent_digest", "property": "parent link field required", "translation": "The derived token's missing par_hash is mapped to a missing ADAE parent_digest field."},
@@ -247,9 +248,13 @@ def _apply(scenario: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], 
     elif scenario == "child_action_widen":
         state = _base_chain(state["now"], length=2, actions=[TARGET_ACTION]); chain = state["chain"]
         chain[1]["payload"]["actions"] = [TARGET_ACTION, "tool:delete_file"]; _sign(chain, 1, state["holders"][0]); verify_kwargs.update(trusted_root_keys=state["trust"])
-    elif scenario in {"parent_digest_mismatch"}:
+    elif scenario == "parent_digest_mismatch":
         state = _base_chain(state["now"], length=2); chain = state["chain"]
         chain[1]["payload"]["parent_digest"] = "0" * 64; _sign(chain, 1, state["holders"][0]); verify_kwargs.update(trusted_root_keys=state["trust"])
+    elif scenario == "payload_only_parent_digest":
+        state = _base_chain(state["now"], length=2); chain = state["chain"]
+        chain[1]["payload"]["parent_digest"] = sha256_json(chain[0]["payload"])
+        _sign(chain, 1, state["holders"][0]); verify_kwargs.update(trusted_root_keys=state["trust"])
     elif scenario == "child_expiry_widen":
         state = _base_chain(state["now"], length=2); chain = state["chain"]
         chain[1]["payload"]["expires_at"] = chain[0]["payload"]["expires_at"] + 3600; _sign(chain, 1, state["holders"][0]); verify_kwargs.update(trusted_root_keys=state["trust"])
@@ -367,16 +372,26 @@ def _evaluate_trust_anchors(
     return ("PERMIT", None) if accepted else ("DENY", "; ".join(reasons))
 
 
-def _evaluate_issuer_binding(now: int) -> tuple[str, str | None]:
+def _evaluate_trust_anchors_case(now: int, *, root_issuer: str) -> tuple[str, str | None]:
     primary, secondary = "root-primary", "root-secondary"
     anchors = (
         (ROOT_ISSUER, _jwk(_private(primary), primary)),
         (SECOND_ISSUER, _jwk(_private(secondary), secondary)),
     )
     chain = _base_chain(
-        now, root_issuer=ROOT_ISSUER, root_signer_label=secondary, root_kid=secondary,
+        now, root_issuer=root_issuer, root_signer_label=secondary, root_kid=secondary,
     )["chain"]
     return _evaluate_trust_anchors(chain, anchors, now)
+
+
+def _evaluate_issuer_binding(now: int) -> tuple[str, str | None]:
+    # Negative control: issuer says primary, signature belongs to secondary.
+    return _evaluate_trust_anchors_case(now, root_issuer=ROOT_ISSUER)
+
+
+def _evaluate_second_root_anchor(now: int) -> tuple[str, str | None]:
+    # Positive control: the first configured pair rejects, the second accepts.
+    return _evaluate_trust_anchors_case(now, root_issuer=SECOND_ISSUER)
 
 
 def _evaluate_argument_case(vector: dict[str, Any], default_now: int) -> tuple[str, str | None]:
@@ -448,6 +463,8 @@ def _evaluate_argument_case(vector: dict[str, Any], default_now: int) -> tuple[s
 
 def _skip_reason(vector: dict[str, Any]) -> str:
     text = f"{vector.get('title', '')} {vector.get('description', '')}".lower()
+    if vector.get("id") == "J.24.5":
+        return "This vector distinguishes exponent notation in raw AAT JSON; a decoded-object adapter cannot observe the original numeric lexeme, so this wire-format case is explicitly skipped."
     requires_pop = (
         any(x in text for x in ("proof of possession", "proof-of-possession", "nonce", "replay", "hta", "aat_tool", "holder key"))
         or re.search(r"\bpop\b", text)
@@ -533,6 +550,8 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
             observed, reason = _evaluate_argument_case(vector, int(suite["params"]["now"]))
         elif mapping["scenario"] == "issuer_bound_trust_anchors":
             observed, reason = _evaluate_issuer_binding(now)
+        elif mapping["scenario"] == "second_root_anchor":
+            observed, reason = _evaluate_second_root_anchor(now)
         else:
             state = _base_chain(now)
             chain, kwargs = _apply(mapping["scenario"], state)
@@ -578,10 +597,11 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
         "aat_suite_expected_sha256": EXPECTED_AAT_SUITE_SHA256,
         "aat_suite_vector_count": len(vectors),
         "aat_expected_verdict_counts": dict(Counter(v["expected"]["verdict"] for v in vectors)),
-        "tenuo_repository_revision": _git_revision_for(suite_path),
+        "tenuo_repository_revision": AAT_REPOSITORY_REVISION,
         "adae_profile": ADAE_PROFILE,
         "adae_package_version": ADAE_VERSION,
-        "adae_verifier_source_revision": ADAE_BASE_REVISION,
+        "adae_verifier_source_revision": _git_revision(),
+        "adae_base_revision": ADAE_BASE_REVISION,
         "adae_evaluation_commit": _git_revision(),
         "adae_worktree_dirty": _git_worktree_dirty(),
         "adapter_source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -615,12 +635,6 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
     (out_dir / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return report
 
-
-def _git_revision_for(path: Path) -> str | None:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path.parent, text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
 
 
 def main() -> int:

@@ -413,3 +413,20 @@ def test_companion_chain_length_and_encoded_size_are_bounded():
             tool_name="tool",
             arguments={},
         )
+
+
+
+def test_integral_float_hop_matches_json_schema_integer_semantics():
+    chain, root_jwk, signers = _fixture()
+    sidecars = _sidecar_chain(
+        chain, signers, [_rules(0, 100), _rules(10, 90), _rules(20, 80)]
+    )
+    root_payload = dict(sidecars[0]["payload"])
+    root_payload["hop"] = 0.0
+    sidecars[0] = sign_argument_constraints(root_payload, signers[0])
+    for index in range(1, len(sidecars)):
+        payload = dict(sidecars[index]["payload"])
+        payload["parent_digest"] = argument_constraints_digest(sidecars[index - 1])
+        sidecars[index] = sign_argument_constraints(payload, signers[index])
+
+    assert _verify(chain, sidecars, root_jwk, {"amount": 30, "currency": "USD"})

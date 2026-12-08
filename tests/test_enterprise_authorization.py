@@ -17,7 +17,7 @@ from ada_ledger.binding import (
     VerifiedTransportIdentityBinding,
     create_delegatee_proof,
 )
-from ada_ledger.canonical_json import sha256_json
+from ada_ledger.canonical_json import canonicalize_json, parse_json_strict, sha256_json
 from ada_ledger.delegation import delegation_digest, sign_delegation
 from ada_ledger.enterprise_authorization import PostgresMcpAuthorizationBackend
 from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
@@ -337,7 +337,8 @@ async def test_signed_argument_constraints_are_enforced_and_recorded_in_action_e
     verification = ledger.consume_calls[0]["verification"]
     result_json = verification["result_json"]
     assert result_json["argument_constraints_profile"] == "adae-argument-constraints/1"
-    assert result_json["argument_constraints_chain"] == list(sidecars)
+    assert result_json["argument_constraints_chain_jcs"] == canonicalize_json(list(sidecars)).decode("utf-8")
+    assert parse_json_strict(result_json["argument_constraints_chain_jcs"].encode("utf-8")) == list(sidecars)
     assert result_json["argument_constraints_digests"] == [
         argument_constraints_digest(item) for item in sidecars
     ]
@@ -897,3 +898,44 @@ async def test_revoked_intermediate_key_denies_descendant_without_revoking_envel
     decision = await make_backend(ledger).authorize_action(action_request(chain))
     assert not decision.allowed
     assert not ledger.consume_calls
+
+
+
+@pytest.mark.asyncio
+async def test_signed_constraint_evidence_preserves_nul_inside_jcs_text_for_jsonb():
+    chain, root = make_chain()
+    sidecars = make_argument_constraints(
+        chain,
+        [
+            {"payment:read": {"memo": {"constraint_type": "not_one_of", "excluded": ["\x00"], "optional": True}}},
+            {"payment:read": {"memo": {"constraint_type": "not_one_of", "excluded": ["\x00"], "optional": True}}},
+            {"payment:read": {"memo": {"constraint_type": "not_one_of", "excluded": ["\x00"], "optional": True}}},
+        ],
+    )
+    ledger = FakeLedger(root)
+    request = action_request(chain, argument_constraints_chain=sidecars)
+
+    decision = await make_backend(ledger).authorize_action(request)
+
+    assert decision.allowed is True
+    stored = ledger.consume_calls[0]["verification"]["result_json"]["argument_constraints_chain_jcs"]
+    assert r"\u0000" in stored
+    assert parse_json_strict(stored.encode("utf-8")) == list(sidecars)
+
+
+@pytest.mark.asyncio
+async def test_noncanonical_companion_input_returns_denial_without_hashing_it_again():
+    chain, root = make_chain()
+    invalid_chain = [
+        {"payload": {"non_finite": float("nan")}, "signature": "invalid"}
+        for _ in chain
+    ]
+    ledger = FakeLedger(root)
+    request = action_request(chain, argument_constraints_chain=invalid_chain)
+
+    decision = await make_backend(ledger).authorize_action(request)
+
+    assert decision.allowed is False
+    assert decision.reason == "argument_constraints_invalid_or_denied"
+    assert decision.evidence_digest
+    assert ledger.consume_calls == []

@@ -14,6 +14,7 @@ from tools.aat_interop.run import (
     _base_chain,
     _evaluate_argument_case,
     _evaluate_issuer_binding,
+    _evaluate_second_root_anchor,
     _evaluate_trust_anchors,
 )
 
@@ -54,8 +55,10 @@ def test_adversarial_shared_properties_are_denied(scenario: str):
 
 
 def test_current_adapter_scope_is_explicit_and_unique():
-    assert len(CASE_MAP) == 50
+    assert len(CASE_MAP) == 49
     assert CASE_MAP["J.21.22"]["scenario"] == "issuer_bound_trust_anchors"
+    assert CASE_MAP["J.12.b"]["scenario"] == "payload_only_parent_digest"
+    assert "J.24.5" not in CASE_MAP
     assert len(CASE_MAP) == len(set(CASE_MAP))
     assert len(ARGUMENT_CASE_IDS) == 105
     assert not (set(CASE_MAP) & ARGUMENT_CASE_IDS)
@@ -156,3 +159,8 @@ def test_issuer_binding_accepts_a_root_bound_to_either_configured_anchor():
     )
     for state in (primary, secondary):
         assert _evaluate_trust_anchors(state["chain"], anchors, NOW) == ("PERMIT", None)
+
+
+
+def test_second_trust_anchor_positive_control_uses_the_ordered_anchor_evaluator():
+    assert _evaluate_second_root_anchor(NOW) == ("PERMIT", None)

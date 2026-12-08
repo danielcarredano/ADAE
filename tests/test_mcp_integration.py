@@ -51,6 +51,8 @@ def access_token(*, scopes: list[str] | None = None, subject: str = "user:42") -
 
 
 class FakeBackend:
+    supports_argument_constraints = False
+
     def __init__(self) -> None:
         self.action_request: McpActionRequest | None = None
         self.revocation_request: McpRevocationRequest | None = None
@@ -135,6 +137,7 @@ async def test_server_registers_oauth_protected_adae_tools():
 @pytest.mark.asyncio
 async def test_mcp_adapter_preserves_optional_argument_constraint_sidecar_chain(monkeypatch):
     backend = FakeBackend()
+    backend.supports_argument_constraints = True
     sidecars = [{"payload": {"test_fixture": True}, "signature": "test-signature"}]
     result = await call_tool(
         monkeypatch,
@@ -153,6 +156,32 @@ async def test_mcp_adapter_preserves_optional_argument_constraint_sidecar_chain(
     assert result["allowed"] is True
     assert backend.action_request is not None
     assert backend.action_request.argument_constraints_chain == tuple(sidecars)
+
+
+
+
+@pytest.mark.asyncio
+async def test_mcp_adapter_fails_closed_when_backend_does_not_advertise_constraint_enforcement(monkeypatch):
+    backend = FakeBackend()
+    sidecars = [{"payload": {"test_fixture": True}, "signature": "test-signature"}]
+    result = await call_tool(
+        monkeypatch,
+        make_server(backend),
+        access_token(),
+        "adae_authorize_action",
+        {
+            "action": "payment:read",
+            "resource": "account:123",
+            "audience": "payments-api",
+            "delegation_chain": CHAIN,
+            "argument_constraints_chain": sidecars,
+        },
+    )
+
+    assert result["allowed"] is False
+    assert result["decision"] == "indeterminate"
+    assert backend.action_request is None
+    assert backend.calls == 0
 
 
 @pytest.mark.asyncio

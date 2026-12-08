@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 from ada_ledger.argument_constraints import verify_argument_constraints_chain
+from ada_ledger.canonical_json import parse_json_strict
 from ada_ledger.delegation import verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +12,7 @@ VECTORS = ROOT / "conformance" / "argument-constraints-v1" / "vectors.json"
 
 
 def test_published_argument_constraint_vectors_match_expected_outcomes():
-    corpus = json.loads(VECTORS.read_text(encoding="utf-8"))
+    corpus = parse_json_strict(VECTORS.read_bytes())
     chain = corpus["delegation_chain"]
     sidecars = corpus["argument_constraints_chain"]
     trust = corpus["trusted_root_keys"]

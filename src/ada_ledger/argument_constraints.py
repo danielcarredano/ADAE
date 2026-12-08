@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -241,13 +242,9 @@ def _check_constraint(constraint: Mapping[str, Any], value: Any) -> bool:
     if kind == "not_one_of":
         return not _contains_value(constraint["excluded"], value)
     if kind == "contains":
-        return isinstance(value, list) and all(
-            _contains_value(value, item) for item in constraint["required"]
-        )
+        return isinstance(value, list) and _set(constraint["required"]).issubset(_set(value))
     if kind == "subset":
-        return isinstance(value, list) and all(
-            _contains_value(constraint["allowed"], item) for item in value
-        )
+        return isinstance(value, list) and _set(value).issubset(_set(constraint["allowed"]))
     if kind == "range":
         if not _is_number(value):
             return False
@@ -511,13 +508,17 @@ def verify_argument_constraints_chain(
             raise ArgumentConstraintError(
                 "argument-constraint sidecar does not bind its exact preceding parent"
             )
-        if (
-            isinstance(payload["hop"], bool)
-            or payload["hop"] != index
-            or not isinstance(payload["hop"], int)
-        ):
+        hop = payload["hop"]
+        integral_hop = (
+            not isinstance(hop, bool)
+            and (
+                isinstance(hop, int)
+                or (isinstance(hop, float) and math.isfinite(hop) and hop.is_integer())
+            )
+        )
+        if not integral_hop or hop != index:
             raise ArgumentConstraintError(
-                "argument-constraint hop values must be contiguous and start at zero"
+                "argument-constraint hop values must be contiguous integers starting at zero"
             )
         if payload["issuer"] != delegation_payload.get("issuer"):
             raise ArgumentConstraintError(

@@ -108,6 +108,45 @@ async def test_svid_provider_rejects_wrong_spiffe_subject_and_wrong_audience():
         await wrong_audience.get_verified_svid()
 
 
+
+
+def test_production_host_config_preserves_legacy_positional_argument_order():
+    config = ProductionHostConfig(
+        "postgresql://postgres:postgres@localhost:5432/adae_test?sslmode=disable",
+        "http://localhost:9000/issuer",
+        "http://localhost:9000/jwks",
+        "http://localhost:8765/mcp",
+        "http://localhost:9000/issuer",
+        TRUST_DOMAIN,
+        SPIFFE_ID,
+        AUDIENCE,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        "organization_id",
+        "azp",
+        "scp",
+        ("RS256",),
+        1,
+        10,
+        3,
+        False,
+        True,
+        require_argument_constraints=True,
+    )
+
+    assert config.tenant_claim == "organization_id"
+    assert config.client_id_claim == "azp"
+    assert config.scope_claim == "scp"
+    assert config.require_cross_layer_binding is False
+    assert config.require_argument_constraints is True
+    config.validate()
+
+
 def test_file_svid_source_requires_private_regular_token_file(tmp_path: Path):
     token_path = tmp_path / "svid.jwt"
     bundle_path = tmp_path / "bundle.json"

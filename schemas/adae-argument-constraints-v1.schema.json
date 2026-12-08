@@ -27,7 +27,9 @@
         "signature": {
           "description": "Canonical unpadded base64url encoding of a 64-byte Ed25519 signature over RFC 8785 JCS(payload).",
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+          "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$",
+          "minLength": 86,
+          "maxLength": 86
         }
       }
     },
@@ -102,7 +104,7 @@
         "$ref": "#/$defs/constraint"
       },
       "patternProperties": {
-        "^\\*$": {
+        "^\\*(?![\\s\\S])": {
           "allOf": [
             {
               "$ref": "#/$defs/constraint"
@@ -828,7 +830,9 @@
     },
     "digest": {
       "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64
     }
   }
 }
