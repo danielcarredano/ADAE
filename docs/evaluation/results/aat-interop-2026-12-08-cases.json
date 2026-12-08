@@ -503,7 +503,7 @@
     "translation": "Child raises max_hops above the parent's ceiling."
   },
   {
-    "adae_reason": "delegation does not authorize this hop, audience, or action",
+    "adae_reason": "child increases parent hop ceiling",
     "classification": "AGREE",
     "expected": "DENY",
     "id": "J.10.c",
