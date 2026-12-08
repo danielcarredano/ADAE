@@ -205,9 +205,9 @@ def _apply(scenario: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], 
         state = _base_chain(state["now"], length=2, max_hops=3); chain = state["chain"]
         chain[1]["payload"]["max_hops"] = 4; _sign(chain, 1, state["holders"][0]); verify_kwargs.update(trusted_root_keys=state["trust"])
     elif scenario == "terminal_parent":
-        state = _base_chain(state["now"], length=3, max_hops=1); chain = state["chain"]
+        state = _base_chain(state["now"], length=3, max_hops=2); chain = state["chain"]
         chain[1]["payload"]["max_hops"] = 1; _sign(chain, 1, state["holders"][0])
-        chain[2]["payload"]["parent_digest"] = delegation_digest(chain[1]); chain[2]["payload"]["max_hops"] = 1
+        chain[2]["payload"]["parent_digest"] = delegation_digest(chain[1]); chain[2]["payload"]["max_hops"] = 2
         _sign(chain, 2, state["holders"][1]); verify_kwargs.update(trusted_root_keys=state["trust"])
     elif scenario == "child_hops_below_current":
         state = _base_chain(state["now"], length=2); chain = state["chain"]
