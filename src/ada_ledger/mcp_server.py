@@ -119,6 +119,7 @@ class McpActionRequest:
     revocation_epoch_observed_at: int | None = None
     delegatee_proof: str | None = None
     liability_statements: tuple[str, ...] = ()
+    argument_constraints_chain: tuple[Mapping[str, Any], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +247,8 @@ class McpAuthorizationBackend(Protocol):
     Implementations MUST verify the complete delegation chain against server-managed
     trust roots, enforce current policy and budgets, check revocation/freshness, and
     linearize the action reservation through the tenant-scoped ledger transaction.
+    When an argument-constraint companion chain is supplied, the backend MUST verify
+    every signed hop and enforce its terminal argument map before action reservation.
     Caller-supplied roots, tenant IDs, executor identities, or policy overrides are
     deliberately absent from these request types.
     """
@@ -345,6 +348,23 @@ def _validated_action_parameters(parameters: Mapping[str, Any]) -> dict[str, Any
     if len(encoded) > 64 * 1024:
         raise ValueError("action parameters exceed the 64 KiB tool boundary limit")
     return copied
+
+
+def _validated_argument_constraints_chain(
+    chain: Sequence[Mapping[str, Any]] | None,
+) -> tuple[Mapping[str, Any], ...] | None:
+    if chain is None:
+        return None
+    if isinstance(chain, (str, bytes)) or not isinstance(chain, Sequence):
+        raise TypeError("argument_constraints_chain must be an array of signed companion envelopes")
+    if not 1 <= len(chain) <= _MAX_CHAIN_LENGTH:
+        raise ValueError(f"argument_constraints_chain must contain between 1 and {_MAX_CHAIN_LENGTH} envelopes")
+    if any(not isinstance(item, Mapping) for item in chain):
+        raise ValueError("every argument-constraint envelope must be an object")
+    encoded = canonicalize_json(list(chain))
+    if len(encoded) > _MAX_CHAIN_BYTES:
+        raise ValueError("argument_constraints_chain exceeds the 256 KiB MCP integration limit")
+    return tuple(copy.deepcopy(dict(item)) for item in chain)
 
 
 def _validated_chain(chain: Sequence[Mapping[str, Any]]) -> tuple[tuple[Mapping[str, Any], ...], str]:
@@ -488,6 +508,7 @@ def create_adae_mcp_server(
         revocation_epoch_observed_at: int | None = None,
         delegatee_proof: str | None = None,
         liability_statements: list[str] | None = None,
+        argument_constraints_chain: list[dict[str, Any]] | None = None,
     ) -> dict[str, object]:
         """Authorize one exact action against a signed delegation chain and live revocation state."""
         principal = _principal_from_token(get_access_token(), resource_server_url=resource_value)
@@ -528,6 +549,9 @@ def create_adae_mcp_server(
             else:
                 safe_liability_statements = tuple(liability_statements)
             chain, chain_digest = _validated_chain(delegation_chain)
+            safe_argument_constraints_chain = _validated_argument_constraints_chain(argument_constraints_chain)
+            if safe_argument_constraints_chain is not None and len(safe_argument_constraints_chain) != len(chain):
+                raise ValueError("argument_constraints_chain must contain one envelope per delegation hop")
             identity_binding = None
             delegation_binding = None
             if require_cross_layer_binding:
@@ -551,6 +575,7 @@ def create_adae_mcp_server(
                 revocation_epoch_observed_at=revocation_epoch_observed_at,
                 delegatee_proof=delegatee_proof,
                 liability_statements=safe_liability_statements,
+                argument_constraints_chain=safe_argument_constraints_chain,
             )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):

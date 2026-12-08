@@ -1,0 +1,834 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adae:schemas:argument-constraints-v1",
+  "title": "ADAE Signed Argument Constraints v1 (adae-argument-constraints/1)",
+  "description": "A one-to-one signed companion chain for an already verified adae-delegation/1 chain. This schema checks structure only. Signature verification, exact hop binding, constraint semantics and attenuation are defined in docs/protocol-profile-adae-argument-constraints-v1.md.",
+  "$ref": "#/$defs/chain",
+  "$defs": {
+    "chain": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/envelope"
+      }
+    },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payload",
+        "signature"
+      ],
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/payload"
+        },
+        "signature": {
+          "description": "Canonical unpadded base64url encoding of a 64-byte Ed25519 signature over RFC 8785 JCS(payload).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "delegation_id",
+        "delegation_digest",
+        "parent_digest",
+        "hop",
+        "issuer",
+        "issuer_key_id",
+        "tools"
+      ],
+      "properties": {
+        "version": {
+          "const": "adae-argument-constraints/1"
+        },
+        "delegation_id": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "delegation_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "parent_digest": {
+          "description": "Null on the root sidecar; otherwise SHA-256 over the complete immediately preceding signed sidecar envelope.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/digest"
+            }
+          ]
+        },
+        "hop": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "issuer": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "issuer_key_id": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "tools": {
+          "type": "object",
+          "description": "Keys are exact ADAE action/tool names. Each value maps argument names to signed constraints. An empty argument map admits any argument names for that tool.",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/argumentMap"
+          }
+        }
+      }
+    },
+    "argumentMap": {
+      "type": "object",
+      "description": "Named argument constraints. An empty object or a '*' wildcard entry admits otherwise unnamed arguments. Required names are present unless optional is true.",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/constraint"
+      },
+      "patternProperties": {
+        "^\\*$": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/constraint"
+            },
+            {
+              "properties": {
+                "constraint_type": {
+                  "const": "wildcard"
+                }
+              },
+              "required": [
+                "constraint_type"
+              ]
+            },
+            {
+              "not": {
+                "required": [
+                  "optional"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "constraint": {
+      "type": "object",
+      "required": [
+        "constraint_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "constraint_type": {
+          "enum": [
+            "wildcard",
+            "exact",
+            "one_of",
+            "not_one_of",
+            "contains",
+            "subset",
+            "range",
+            "all",
+            "any"
+          ]
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "Only legal on a top-level named argument-map entry. It is not legal inside all/any or on '*'."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1
+        },
+        "excluded": {
+          "type": "array"
+        },
+        "required": {
+          "type": "array"
+        },
+        "allowed": {
+          "type": "array"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "min_inclusive": {
+          "type": "boolean"
+        },
+        "max_inclusive": {
+          "type": "boolean"
+        },
+        "constraints": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nestedConstraint"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "exact"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "one_of"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "values"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "not_one_of"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "excluded"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "contains"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "required"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "subset"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "allowed"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "range"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "min"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "max"
+                  ]
+                }
+              }
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "all"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "constraints"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "any"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "constraints"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "constraint_type": {
+                "const": "wildcard"
+              }
+            },
+            "required": [
+              "constraint_type"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                },
+                {
+                  "required": [
+                    "excluded"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "allowed"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "min_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "max_inclusive"
+                  ]
+                },
+                {
+                  "required": [
+                    "constraints"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nestedConstraint": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/constraint"
+        },
+        {
+          "not": {
+            "required": [
+              "optional"
+            ]
+          }
+        }
+      ]
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

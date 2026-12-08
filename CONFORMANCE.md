@@ -121,3 +121,15 @@ Run `adae-conformance --profile revocation-request` for the 22-case tenant/deleg
 ## Durable revocation epoch-chain profile
 
 Run `adae-conformance --profile revocation-epoch-chain` for the 16-case epoch/event history suite. The independent Go verifier consumes the same one-snapshot row inputs in `interop/go/testdata/revocation_epoch_chain_v1.json`. See [`docs/revocation-epoch-chain-conformance-v1.md`](docs/revocation-epoch-chain-conformance-v1.md).
+
+
+## Experimental signed argument-constraint profile
+
+The additive adae-argument-constraints/1 profile has a separate offline vector corpus and runner. It is not folded into the stable 0.21 suite manifest because it is an experimental companion profile pending independent review. The corpus includes a signed two-hop delegation/sidecar chain and permit/deny cases for numeric bounds, exact values, closed-world argument names and required fields.
+
+~~~bash
+python tools/argument_constraints/run.py
+python tools/argument_constraints/run.py --json
+~~~
+
+See [the profile specification](docs/protocol-profile-adae-argument-constraints-v1.md), [JSON Schema](schemas/adae-argument-constraints-v1.schema.json), and [vector runner notes](tools/argument_constraints/README.md). Passing these vectors establishes only this profile's defined behavior; it is not AAT conformance, IETF standardization, certification, or deployment security validation.

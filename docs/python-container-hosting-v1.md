@@ -51,6 +51,7 @@ Set the database URL and OIDC/SPIFFE settings documented in `docs/supabase-cloud
 - `ADAE_HOST_FACTORY`: trusted `module:function` host factory.
 - `ADAE_EDGE_SHARED_SECRET`: random secret of at least 32 ASCII characters, shared only with the Cloudflare Worker; required by default for `/mcp`.
 - `ADAE_REQUIRE_EDGE_AUTH`: defaults to `true`; set to `false` only for a deliberate direct-origin development/test deployment.
+- `ADAE_REQUIRE_ARGUMENT_CONSTRAINTS`: defaults to `false` for legacy `adae-delegation/1` compatibility. Set to `true` to require a valid, signed `adae-argument-constraints/1` companion chain on every action authorization. Enable it only after all issuers and clients supply the companion chain; missing, malformed, non-attenuating, or argument-violating chains are denied before action reservation. See `docs/protocol-profile-adae-argument-constraints-v1.md`.
 
 Generate a random 32-character-or-longer secret (for example, `openssl rand -hex 32`). Store the exact same value as a Cloudflare Worker secret and a Railway service secret. Do not commit it, add it as a Docker build argument, or bake it into the image.
 - `ADAE_SVID_TOKEN_FILE` and `ADAE_SVID_BUNDLE_FILE`: protected projected identity material paths.

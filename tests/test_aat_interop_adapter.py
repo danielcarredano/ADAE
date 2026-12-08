@@ -5,7 +5,13 @@ from datetime import UTC, datetime
 import pytest
 
 from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
-from tools.aat_interop.run import CASE_MAP, _apply, _base_chain
+from tools.aat_interop.run import (
+    ARGUMENT_CASE_IDS,
+    CASE_MAP,
+    _apply,
+    _base_chain,
+    _evaluate_argument_case,
+)
 
 NOW = 1_704_067_500
 
@@ -44,9 +50,12 @@ def test_adversarial_shared_properties_are_denied(scenario: str):
 
 
 def test_current_adapter_scope_is_explicit_and_unique():
-    assert len(CASE_MAP) == 48
+    assert len(CASE_MAP) == 49
     assert "J.21.22" not in CASE_MAP
     assert len(CASE_MAP) == len(set(CASE_MAP))
+    assert len(ARGUMENT_CASE_IDS) == 105
+    assert not (set(CASE_MAP) & ARGUMENT_CASE_IDS)
+    assert {"J.3", "J.15.1", "J.21.8", "J.21.10", "J.22.23", "J.26.12", "J.8.24", "J.9.4", "J.25.9"} <= ARGUMENT_CASE_IDS
 
 
 def test_adapter_synthetic_time_is_utc_aware():
@@ -54,6 +63,70 @@ def test_adapter_synthetic_time_is_utc_aware():
     chain, kwargs = _apply("valid_root", state)
     assert kwargs["now"] == datetime.fromtimestamp(NOW, UTC)
     assert verify_delegation_chain(chain, **kwargs) == ("adae-node-0",)
+
+
+def test_argument_case_adapter_maps_signed_sidecars_and_invocation_arguments():
+    vector = {
+        "id": "TEST-ARGUMENT-CASE",
+        "now": NOW,
+        "tool": "invoice:create",
+        "args": {"amount": 20, "currency": "USD"},
+        "chain": [
+            {"payload": {"authorization_details": [{
+                "type": "attenuating_agent_token",
+                "tools": {
+                    "invoice:create": {
+                        "amount": {"constraint_type": "range", "min": 1, "max": 100},
+                        "currency": {"constraint_type": "exact", "value": "USD"},
+                    }
+                },
+            }]}}
+        ],
+    }
+    assert _evaluate_argument_case(vector, NOW) == ("PERMIT", None)
+    vector["args"]["amount"] = 101
+    observed, reason = _evaluate_argument_case(vector, NOW)
+    assert observed == "DENY"
+    assert "violates its signed constraint" in reason
+
+
+def test_argument_case_adapter_verifies_child_attenuation_through_signed_sidecars():
+    parent = {"invoice:create": {"amount": {"constraint_type": "range", "min": 0, "max": 100}}}
+    child = {"invoice:create": {"amount": {"constraint_type": "range", "min": 10, "max": 90}}}
+    vector = {
+        "id": "TEST-ARGUMENT-ATTENUATION",
+        "now": NOW,
+        "tool": "invoice:create",
+        "args": {"amount": 50},
+        "chain": [
+            {"payload": {"authorization_details": [{"type": "attenuating_agent_token", "tools": parent}]}},
+            {"payload": {"authorization_details": [{"type": "attenuating_agent_token", "tools": child}]}},
+        ],
+    }
+    assert _evaluate_argument_case(vector, NOW) == ("PERMIT", None)
+    vector["chain"][1]["payload"]["authorization_details"][0]["tools"]["invoice:create"]["amount"] = {
+        "constraint_type": "range", "min": -1, "max": 101
+    }
+    observed, reason = _evaluate_argument_case(vector, NOW)
+    assert observed == "DENY"
+    assert "does not attenuate parent" in reason
+
+
+def test_argument_case_adapter_rejects_malformed_tools_using_actual_adae_verifier():
+    vector = {
+        "id": "TEST-MALFORMED-TOOLS",
+        "now": NOW,
+        "tool": "invoice:create",
+        "args": {},
+        "chain": [
+            {"payload": {"authorization_details": [{
+                "type": "attenuating_agent_token", "tools": []
+            }]}}
+        ],
+    }
+    observed, reason = _evaluate_argument_case(vector, NOW)
+    assert observed == "DENY"
+    assert "tools must be an object" in reason
 
 
 def test_terminal_parent_rejects_a_child_that_raises_its_depth_ceiling():

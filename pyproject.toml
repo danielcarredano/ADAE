@@ -56,6 +56,7 @@ packages = ["src/ada_ledger", "src/adae_conformance", "conformance"]
 "conformance/redteam/supabase_platform_stub.sql" = "conformance/redteam/supabase_platform_stub.sql"
 "conformance/manifest.json" = "conformance/manifest.json"
 "conformance/PROFILE.md" = "conformance/PROFILE.md"
+"conformance/argument-constraints-v1" = "conformance/argument-constraints-v1"
 "migrations" = "ada_ledger/sql/migrations"
 "database/baselines" = "ada_ledger/sql/database/baselines"
 "schemas" = "ada_ledger/sql/schemas"

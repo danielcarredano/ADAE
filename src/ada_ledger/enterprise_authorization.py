@@ -5,6 +5,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .argument_constraints import (
+    ARGUMENT_CONSTRAINTS_PROFILE,
+    ArgumentConstraintError,
+    verify_argument_constraints_chain,
+)
 from .attestation import HostAttestation, attest
 from .binding import (
     CrossLayerBindingError,
@@ -65,6 +70,7 @@ class PostgresMcpAuthorizationBackend:
         attestation: HostAttestation | None = None,
         clock: Any | None = None,
         require_cross_layer_binding: bool = False,
+        require_argument_constraints: bool = False,
         pop_audience: str = "adae-mcp",
     ) -> None:
         if not isinstance(ledger, PostgresLedger) and not all(
@@ -105,6 +111,9 @@ class PostgresMcpAuthorizationBackend:
         if not isinstance(require_cross_layer_binding, bool):
             raise TypeError("require_cross_layer_binding must be boolean")
         self.require_cross_layer_binding = require_cross_layer_binding
+        if not isinstance(require_argument_constraints, bool):
+            raise TypeError("require_argument_constraints must be boolean")
+        self.require_argument_constraints = require_argument_constraints
         if not isinstance(pop_audience, str) or not pop_audience:
             raise ValueError("pop_audience is required")
         self.pop_audience = pop_audience
@@ -315,6 +324,21 @@ class PostgresMcpAuthorizationBackend:
             "action": request.action,
             "resource": request.resource,
             "audience": request.audience,
+            "argument_constraints_profile": (
+                ARGUMENT_CONSTRAINTS_PROFILE if request.argument_constraints_chain is not None else None
+            ),
+            "argument_constraints_chain": (
+                [dict(item) for item in request.argument_constraints_chain]
+                if request.argument_constraints_chain is not None else None
+            ),
+            "argument_constraints_digests": (
+                [sha256_json(dict(item)) for item in request.argument_constraints_chain]
+                if request.argument_constraints_chain is not None else []
+            ),
+            "argument_constraints_digest": (
+                sha256_json([dict(item) for item in request.argument_constraints_chain])
+                if request.argument_constraints_chain is not None else None
+            ),
             "amount_minor": request.amount_minor,
             "currency": request.currency or terminal.get("currency"),
             "executor_spiffe_id": self.executor_svid.spiffe_id.value,
@@ -366,6 +390,10 @@ class PostgresMcpAuthorizationBackend:
                 "action": request.action,
                 "resource": request.resource,
                 "audience": request.audience,
+                "argument_constraints_digest": (
+                    sha256_json([dict(item) for item in request.argument_constraints_chain])
+                    if request.argument_constraints_chain is not None else None
+                ),
             }
         )
         verification = {
@@ -415,6 +443,13 @@ class PostgresMcpAuthorizationBackend:
                 request.cross_layer_binding.binding_digest
                 if request.cross_layer_binding is not None else None
             ),
+            "argument_constraints_profile": (
+                ARGUMENT_CONSTRAINTS_PROFILE if request.argument_constraints_chain is not None else None
+            ),
+            "argument_constraints_digest": (
+                sha256_json([dict(item) for item in request.argument_constraints_chain])
+                if request.argument_constraints_chain is not None else None
+            ),
         }
         return McpAuthorizationDecision(
             allowed=allowed,
@@ -463,6 +498,20 @@ class PostgresMcpAuthorizationBackend:
                 resource=request.resource,
                 audience=request.audience,
             )
+            if request.argument_constraints_chain is None:
+                if self.require_argument_constraints:
+                    raise _PolicyDenied("argument_constraints_profile_required")
+            else:
+                try:
+                    verify_argument_constraints_chain(
+                        request.delegation_chain,
+                        request.argument_constraints_chain,
+                        trusted_root_keys=root_keys,
+                        tool_name=request.action,
+                        arguments=dict(request.parameters or {}),
+                    )
+                except ArgumentConstraintError as exc:
+                    raise _PolicyDenied("argument_constraints_invalid_or_denied") from exc
             if not request.delegatee_proof:
                 raise _PolicyDenied("delegatee_proof_required")
             try:

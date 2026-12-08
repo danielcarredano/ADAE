@@ -177,6 +177,7 @@ class ProductionHostConfig:
     cross_layer_root_keys_file: str | None = field(default=None, repr=False)
     cross_layer_policy_file: str | None = field(default=None, repr=False)
     require_cross_layer_binding: bool = False
+    require_argument_constraints: bool = False
     tenant_claim: str = "tenant_id"
     client_id_claim: str = "client_id"
     scope_claim: str = "scope"
@@ -237,6 +238,7 @@ class ProductionHostConfig:
             cross_layer_root_keys_file=env.get("ADAE_CROSS_LAYER_ROOT_KEYS_FILE"),
             cross_layer_policy_file=env.get("ADAE_CROSS_LAYER_POLICY_FILE"),
             require_cross_layer_binding=boolean("ADAE_REQUIRE_CROSS_LAYER_BINDING", False),
+            require_argument_constraints=boolean("ADAE_REQUIRE_ARGUMENT_CONSTRAINTS", False),
             tenant_claim=env.get("ADAE_TENANT_CLAIM", "tenant_id"),
             client_id_claim=env.get("ADAE_CLIENT_ID_CLAIM", "client_id"),
             scope_claim=env.get("ADAE_SCOPE_CLAIM", "scope"),
@@ -303,6 +305,8 @@ class ProductionHostConfig:
             raise HostIntegrationError("executor SVID audience is required")
         if not isinstance(self.require_cross_layer_binding, bool):
             raise HostIntegrationError("require_cross_layer_binding must be boolean")
+        if not isinstance(self.require_argument_constraints, bool):
+            raise HostIntegrationError("require_argument_constraints must be boolean")
         if self.transport_x509_svid_id is not None:
             if not self.spire_workload_api_socket:
                 raise HostIntegrationError("ADAE_SPIFFE_X509_SVID_ID requires ADAE_SPIFFE_WORKLOAD_API_SOCKET")
@@ -541,6 +545,7 @@ async def create_production_runtime(
             executor_svid_provider=svid_provider,
             max_revocation_cache_age_seconds=config.max_revocation_cache_age_seconds,
             require_cross_layer_binding=config.require_cross_layer_binding,
+            require_argument_constraints=config.require_argument_constraints,
         )
         gateway = ExecutionGateway(
             ledger=ledger,
