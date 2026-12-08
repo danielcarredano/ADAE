@@ -6,7 +6,7 @@
 **Tenuo repository revision:** `c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac`  
 **AAT vector suite:** 229 cases, SHA-256 `b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b`  
 **ADAE verifier source baseline:** `55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b`  
-**Adapter/evaluation commit:** `8558644e7fad7e4efe4d7cd536fbc7421b67de0652820b340f0345a6105e54e0`  
+**Adapter/evaluation commit:** `d485b1e1422c61cf11f327d0fb3428346bdd94cb26148c127bb062c5ae6a910e`  
 **Runtime:** Python 3.11.18, cryptography 51.0.1
 
 ## Executive result
@@ -51,6 +51,8 @@ A skipped vector is not a pass. In particular, the 104 argument-constraint cases
 
 The 48 mapped vectors cover valid root authorization, duplicate identifiers, parent-authorized child signatures, issuer continuity, audience/action attenuation, hop continuity and depth ceilings, exact signed-parent digest binding, validity-window attenuation, signature integrity, root trust configuration, and selected public-JWK/structural validation. Each mapped vector uses deterministic synthetic Ed25519 keys and a generated ADAE chain, and is verified by the repository's `verify_delegation_chain` implementation.
 
+`J.10.c` isolates a terminal parent: the root ceiling is 2, the intermediate delegation ceiling is 1, and the grandchild attempts to raise its own ceiling to 2. ADAE rejects specifically with `child increases parent hop ceiling`.
+
 `J.27.3` is a positive control for same-holder-key derivation: the child uses the exact parent-authorized signing key but delegates to a different principal. ADAE accepts it. This isolates key reuse from principal-cycle/self-delegation behavior.
 
 `J.21.22` is explicitly skipped rather than forced into a misleading mismatch. The AAT vector tests a trust-anchor collection in which each key is associated with its own issuer. ADAE's current API takes one `expected_root_issuer` per verification call, so the two profiles cannot be compared fairly on that case through this API.
@@ -77,8 +79,8 @@ The runner pins both the 229-vector count and exact suite SHA-256. It writes `re
 
 - ADAE CI lint scope: passed (`ruff check src tests conformance scripts tools`).
 - Python compilation scope: passed (`python -m compileall -q src tests conformance scripts tools`).
-- Full Python suite with a fresh disposable PostgreSQL 17 database: **696 passed, 19 skipped**.
-- New adapter unit tests: included in the full suite.
+- Full Python suite with a fresh disposable PostgreSQL 17 database: **697 passed, 19 skipped**.
+- New adapter unit tests: **11 passed**, included in the full suite.
 
 The skipped Python tests are existing environment-conditional tests; no live customer identity provider, production SPIRE deployment, customer database, signing keys, or external side effects were used in this AAT evaluation.
 
