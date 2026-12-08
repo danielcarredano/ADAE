@@ -8,9 +8,13 @@ from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
 from tools.aat_interop.run import (
     ARGUMENT_CASE_IDS,
     CASE_MAP,
+    ROOT_ISSUER,
+    SECOND_ISSUER,
     _apply,
     _base_chain,
     _evaluate_argument_case,
+    _evaluate_issuer_binding,
+    _evaluate_trust_anchors,
 )
 
 NOW = 1_704_067_500
@@ -50,8 +54,8 @@ def test_adversarial_shared_properties_are_denied(scenario: str):
 
 
 def test_current_adapter_scope_is_explicit_and_unique():
-    assert len(CASE_MAP) == 49
-    assert "J.21.22" not in CASE_MAP
+    assert len(CASE_MAP) == 50
+    assert CASE_MAP["J.21.22"]["scenario"] == "issuer_bound_trust_anchors"
     assert len(CASE_MAP) == len(set(CASE_MAP))
     assert len(ARGUMENT_CASE_IDS) == 105
     assert not (set(CASE_MAP) & ARGUMENT_CASE_IDS)
@@ -132,3 +136,23 @@ def test_argument_case_adapter_rejects_malformed_tools_using_actual_adae_verifie
 def test_terminal_parent_rejects_a_child_that_raises_its_depth_ceiling():
     with pytest.raises(DelegationChainError, match="child increases parent hop ceiling"):
         verify_scenario("terminal_parent")
+
+def test_issuer_binding_rejects_a_root_with_the_other_issuers_key():
+    verdict, reason = _evaluate_issuer_binding(NOW)
+    assert verdict == "DENY"
+    assert f"{ROOT_ISSUER}: root key is not trusted" in reason
+    assert f"{SECOND_ISSUER}: root issuer does not match trusted root principal" in reason
+
+
+def test_issuer_binding_accepts_a_root_bound_to_either_configured_anchor():
+    primary = _base_chain(NOW)
+    secondary = _base_chain(
+        NOW, root_issuer=SECOND_ISSUER, root_signer_label="root-secondary",
+        root_kid="root-secondary",
+    )
+    anchors = (
+        (ROOT_ISSUER, primary["trust"]["root-primary"]),
+        (SECOND_ISSUER, secondary["trust"]["root-secondary"]),
+    )
+    for state in (primary, secondary):
+        assert _evaluate_trust_anchors(state["chain"], anchors, NOW) == ("PERMIT", None)

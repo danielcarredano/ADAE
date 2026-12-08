@@ -83,6 +83,7 @@ CASE_MAP: dict[str, dict[str, str]] = {
     "J.21.19": {"scenario": "max_depth_boundary", "property": "maximum delegation depth boundary is inclusive", "translation": "ADAE accepts a root whose max_hops is exactly 8."},
     "J.21.20": {"scenario": "empty_root_id", "property": "delegation identifier must be non-empty", "translation": "Empty AAT jti is mapped to an empty ADAE delegation id."},
     "J.21.21": {"scenario": "root_wrong_key_type", "property": "delegated public key type is validated", "translation": "The delegated JWK declares RSA while carrying Ed25519 material."},
+    "J.21.22": {"scenario": "issuer_bound_trust_anchors", "property": "a root issuer and signing key must belong to the same trust anchor", "translation": "A root naming the primary issuer is signed by the secondary key. Verify once per original issuer/key pair and permit only if at least one call accepts."},
     "J.21.23": {"scenario": "second_root_anchor", "property": "alternate trusted root key", "translation": "A root signed by the second configured key is tested with its matching expected issuer."},
     "J.23.1": {"scenario": "empty_chain", "property": "empty delegation chain rejected", "translation": "The empty AAT chain is mapped to an empty ADAE envelope sequence."},
     "J.24.1": {"scenario": "nonstring_root_id", "property": "delegation identifier type validation", "translation": "A non-string AAT jti is mapped to a non-string ADAE id."},
@@ -341,6 +342,43 @@ def _apply(scenario: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], 
     return chain, verify_kwargs
 
 
+def _evaluate_trust_anchors(
+    chain: list[dict[str, Any]],
+    anchors: tuple[tuple[str, dict[str, str]], ...],
+    now: int,
+) -> tuple[str, str | None]:
+    reasons = []
+    accepted = False
+    for issuer, jwk in anchors:
+        try:
+            verify_delegation_chain(
+                chain,
+                trusted_root_keys={jwk["kid"]: jwk},
+                expected_root_issuer=issuer,
+                expected_audience=TARGET_AUDIENCE,
+                required_action=TARGET_ACTION,
+                required_resource=TARGET_RESOURCE,
+                now=datetime.fromtimestamp(now, UTC),
+            )
+        except DelegationChainError as exc:
+            reasons.append(f"{issuer}: {exc}")
+        else:
+            accepted = True
+    return ("PERMIT", None) if accepted else ("DENY", "; ".join(reasons))
+
+
+def _evaluate_issuer_binding(now: int) -> tuple[str, str | None]:
+    primary, secondary = "root-primary", "root-secondary"
+    anchors = (
+        (ROOT_ISSUER, _jwk(_private(primary), primary)),
+        (SECOND_ISSUER, _jwk(_private(secondary), secondary)),
+    )
+    chain = _base_chain(
+        now, root_issuer=ROOT_ISSUER, root_signer_label=secondary, root_kid=secondary,
+    )["chain"]
+    return _evaluate_trust_anchors(chain, anchors, now)
+
+
 def _evaluate_argument_case(vector: dict[str, Any], default_now: int) -> tuple[str, str | None]:
     """Translate an AAT decoded tools map into a signed ADAE companion chain."""
     tool = vector.get("tool")
@@ -409,8 +447,6 @@ def _evaluate_argument_case(vector: dict[str, Any], default_now: int) -> tuple[s
 
 
 def _skip_reason(vector: dict[str, Any]) -> str:
-    if vector.get("id") == "J.21.22":
-        return "ADAE v1 verification accepts one expected_root_issuer per call; it does not model a trust-anchor set where each key has a distinct issuer. Treating another issuer as trusted under the first would test a misconfigured trust store, not equivalent semantics."
     text = f"{vector.get('title', '')} {vector.get('description', '')}".lower()
     requires_pop = (
         any(x in text for x in ("proof of possession", "proof-of-possession", "nonce", "replay", "hta", "aat_tool", "holder key"))
@@ -493,16 +529,19 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
                             "classification": "SKIP", "reason": reason})
             continue
         now = int(vector.get("now", suite["params"]["now"]))
-        try:
-            if argument_case:
-                observed, reason = _evaluate_argument_case(vector, int(suite["params"]["now"]))
-            else:
-                state = _base_chain(now)
-                chain, kwargs = _apply(mapping["scenario"], state)
+        if argument_case:
+            observed, reason = _evaluate_argument_case(vector, int(suite["params"]["now"]))
+        elif mapping["scenario"] == "issuer_bound_trust_anchors":
+            observed, reason = _evaluate_issuer_binding(now)
+        else:
+            state = _base_chain(now)
+            chain, kwargs = _apply(mapping["scenario"], state)
+            try:
                 verify_delegation_chain(chain, **kwargs)
+            except DelegationChainError as exc:
+                observed, reason = "DENY", str(exc)
+            else:
                 observed, reason = "PERMIT", None
-        except (DelegationChainError, ArgumentConstraintError, ValueError, TypeError) as exc:
-            observed, reason = "DENY", str(exc)
         classification = "AGREE" if observed == expected else "MISMATCH"
         results[vector_id] = {"verdict": observed}
         if argument_case:
@@ -566,7 +605,7 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
             "Mapped cases use deterministic synthetic Ed25519 keys and freshly generated ADAE envelopes; no customer keys, identity provider, SPIRE deployment, or external side effect is used.",
             "The AAT compare utility compares verdicts only. Property-level results intentionally omit AAT Section 8 step numbers.",
             "ADAE delegation v1 uses a closed payload/JWK field set, while AAT explicitly accepts unknown non-critical claims and optional JWK members; these remain intentional profile differences in this comparison.",
-            "The AAT multi-trust-anchor issuer-binding vector J.21.22 is SKIP: ADAE's current verifier accepts one expected_root_issuer per call and does not model one trust-anchor list with a distinct issuer bound to each key. The adapter does not misconfigure one issuer across another issuer's key merely to force a verdict.",
+            "J.21.22 evaluates each issuer and its bound key separately, permitting only if at least one issuer/key pair accepts.",
             "Do not silently change ADAE's normative profile based on a mismatch; first decide whether each profile difference is desired and document it.",
         ],
     }
