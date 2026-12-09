@@ -114,7 +114,7 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'does not exactly match .github/rulesets/release-tags.json' in script
     assert 'remote_write_started=false' in script
     assert 'remote_write_started=true' in script
-    assert 'preflight failed before any remote write' in script
+    assert 'This invocation performed no remote writes; any prior recovery state remains unchanged' in script
     assert 'Recovery snapshots and write-ahead journal retained at:' in script
     assert 'main_applied_id' in script
     assert 'tag_applied_id' in script

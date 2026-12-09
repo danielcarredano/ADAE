@@ -107,7 +107,7 @@ finish() {
     echo "Recovery snapshots and write-ahead journal retained at: ${backup_dir}" >&2
     echo "Inspect GitHub state and this recovery record before manually clearing the retained lock" >&2
   elif [[ "$rc" -ne 0 ]]; then
-    echo "Governance preflight failed before any remote write; no GitHub settings were changed" >&2
+    echo "This invocation performed no remote writes; any prior recovery state remains unchanged" >&2
     if [[ -n "$backup_dir" && -d "$backup_dir" && "$lock_released" == true ]]; then
       rm -rf "$backup_dir"
     fi
