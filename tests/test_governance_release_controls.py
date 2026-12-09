@@ -81,21 +81,30 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'Both ADAE Main Governance and legacy ADAEe exist' in script
     assert 'trap finish EXIT' in script
     assert 'rollback()' in script
-    assert 'ROLLBACK INCOMPLETE' in script
+    assert 'RULESET RECOVERY INCOMPLETE' in script
     assert 'gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}"' in script
     assert 'gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}"' in script
     assert 'Could not identify the main ruleset created by this run' in script
-    assert 'Could not read immutable-release state; leaving it unchanged' in script
+    assert 'immutable.err' in script
     assert 'Recovery snapshot retained at:' in script
     assert 'rollback_rc' in script
     assert 'current_id="$(unique_ruleset_id' not in script
     assert 'ruleset_matches_policy()' in script
     assert 'refusing to overwrite the newer policy' in script
     assert 'refusing to delete it' in script
-    assert 'refs/heads/adae-governance-activation-lock' in script
-    assert 'another activation may be running or a stale lock needs administrator inspection' in script
-    assert 'Could not release governance activation lock' in script
-    assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' in script
+    assert 'adae-governance-activation.lock' in script
+    assert 'local guard only' in script
+    assert 'Another governance activation may be running in this checkout' in script
+    assert 'Local governance lock ownership changed' in script
+    assert 'Repository-level web sign-off and immutable-release settings are not automatically reverted' in script
+    assert 'Repository-level security controls are intentionally not rolled back' in script
+    assert 'gh api --method DELETE \"repos/${repo}/immutable-releases\"' not in script
+    assert 'web_commit_signoff_required=${signoff_before}' not in script
+    guide = (ROOT / "RELEASING.md").read_text()
+    assert "not a repository-wide lock" in guide
+    assert "only one activation runs at a time" in guide
+    assert "are intentionally never disabled automatically" in guide
+
 
 
 def test_audit_summary_identifies_this_repository_and_current_baseline() -> None:

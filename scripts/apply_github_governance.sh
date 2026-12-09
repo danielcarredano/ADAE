@@ -41,10 +41,9 @@ main_changed=false
 tag_changed=false
 signoff_before=""
 immutable_before=""
-signoff_changed=false
-immutable_changed=false
 apply_complete=false
-lock_ref="refs/heads/adae-governance-activation-lock"
+local_lock_dir=""
+local_lock_owner=""
 lock_acquired=false
 
 unique_ruleset_id() {
@@ -71,9 +70,9 @@ ruleset_matches_policy() {
 }
 
 rollback() {
-  local cause="$1" failed=0 immutable_now
+  local cause="$1" failed=0
   set +e
-  echo "Governance activation failed (exit ${cause}); restoring prior repository settings" >&2
+  echo "Governance activation failed (exit ${cause}); attempting conflict-aware ruleset recovery" >&2
 
   if [[ "$main_changed" == true ]]; then
     if [[ -n "$main_before_id" ]]; then
@@ -115,29 +114,16 @@ rollback() {
       failed=1
     fi
   fi
-  if [[ "$signoff_changed" == true ]]; then
-    gh api --method PATCH "repos/${repo}" -F "web_commit_signoff_required=${signoff_before}" >/dev/null || failed=1
-  fi
-  if [[ "$immutable_changed" == true ]]; then
-    if immutable_now="$(gh api "repos/${repo}/immutable-releases" --jq '.enabled' 2>/dev/null)"; then
-      if [[ "$immutable_now" != "$immutable_before" ]]; then
-        if [[ "$immutable_before" == true ]]; then
-          gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null || failed=1
-        else
-          gh api --method DELETE "repos/${repo}/immutable-releases" >/dev/null || failed=1
-        fi
-      fi
-    else
-      echo "Could not read immutable-release state; leaving it unchanged" >&2
-      failed=1
-    fi
-  fi
+  # Web commit sign-off and immutable releases are security-strengthening
+  # controls. Never compensate by disabling them: another administrator may
+  # have enabled them independently while this activation was running.
+  echo "Repository-level web sign-off and immutable-release settings are not automatically reverted; verify their current state manually" >&2
 
   if [[ "$failed" == 0 ]]; then
-    echo "Rollback completed; the pre-activation settings were restored" >&2
+    echo "Ruleset recovery completed without overwriting a conflicting policy" >&2
     return 0
   fi
-  echo "ROLLBACK INCOMPLETE: inspect repository rulesets, web sign-off and immutable-release settings before further changes" >&2
+  echo "RULESET RECOVERY INCOMPLETE: inspect repository rulesets, web sign-off and immutable-release settings before further changes" >&2
   return 1
 }
 
@@ -147,16 +133,22 @@ finish() {
   if [[ "$rc" -ne 0 && "$apply_complete" != true ]]; then
     rollback "$rc" || rollback_rc=$?
   fi
-  if [[ "$rollback_rc" -eq 0 ]]; then
+  if [[ "$rc" -ne 0 ]]; then
+    echo "Recovery snapshot retained at: ${backup_dir}" >&2
+    echo "Repository-level security controls are intentionally not rolled back; verify them before retrying" >&2
+  elif [[ "$rollback_rc" -eq 0 ]]; then
     rm -rf "$backup_dir"
   else
     echo "Recovery snapshot retained at: ${backup_dir}" >&2
   fi
   if [[ "$lock_acquired" == true ]]; then
-    if gh api --method DELETE "repos/${repo}/git/refs/heads/adae-governance-activation-lock" >/dev/null; then
-      lock_acquired=false
+    local current_lock_owner
+    current_lock_owner="$(cat "${local_lock_dir}/owner" 2>/dev/null || true)"
+    if [[ "$current_lock_owner" == "$local_lock_owner" ]]; then
+      rm -f "${local_lock_dir}/owner"
+      rmdir "$local_lock_dir" || { echo "Could not remove local governance lock ${local_lock_dir}" >&2; rc=1; }
     else
-      echo "Could not release governance activation lock; inspect and remove ${lock_ref} only after confirming no activation is running" >&2
+      echo "Local governance lock ownership changed; leaving ${local_lock_dir} untouched" >&2
       rc=1
     fi
   fi
@@ -164,15 +156,21 @@ finish() {
 }
 trap finish EXIT
 
-# Atomically serialize activations. A stale lock after process/host failure is
-# deliberately fail-closed and requires an administrator to inspect before removal.
-lock_sha="$(git rev-parse HEAD)"
-if gh api --method POST "repos/${repo}/git/refs" -f "ref=${lock_ref}" -f "sha=${lock_sha}" >/dev/null; then
-  lock_acquired=true
-else
-  echo "Could not acquire ${lock_ref}; another activation may be running or a stale lock needs administrator inspection" >&2
+# Serialize invocations sharing this Git checkout without creating a remotely
+# mutable branch ref. This is a local guard only: run this one-time administrative
+# migration from one checkout/operator and coordinate with other repository admins.
+git_common_dir="$(git rev-parse --git-common-dir)"
+if [[ "$git_common_dir" != /* ]]; then
+  git_common_dir="$(cd "$git_common_dir" && pwd)"
+fi
+local_lock_dir="${git_common_dir}/adae-governance-activation.lock"
+local_lock_owner="${BASHPID:-$$}:$(date +%s):${RANDOM}${RANDOM}:$(git rev-parse HEAD)"
+if ! mkdir "$local_lock_dir" 2>/dev/null; then
+  echo "Another governance activation may be running in this checkout, or a stale local lock needs inspection: ${local_lock_dir}" >&2
   exit 1
 fi
+lock_acquired=true
+printf '%s\n' "$local_lock_owner" >"${local_lock_dir}/owner"
 
 # Validate policy inputs and snapshot all settings before the first write.
 jq -e '.name == "ADAE Main Governance" and .target == "branch" and (.rules | length > 0)' .github/rulesets/main-branch.json >/dev/null
@@ -196,6 +194,7 @@ if [[ -n "$tag_before_id" ]]; then
 fi
 
 repo_settings="$(gh api "repos/${repo}")"
+printf '%s\n' "$repo_settings" >"${backup_dir}/repository-settings.json"
 signoff_before="$(jq -r '.web_commit_signoff_required // false' <<<"$repo_settings")"
 if gh api "repos/${repo}/immutable-releases" --jq '.enabled' >"${backup_dir}/immutable" 2>"${backup_dir}/immutable.err"; then
   immutable_before="$(cat "${backup_dir}/immutable")"
@@ -208,8 +207,8 @@ else
   fi
 fi
 
-# Apply each control while recording that rollback is required before issuing
-# the request, so an ambiguous transport failure cannot leave an untracked write.
+# Record the intended ruleset policy before each write so failure recovery can
+# compare the live policy with this run before restoring its saved snapshot.
 main_changed=true
 if [[ -n "$main_before_id" ]]; then
   gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input .github/rulesets/main-branch.json >/dev/null
@@ -228,10 +227,14 @@ else
   tag_applied_id="$(jq -er '.id' <<<"$tag_response")"
 fi
 
-signoff_changed=true
-gh api --method PATCH "repos/${repo}" -F web_commit_signoff_required=true >/dev/null
-immutable_changed=true
-gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null
+# These are monotonic security controls for this workflow. If a later write
+# fails, leave them enabled rather than risking reversal of another admin's change.
+if [[ "$signoff_before" != true ]]; then
+  gh api --method PATCH "repos/${repo}" -F web_commit_signoff_required=true >/dev/null
+fi
+if [[ "$immutable_before" != true ]]; then
+  gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null
+fi
 
 # The ruleset collection endpoint is only a summary and omits each ruleset's
 # rules. Resolve exact IDs, then verify the complete objects from detail endpoints.
