@@ -61,30 +61,28 @@ snapshot_ruleset() {
 }
 
 rollback() {
-  local cause="$1" failed=0 current_listing current_id immutable_now
+  local cause="$1" failed=0 immutable_now
   set +e
   echo "Governance activation failed (exit ${cause}); restoring prior repository settings" >&2
 
   if [[ "$main_changed" == true ]]; then
     if [[ -n "$main_before_id" ]]; then
       gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input "${backup_dir}/main.json" >/dev/null || failed=1
+    elif [[ -n "$main_applied_id" ]]; then
+      gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}" >/dev/null || failed=1
     else
-      current_listing="$(gh api "repos/${repo}/rulesets?per_page=100")"
-      current_id="$(unique_ruleset_id "$current_listing" "ADAE Main Governance")"
-      if [[ -n "$current_id" ]]; then
-        gh api --method DELETE "repos/${repo}/rulesets/${current_id}" >/dev/null || failed=1
-      fi
+      echo "Could not identify the main ruleset created by this run; leaving it untouched" >&2
+      failed=1
     fi
   fi
   if [[ "$tag_changed" == true ]]; then
     if [[ -n "$tag_before_id" ]]; then
       gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input "${backup_dir}/tags.json" >/dev/null || failed=1
+    elif [[ -n "$tag_applied_id" ]]; then
+      gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}" >/dev/null || failed=1
     else
-      current_listing="$(gh api "repos/${repo}/rulesets?per_page=100")"
-      current_id="$(unique_ruleset_id "$current_listing" "ADAE Release Tags")"
-      if [[ -n "$current_id" ]]; then
-        gh api --method DELETE "repos/${repo}/rulesets/${current_id}" >/dev/null || failed=1
-      fi
+      echo "Could not identify the release-tag ruleset created by this run; leaving it untouched" >&2
+      failed=1
     fi
   fi
   if [[ "$signoff_changed" == true ]]; then
@@ -92,33 +90,38 @@ rollback() {
   fi
   if [[ "$immutable_changed" == true ]]; then
     if immutable_now="$(gh api "repos/${repo}/immutable-releases" --jq '.enabled' 2>/dev/null)"; then
-      :
-    else
-      immutable_now=false
-    fi
-    if [[ "$immutable_now" != "$immutable_before" ]]; then
-      if [[ "$immutable_before" == true ]]; then
-        gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null || failed=1
-      else
-        gh api --method DELETE "repos/${repo}/immutable-releases" >/dev/null || failed=1
+      if [[ "$immutable_now" != "$immutable_before" ]]; then
+        if [[ "$immutable_before" == true ]]; then
+          gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null || failed=1
+        else
+          gh api --method DELETE "repos/${repo}/immutable-releases" >/dev/null || failed=1
+        fi
       fi
+    else
+      echo "Could not read immutable-release state; leaving it unchanged" >&2
+      failed=1
     fi
   fi
 
   if [[ "$failed" == 0 ]]; then
     echo "Rollback completed; the pre-activation settings were restored" >&2
-  else
-    echo "ROLLBACK INCOMPLETE: inspect repository rulesets, web sign-off and immutable-release settings before further changes" >&2
+    return 0
   fi
+  echo "ROLLBACK INCOMPLETE: inspect repository rulesets, web sign-off and immutable-release settings before further changes" >&2
+  return 1
 }
 
 finish() {
-  local rc=$?
+  local rc=$? rollback_rc=0
   trap - EXIT
   if [[ "$rc" -ne 0 && "$apply_complete" != true ]]; then
-    rollback "$rc"
+    rollback "$rc" || rollback_rc=$?
   fi
-  rm -rf "$backup_dir"
+  if [[ "$rollback_rc" -eq 0 ]]; then
+    rm -rf "$backup_dir"
+  else
+    echo "Recovery snapshot retained at: ${backup_dir}" >&2
+  fi
   exit "$rc"
 }
 trap finish EXIT

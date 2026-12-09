@@ -80,6 +80,13 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'trap finish EXIT' in script
     assert 'rollback()' in script
     assert 'ROLLBACK INCOMPLETE' in script
+    assert 'gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}"' in script
+    assert 'gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}"' in script
+    assert 'Could not identify the main ruleset created by this run' in script
+    assert 'Could not read immutable-release state; leaving it unchanged' in script
+    assert 'Recovery snapshot retained at:' in script
+    assert 'rollback_rc' in script
+    assert 'current_id="$(unique_ruleset_id' not in script
     assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' in script
 
 
