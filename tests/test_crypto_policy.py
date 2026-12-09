@@ -18,6 +18,7 @@ from ada_ledger.crypto_policy import (
     CryptoPolicyValidationError,
     CryptoPolicyVerifier,
     TrustedCryptoPolicyKey,
+    VerifiedCryptoPolicy,
     check_signature_algorithms,
     check_tls_negotiation,
 )
@@ -469,3 +470,31 @@ def test_signature_policy_rejects_non_sequence_observations(authority):
         check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms=None)
     with pytest.raises(CryptoPolicyDenied, match="must be a sequence"):
         check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms="ML-DSA-65")
+
+
+def test_verified_policy_cannot_be_forged_by_direct_construction():
+    with pytest.raises(TypeError, match="must be created by CryptoPolicyVerifier"):
+        VerifiedCryptoPolicy(
+            policy_id="forged",
+            issuer=ISSUER,
+            tenant_id=TENANT,
+            target_spiffe_id=TARGET,
+            epoch=1,
+            issued_at=NOW,
+            not_before=NOW,
+            expires_at=NOW + timedelta(days=1),
+            parent_policy_digest=None,
+            policy_digest="sha256:" + "0" * 64,
+            signing_kid=KID,
+            signing_algorithm="ML-DSA-65",
+            purposes={},
+            _verification_seal=object(),
+        )
+
+def test_enforcement_helpers_reject_unverified_policy_objects():
+    with pytest.raises(CryptoPolicyDenied, match="successful cryptographic verification"):
+        check_tls_negotiation(None, tls_version="TLSv1.3", negotiated_group="X25519MLKEM768", now=NOW)
+    with pytest.raises(CryptoPolicyDenied, match="successful cryptographic verification"):
+        check_signature_algorithms(
+            None, purpose="delegation_signature", observed_algorithms=["ML-DSA-65"], now=NOW
+        )

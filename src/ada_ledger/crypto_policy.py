@@ -5,6 +5,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Any
@@ -36,6 +37,7 @@ _B64URL = re.compile(r"^[A-Za-z0-9_-]+$")
 _KID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _SHA256_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _KEY_LENGTHS = {"ML-DSA-44": 1312, "ML-DSA-65": 1952, "ML-DSA-87": 2592}
+_VERIFIED_POLICY_SEAL = object()
 
 
 class CryptoPolicyError(ValueError):
@@ -105,6 +107,11 @@ class VerifiedCryptoPolicy:
     signing_kid: str
     signing_algorithm: str
     purposes: Mapping[str, Mapping[str, Any]]
+    _verification_seal: object = dataclass_field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._verification_seal is not _VERIFIED_POLICY_SEAL:
+            raise TypeError("VerifiedCryptoPolicy objects must be created by CryptoPolicyVerifier")
 
 
 class CryptoPolicyVerifier:
@@ -234,6 +241,7 @@ class CryptoPolicyVerifier:
             signing_kid=kid,
             signing_algorithm=algorithm,
             purposes=frozen_purposes,
+            _verification_seal=_VERIFIED_POLICY_SEAL,
         )
 
     def _decode_jws(self, token: str) -> tuple[dict[str, Any], bytes, bytes, bytes]:
@@ -386,6 +394,7 @@ def check_tls_negotiation(
     values came from a trusted TLS stack or proxy; that attestation adapter is a
     separate integration requirement.
     """
+    _require_verified_policy(policy)
     current_time = now if now is not None else datetime.now(UTC)
     if not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None:
         raise CryptoPolicyDenied("policy decision time must be timezone-aware")
@@ -411,6 +420,7 @@ def check_signature_algorithms(
     object using the named key. This function only evaluates the authenticated
     algorithm set supplied by that verifier; it is not a signature verifier.
     """
+    _require_verified_policy(policy)
     if not isinstance(purpose, str) or purpose not in SIGNATURE_PURPOSES:
         raise CryptoPolicyDenied("unknown signature purpose")
     current_time = now if now is not None else datetime.now(UTC)
@@ -436,6 +446,14 @@ def check_signature_algorithms(
         deadline = _parse_utc_timestamp(deadline_value, f"{purpose} legacy_allowed_until")
         if current_time >= deadline:
             raise CryptoPolicyDenied("legacy signature appeared after its approved transition deadline")
+
+
+def _require_verified_policy(policy: VerifiedCryptoPolicy) -> None:
+    if (
+        type(policy) is not VerifiedCryptoPolicy
+        or policy._verification_seal is not _VERIFIED_POLICY_SEAL
+    ):
+        raise CryptoPolicyDenied("a policy produced by successful cryptographic verification is required")
 
 
 def _parse_utc_timestamp(value: Any, field: str) -> datetime:
