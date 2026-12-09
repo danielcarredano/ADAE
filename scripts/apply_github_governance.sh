@@ -44,6 +44,8 @@ immutable_before=""
 signoff_changed=false
 immutable_changed=false
 apply_complete=false
+lock_ref="refs/heads/adae-governance-activation-lock"
+lock_acquired=false
 
 unique_ruleset_id() {
   local listing="$1" name="$2" count
@@ -60,6 +62,14 @@ snapshot_ruleset() {
   gh api "repos/${repo}/rulesets/${id}" | jq 'del(.id, .node_id, .source_type, .source)' >"$path"
 }
 
+ruleset_matches_policy() {
+  local id="$1" policy_path="$2" current expected actual
+  current="$(gh api "repos/${repo}/rulesets/${id}")" || return 2
+  expected="$(jq -S '{name, target, enforcement, conditions, rules, bypass_actors}' "$policy_path")" || return 2
+  actual="$(jq -S '{name, target, enforcement, conditions, rules, bypass_actors}' <<<"$current")" || return 2
+  [[ "$actual" == "$expected" ]]
+}
+
 rollback() {
   local cause="$1" failed=0 immutable_now
   set +e
@@ -67,9 +77,19 @@ rollback() {
 
   if [[ "$main_changed" == true ]]; then
     if [[ -n "$main_before_id" ]]; then
-      gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input "${backup_dir}/main.json" >/dev/null || failed=1
+      if ruleset_matches_policy "$main_before_id" .github/rulesets/main-branch.json; then
+        gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input "${backup_dir}/main.json" >/dev/null || failed=1
+      else
+        echo "Main ruleset changed since this activation; refusing to overwrite the newer policy" >&2
+        failed=1
+      fi
     elif [[ -n "$main_applied_id" ]]; then
-      gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}" >/dev/null || failed=1
+      if ruleset_matches_policy "$main_applied_id" .github/rulesets/main-branch.json; then
+        gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}" >/dev/null || failed=1
+      else
+        echo "Created main ruleset no longer matches this activation; refusing to delete it" >&2
+        failed=1
+      fi
     else
       echo "Could not identify the main ruleset created by this run; leaving it untouched" >&2
       failed=1
@@ -77,9 +97,19 @@ rollback() {
   fi
   if [[ "$tag_changed" == true ]]; then
     if [[ -n "$tag_before_id" ]]; then
-      gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input "${backup_dir}/tags.json" >/dev/null || failed=1
+      if ruleset_matches_policy "$tag_before_id" .github/rulesets/release-tags.json; then
+        gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input "${backup_dir}/tags.json" >/dev/null || failed=1
+      else
+        echo "Release-tag ruleset changed since this activation; refusing to overwrite the newer policy" >&2
+        failed=1
+      fi
     elif [[ -n "$tag_applied_id" ]]; then
-      gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}" >/dev/null || failed=1
+      if ruleset_matches_policy "$tag_applied_id" .github/rulesets/release-tags.json; then
+        gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}" >/dev/null || failed=1
+      else
+        echo "Created release-tag ruleset no longer matches this activation; refusing to delete it" >&2
+        failed=1
+      fi
     else
       echo "Could not identify the release-tag ruleset created by this run; leaving it untouched" >&2
       failed=1
@@ -122,9 +152,27 @@ finish() {
   else
     echo "Recovery snapshot retained at: ${backup_dir}" >&2
   fi
+  if [[ "$lock_acquired" == true ]]; then
+    if gh api --method DELETE "repos/${repo}/git/refs/heads/adae-governance-activation-lock" >/dev/null; then
+      lock_acquired=false
+    else
+      echo "Could not release governance activation lock; inspect and remove ${lock_ref} only after confirming no activation is running" >&2
+      rc=1
+    fi
+  fi
   exit "$rc"
 }
 trap finish EXIT
+
+# Atomically serialize activations. A stale lock after process/host failure is
+# deliberately fail-closed and requires an administrator to inspect before removal.
+lock_sha="$(git rev-parse HEAD)"
+if gh api --method POST "repos/${repo}/git/refs" -f "ref=${lock_ref}" -f "sha=${lock_sha}" >/dev/null; then
+  lock_acquired=true
+else
+  echo "Could not acquire ${lock_ref}; another activation may be running or a stale lock needs administrator inspection" >&2
+  exit 1
+fi
 
 # Validate policy inputs and snapshot all settings before the first write.
 jq -e '.name == "ADAE Main Governance" and .target == "branch" and (.rules | length > 0)' .github/rulesets/main-branch.json >/dev/null

@@ -89,6 +89,12 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'Recovery snapshot retained at:' in script
     assert 'rollback_rc' in script
     assert 'current_id="$(unique_ruleset_id' not in script
+    assert 'ruleset_matches_policy()' in script
+    assert 'refusing to overwrite the newer policy' in script
+    assert 'refusing to delete it' in script
+    assert 'refs/heads/adae-governance-activation-lock' in script
+    assert 'another activation may be running or a stale lock needs administrator inspection' in script
+    assert 'Could not release governance activation lock' in script
     assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' in script
 
 
