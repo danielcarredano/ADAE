@@ -19,11 +19,12 @@ DEFAULT_VECTORS = (
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
 
 from ada_ledger.argument_constraints import verify_argument_constraints_chain
+from ada_ledger.canonical_json import parse_json_strict
 from ada_ledger.delegation import verify_delegation_chain
 
 
 def run_vectors(path: Path) -> dict[str, Any]:
-    corpus = json.loads(path.read_text(encoding="utf-8"))
+    corpus = parse_json_strict(path.read_bytes())
     timestamp = corpus["verification_time_unix"]
     now = datetime.fromtimestamp(timestamp, tz=UTC)
     chain = corpus["delegation_chain"]

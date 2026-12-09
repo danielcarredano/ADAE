@@ -132,4 +132,4 @@ python tools/argument_constraints/run.py
 python tools/argument_constraints/run.py --json
 ~~~
 
-See [the profile specification](docs/protocol-profile-adae-argument-constraints-v1.md), [JSON Schema](schemas/adae-argument-constraints-v1.schema.json), and [vector runner notes](tools/argument_constraints/README.md). Passing these vectors establishes only this profile's defined behavior; it is not AAT conformance, IETF standardization, certification, or deployment security validation.
+See [the profile specification](docs/protocol-profile-adae-argument-constraints-v1.md), [JSON Schema](schemas/adae-argument-constraints-v1.schema.json), and [vector runner notes](tools/argument_constraints/README.md). A passing run means the implementation matched the expected permit/deny outcomes for the published vectors only; it does not establish conformance to every part of this experimental profile, AAT conformance, IETF standardization, certification, or deployment security validation.

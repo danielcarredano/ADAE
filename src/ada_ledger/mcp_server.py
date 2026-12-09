@@ -253,6 +253,8 @@ class McpAuthorizationBackend(Protocol):
     deliberately absent from these request types.
     """
 
+    supports_argument_constraints: bool
+
     async def authorize_action(self, request: McpActionRequest) -> McpAuthorizationDecision:
         """Verify and reserve one action, failing closed on any uncertain state."""
         ...
@@ -577,6 +579,13 @@ def create_adae_mcp_server(
                 liability_statements=safe_liability_statements,
                 argument_constraints_chain=safe_argument_constraints_chain,
             )
+            if (
+                safe_argument_constraints_chain is not None
+                and getattr(backend, "supports_argument_constraints", False) is not True
+            ):
+                raise McpIntegrationError(
+                    "configured authorization backend does not advertise argument-constraint enforcement"
+                )
             decision = await backend.authorize_action(request)
             if not isinstance(decision, McpAuthorizationDecision):
                 raise McpIntegrationError("backend returned an invalid decision type")

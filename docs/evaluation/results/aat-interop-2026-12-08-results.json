@@ -438,7 +438,8 @@
     "verdict": "DENY"
   },
   "J.24.5": {
-    "verdict": "DENY"
+    "reason": "This vector distinguishes exponent notation in raw AAT JSON; a decoded-object adapter cannot observe the original numeric lexeme, so this wire-format case is explicitly skipped.",
+    "verdict": "SKIP"
   },
   "J.24.6": {
     "verdict": "DENY"

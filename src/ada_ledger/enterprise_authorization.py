@@ -17,7 +17,7 @@ from .binding import (
     VerifiedTransportIdentityBinding,
     verify_delegatee_proof,
 )
-from .canonical_json import sha256_json
+from .canonical_json import canonicalize_json, sha256_json
 from .delegation import DelegationChainError, delegation_digest, verify_delegation_chain
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
 from .mcp_server import (
@@ -57,6 +57,8 @@ class PostgresMcpAuthorizationBackend:
     SVID; this is the revocation consumer identity enforced by the atomic PostgreSQL
     action function, not an identity claimed by the MCP caller.
     """
+
+    supports_argument_constraints = True
 
     def __init__(
         self,
@@ -327,8 +329,8 @@ class PostgresMcpAuthorizationBackend:
             "argument_constraints_profile": (
                 ARGUMENT_CONSTRAINTS_PROFILE if request.argument_constraints_chain is not None else None
             ),
-            "argument_constraints_chain": (
-                [dict(item) for item in request.argument_constraints_chain]
+            "argument_constraints_chain_jcs": (
+                canonicalize_json([dict(item) for item in request.argument_constraints_chain]).decode("utf-8")
                 if request.argument_constraints_chain is not None else None
             ),
             "argument_constraints_digests": (
@@ -406,6 +408,16 @@ class PostgresMcpAuthorizationBackend:
         }
         return verification, result_digest
 
+    @staticmethod
+    def _safe_argument_constraints_digest(chain) -> str | None:
+        if chain is None:
+            return None
+        try:
+            return sha256_json([dict(item) for item in chain])
+        except (TypeError, ValueError):
+            # Invalid/non-canonical input must still produce a denial decision.
+            return None
+
     def _decision(
         self,
         request: McpActionRequest,
@@ -447,8 +459,7 @@ class PostgresMcpAuthorizationBackend:
                 ARGUMENT_CONSTRAINTS_PROFILE if request.argument_constraints_chain is not None else None
             ),
             "argument_constraints_digest": (
-                sha256_json([dict(item) for item in request.argument_constraints_chain])
-                if request.argument_constraints_chain is not None else None
+                self._safe_argument_constraints_digest(request.argument_constraints_chain)
             ),
         }
         return McpAuthorizationDecision(

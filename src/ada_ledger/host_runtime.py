@@ -177,7 +177,6 @@ class ProductionHostConfig:
     cross_layer_root_keys_file: str | None = field(default=None, repr=False)
     cross_layer_policy_file: str | None = field(default=None, repr=False)
     require_cross_layer_binding: bool = False
-    require_argument_constraints: bool = False
     tenant_claim: str = "tenant_id"
     client_id_claim: str = "client_id"
     scope_claim: str = "scope"
@@ -187,6 +186,9 @@ class ProductionHostConfig:
     max_revocation_cache_age_seconds: int = 5
     require_database_tls: bool = True
     allow_insecure_localhost: bool = False
+    # Appended to preserve the original positional constructor contract.
+    # New callers should pass this server-controlled option by keyword.
+    require_argument_constraints: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> ProductionHostConfig:

@@ -10,13 +10,28 @@ Clone Tenuo alongside the ADAE checkout, install ADAE and its test extra, then r
 
 ```bash
 python -m pip install -e '.[test]'
+set +e
 python tools/aat_interop/run.py \
   --suite ../tenuo/tests/vectors/aat-jws-vectors.json \
   --out-dir build/aat-interop
+adapter_status=$?
+set -e
+if [ "$adapter_status" -gt 1 ]; then
+  exit "$adapter_status"
+fi
+set +e
 python ../tenuo/ietf/vectors/compare_results.py \
   build/aat-interop/results.json \
   --suite ../tenuo/tests/vectors/aat-jws-vectors.json \
   --json
+comparator_status=$?
+set -e
+if [ "$comparator_status" -gt 1 ]; then
+  exit "$comparator_status"
+fi
+if [ "$adapter_status" -eq 1 ] || [ "$comparator_status" -eq 1 ]; then
+  exit 1
+fi
 ```
 
 The runner pins the expected suite size at 229 and records the exact suite SHA-256, AAT specification revision, Tenuo checkout revision, ADAE verifier source revision, evaluation commit, mapped IDs, observed reasons, skipped IDs, and mismatches.
