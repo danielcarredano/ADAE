@@ -27,7 +27,7 @@ Because the version-tag ruleset prevents deleting or rewriting a created `v*` re
    git push origin refs/tags/v0.21.2a1
    ```
 
-   GitHub must report the tag object's signature as verified with reason `valid`. The release workflow rejects lightweight tags, unverified or invalid signatures, tags that do not point directly to the triggering commit, and commits that are not ancestors of `main`. Do not rewrite or delete a published version tag; issue a new version for corrections.
+   GitHub must report the tag object's signature as verified with reason `valid`. The release workflow rejects lightweight tags, unverified or invalid signatures, tags that do not point directly to the triggering commit, and tag targets that are not the current `main` tip. Do not rewrite or delete a published version tag; issue a new version for corrections.
 
 3. Confirm the Release workflow succeeds and that the wheel, sdist, SBOM, Sigstore bundles, and GitHub build-provenance attestations are attached to the release. Versions with an alpha, beta or release-candidate suffix publish as GitHub prereleases without replacing the latest stable release.
 4. Verify the release assets before announcing the release.

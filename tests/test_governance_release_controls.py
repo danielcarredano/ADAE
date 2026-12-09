@@ -40,6 +40,8 @@ def test_release_workflow_requires_a_verified_signed_tag_on_main() -> None:
     assert 'git rev-parse origin/main' in workflow
     assert '"$target_sha" != "$main_sha"' in workflow
     assert "fetch-depth: 0" in workflow
+    guide = (ROOT / "RELEASING.md").read_text()
+    assert "tag targets that are not the current `main` tip" in guide
 
 
 def test_main_ruleset_requires_independent_review_checks_and_dco() -> None:
