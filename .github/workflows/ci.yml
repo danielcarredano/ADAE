@@ -601,7 +601,6 @@ jobs:
           path: build/ledger-proof/${{ matrix.proof }}.json
           if-no-files-found: error
 
-  
   govulncheck:
     name: govulncheck
     runs-on: ubuntu-latest

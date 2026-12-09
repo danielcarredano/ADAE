@@ -76,8 +76,11 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert "length == 0" in script
     assert 'repos/${repo}/rulesets/${main_id}' in script
     assert 'repos/${repo}/rulesets/${tag_id}' in script
-    assert 'expected exactly one ADAE Main Governance ruleset' in script
-    assert 'Superseded ADAEe ruleset still exists' in script
+    assert 'Both ADAE Main Governance and legacy ADAEe exist' in script
+    assert 'trap finish EXIT' in script
+    assert 'rollback()' in script
+    assert 'ROLLBACK INCOMPLETE' in script
+    assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' in script
 
 
 def test_audit_summary_identifies_this_repository_and_current_baseline() -> None:
