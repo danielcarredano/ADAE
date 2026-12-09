@@ -80,30 +80,31 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'repos/${repo}/rulesets/${tag_id}' in script
     assert 'Both ADAE Main Governance and legacy ADAEe exist' in script
     assert 'trap finish EXIT' in script
-    assert 'rollback()' in script
-    assert 'RULESET RECOVERY INCOMPLETE' in script
-    assert 'gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}"' in script
-    assert 'gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}"' in script
-    assert 'Could not identify the main ruleset created by this run' in script
-    assert 'immutable.err' in script
-    assert 'Recovery snapshot retained at:' in script
-    assert 'rollback_rc' in script
-    assert 'current_id="$(unique_ruleset_id' not in script
-    assert 'ruleset_matches_policy()' in script
-    assert 'refusing to overwrite the newer policy' in script
-    assert 'refusing to delete it' in script
+    assert 'record_activation_step()' in script
+    assert 'activation-journal.txt' in script
+    assert 'No automatic remote rollback was attempted' in script
+    assert 'remote_write_started=false' in script
+    assert 'remote_write_started=true' in script
+    assert 'preflight failed before any remote write' in script
+    assert 'Recovery snapshot and activation journal retained at:' in script
+    assert 'main_applied_id' in script
+    assert 'tag_applied_id' in script
+    assert 'rollback()' not in script
+    assert 'ruleset_matches_policy()' not in script
+    assert 'gh api --method DELETE "repos/${repo}/rulesets/' not in script
+    assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' not in script
     assert 'adae-governance-activation.lock' in script
     assert 'local guard only' in script
     assert 'Another governance activation may be running in this checkout' in script
     assert 'Local governance lock ownership changed' in script
-    assert 'Repository-level web sign-off and immutable-release settings are not automatically reverted' in script
-    assert 'Repository-level security controls are intentionally not rolled back' in script
     assert 'gh api --method DELETE \"repos/${repo}/immutable-releases\"' not in script
     assert 'web_commit_signoff_required=${signoff_before}' not in script
     guide = (ROOT / "RELEASING.md").read_text()
     assert "not a repository-wide lock" in guide
     assert "only one activation runs at a time" in guide
     assert "are intentionally never disabled automatically" in guide
+    assert "no automatic remote" in guide
+    assert "write-ahead activation journal" in guide
 
 
 

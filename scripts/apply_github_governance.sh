@@ -37,14 +37,17 @@ legacy_before_id=""
 tag_before_id=""
 main_applied_id=""
 tag_applied_id=""
-main_changed=false
-tag_changed=false
 signoff_before=""
 immutable_before=""
 apply_complete=false
+remote_write_started=false
 local_lock_dir=""
 local_lock_owner=""
 lock_acquired=false
+
+record_activation_step() {
+  printf '%s\n' "$1" >>"${backup_dir}/activation-journal.txt"
+}
 
 unique_ruleset_id() {
   local listing="$1" name="$2" count
@@ -61,85 +64,22 @@ snapshot_ruleset() {
   gh api "repos/${repo}/rulesets/${id}" | jq 'del(.id, .node_id, .source_type, .source)' >"$path"
 }
 
-ruleset_matches_policy() {
-  local id="$1" policy_path="$2" current expected actual
-  current="$(gh api "repos/${repo}/rulesets/${id}")" || return 2
-  expected="$(jq -S '{name, target, enforcement, conditions, rules, bypass_actors}' "$policy_path")" || return 2
-  actual="$(jq -S '{name, target, enforcement, conditions, rules, bypass_actors}' <<<"$current")" || return 2
-  [[ "$actual" == "$expected" ]]
-}
-
-rollback() {
-  local cause="$1" failed=0
-  set +e
-  echo "Governance activation failed (exit ${cause}); attempting conflict-aware ruleset recovery" >&2
-
-  if [[ "$main_changed" == true ]]; then
-    if [[ -n "$main_before_id" ]]; then
-      if ruleset_matches_policy "$main_before_id" .github/rulesets/main-branch.json; then
-        gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input "${backup_dir}/main.json" >/dev/null || failed=1
-      else
-        echo "Main ruleset changed since this activation; refusing to overwrite the newer policy" >&2
-        failed=1
-      fi
-    elif [[ -n "$main_applied_id" ]]; then
-      if ruleset_matches_policy "$main_applied_id" .github/rulesets/main-branch.json; then
-        gh api --method DELETE "repos/${repo}/rulesets/${main_applied_id}" >/dev/null || failed=1
-      else
-        echo "Created main ruleset no longer matches this activation; refusing to delete it" >&2
-        failed=1
-      fi
-    else
-      echo "Could not identify the main ruleset created by this run; leaving it untouched" >&2
-      failed=1
-    fi
-  fi
-  if [[ "$tag_changed" == true ]]; then
-    if [[ -n "$tag_before_id" ]]; then
-      if ruleset_matches_policy "$tag_before_id" .github/rulesets/release-tags.json; then
-        gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input "${backup_dir}/tags.json" >/dev/null || failed=1
-      else
-        echo "Release-tag ruleset changed since this activation; refusing to overwrite the newer policy" >&2
-        failed=1
-      fi
-    elif [[ -n "$tag_applied_id" ]]; then
-      if ruleset_matches_policy "$tag_applied_id" .github/rulesets/release-tags.json; then
-        gh api --method DELETE "repos/${repo}/rulesets/${tag_applied_id}" >/dev/null || failed=1
-      else
-        echo "Created release-tag ruleset no longer matches this activation; refusing to delete it" >&2
-        failed=1
-      fi
-    else
-      echo "Could not identify the release-tag ruleset created by this run; leaving it untouched" >&2
-      failed=1
-    fi
-  fi
-  # Web commit sign-off and immutable releases are security-strengthening
-  # controls. Never compensate by disabling them: another administrator may
-  # have enabled them independently while this activation was running.
-  echo "Repository-level web sign-off and immutable-release settings are not automatically reverted; verify their current state manually" >&2
-
-  if [[ "$failed" == 0 ]]; then
-    echo "Ruleset recovery completed without overwriting a conflicting policy" >&2
-    return 0
-  fi
-  echo "RULESET RECOVERY INCOMPLETE: inspect repository rulesets, web sign-off and immutable-release settings before further changes" >&2
-  return 1
-}
-
 finish() {
-  local rc=$? rollback_rc=0
+  local rc=$?
   trap - EXIT
-  if [[ "$rc" -ne 0 && "$apply_complete" != true ]]; then
-    rollback "$rc" || rollback_rc=$?
-  fi
-  if [[ "$rc" -ne 0 ]]; then
-    echo "Recovery snapshot retained at: ${backup_dir}" >&2
-    echo "Repository-level security controls are intentionally not rolled back; verify them before retrying" >&2
-  elif [[ "$rollback_rc" -eq 0 ]]; then
+  if [[ "$apply_complete" == true ]]; then
     rm -rf "$backup_dir"
+  elif [[ "$rc" -ne 0 && "$remote_write_started" == true ]]; then
+    echo "GOVERNANCE ACTIVATION INCOMPLETE: GitHub may have accepted a subset of the requested writes" >&2
+    echo "No automatic remote rollback was attempted; a read-then-restore sequence could overwrite a concurrent administrator change" >&2
+    echo "Known main ruleset id: ${main_applied_id:-not confirmed; inspect by name}" >&2
+    echo "Known release-tag ruleset id: ${tag_applied_id:-not confirmed; inspect by name}" >&2
+    echo "Recovery snapshot and activation journal retained at: ${backup_dir}" >&2
+  elif [[ "$rc" -ne 0 ]]; then
+    echo "Governance preflight failed before any remote write; recovery snapshot retained at: ${backup_dir}" >&2
   else
-    echo "Recovery snapshot retained at: ${backup_dir}" >&2
+    echo "Governance script exited before verified completion; retaining recovery snapshot at: ${backup_dir}" >&2
+    rc=1
   fi
   if [[ "$lock_acquired" == true ]]; then
     local current_lock_owner
@@ -207,32 +147,45 @@ else
   fi
 fi
 
-# Record the intended ruleset policy before each write so failure recovery can
-# compare the live policy with this run before restoring its saved snapshot.
-main_changed=true
+# Keep a write-ahead journal so an administrator can reconcile partial
+# activation without depending on an unsafe automated restore operation.
+record_activation_step "preflight snapshots complete"
 if [[ -n "$main_before_id" ]]; then
-  gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input .github/rulesets/main-branch.json >/dev/null
   main_applied_id="$main_before_id"
+  record_activation_step "main ruleset update attempted: id=${main_applied_id}"
+  remote_write_started=true
+  gh api --method PUT "repos/${repo}/rulesets/${main_before_id}" --input .github/rulesets/main-branch.json >/dev/null
 else
+  record_activation_step "main ruleset creation attempted: name=ADAE Main Governance"
+  remote_write_started=true
   main_response="$(gh api --method POST "repos/${repo}/rulesets" --input .github/rulesets/main-branch.json)"
   main_applied_id="$(jq -er '.id' <<<"$main_response")"
+  record_activation_step "main ruleset creation response: id=${main_applied_id}"
 fi
 
-tag_changed=true
 if [[ -n "$tag_before_id" ]]; then
-  gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input .github/rulesets/release-tags.json >/dev/null
   tag_applied_id="$tag_before_id"
+  record_activation_step "release-tag ruleset update attempted: id=${tag_applied_id}"
+  remote_write_started=true
+  gh api --method PUT "repos/${repo}/rulesets/${tag_before_id}" --input .github/rulesets/release-tags.json >/dev/null
 else
+  record_activation_step "release-tag ruleset creation attempted: name=ADAE Release Tags"
+  remote_write_started=true
   tag_response="$(gh api --method POST "repos/${repo}/rulesets" --input .github/rulesets/release-tags.json)"
   tag_applied_id="$(jq -er '.id' <<<"$tag_response")"
+  record_activation_step "release-tag ruleset creation response: id=${tag_applied_id}"
 fi
 
-# These are monotonic security controls for this workflow. If a later write
-# fails, leave them enabled rather than risking reversal of another admin's change.
+# These are monotonic security controls for this workflow. Never disable them
+# automatically on a later failure; an administrator may have changed them too.
 if [[ "$signoff_before" != true ]]; then
+  record_activation_step "web commit sign-off enable attempted"
+  remote_write_started=true
   gh api --method PATCH "repos/${repo}" -F web_commit_signoff_required=true >/dev/null
 fi
 if [[ "$immutable_before" != true ]]; then
+  record_activation_step "immutable-release enable attempted"
+  remote_write_started=true
   gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null
 fi
 
