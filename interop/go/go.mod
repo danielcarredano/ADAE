@@ -2,7 +2,10 @@ module github.com/shshhsdans-alt/ADAE/interop/go
 
 go 1.26.0
 
-require github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
+require (
+	filippo.io/mldsa v1.0.0
+	github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
+)
 
 require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
