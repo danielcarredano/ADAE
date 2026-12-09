@@ -33,7 +33,7 @@ References:
 - [NIST IR 8547 — Transition to Post-Quantum Cryptography Standards](https://csrc.nist.gov/pubs/ir/8547/final)
 - [IETF RFC 10024 — PQ/T Hybrid Key Agreement Mechanisms for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024.html)
 - [IETF RFC 9964 — ML-DSA for JOSE and COSE](https://www.rfc-editor.org/rfc/rfc9964.html)
-- [SPIFFE/SPIRE PQC roadmap context](https://github.com/spiffe/spiffe/issues) (track changes to SVID signature algorithm support; do not assume a proposed change is released or interoperable).
+- [SPIFFE specification PR #419](https://github.com/spiffe/spiffe/pull/419), merged 17 November 2026, admits ML-DSA algorithms for JWT-SVID and WIT-SVID specifications. [SPIFFE issue #427](https://github.com/spiffe/spiffe/issues/427) remains an open discussion about audience-specific signing-algorithm requirements/preferences in Workload API requests (checked 8 December 2026). Specification support, SPIRE implementation support, release availability and peer interoperability are separate gates; verify each exact version.
 
 NIST's 2026 transition plan distinguishes key establishment from digital signatures. The federal transition schedule is risk-based; high-value/high-impact systems have earlier milestones than the general 2035 transition horizon. ADAE must model those as separate cryptographic purposes and migration states rather than one generic `quantum_safe=true` switch.
 
@@ -163,7 +163,7 @@ Key establishment does not protect signatures. ADAE's signed delegation, revocat
 - Define a new versioned ADAE signature profile and test key rotation, cross-version verification, archive validation, revocation, replay and rollback before changing existing wire formats.
 - For hybrid signatures, follow a published, finalized standard profile with explicit verifier requirements. Do not build a bespoke “classical OR PQ” acceptance rule: that can silently nullify the PQ requirement.
 
-SPIFFE/SPIRE's SVID signing algorithm support is a separate interoperability dependency from TLS hybrid key exchange. Track the current SPIFFE specifications and released implementation support. Do not assume that PQ TLS automatically makes JWT-SVID, X.509-SVID, WIT-SVID or ADAE application signatures PQ-secure.
+SPIFFE's specification support for ML-DSA in JWT-SVID and WIT-SVID was merged in PR #419 on 17 November 2026. That does not, by itself, prove that a particular SPIRE release, language SDK, identity provider or relying party implements it. SPIFFE issue #427 (open as of 8 December 2026) discusses audience-specific algorithm selection, which matters when a workload talks to PQ-capable internal peers and classical-only external identity providers. ADAE must test the exact SPIRE/SDK/peer versions and must not infer support from the specification change alone. Do not assume that PQ TLS automatically makes JWT-SVID, X.509-SVID, WIT-SVID or ADAE application signatures PQ-secure.
 
 ### 6.3 Symmetric cryptography and hashes
 
