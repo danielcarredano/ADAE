@@ -31,7 +31,8 @@ if [[ "$is_admin" != "true" ]]; then
   exit 1
 fi
 
-backup_dir="$(mktemp -d)"
+backup_dir=""
+recovery_root=""
 main_before_id=""
 legacy_before_id=""
 tag_before_id=""
@@ -65,52 +66,100 @@ snapshot_ruleset() {
 }
 
 finish() {
-  local rc=$?
+  local rc=$? lock_released=true
   trap - EXIT
+
+  if [[ "$lock_acquired" == true ]]; then
+    if [[ "$apply_complete" == true || "$remote_write_started" != true ]]; then
+      local current_lock_owner current_recovery_dir
+      current_lock_owner="$(cat "${local_lock_dir}/owner" 2>/dev/null || true)"
+      current_recovery_dir="$(cat "${local_lock_dir}/recovery_dir" 2>/dev/null || true)"
+      if [[ "$current_lock_owner" == "$local_lock_owner" && "$current_recovery_dir" == "$backup_dir" ]]; then
+        rm -f "${local_lock_dir}/owner" "${local_lock_dir}/recovery_dir"
+        rmdir "$local_lock_dir" || { echo "Could not remove local governance lock ${local_lock_dir}" >&2; rc=1; lock_released=false; }
+      else
+        echo "Local governance lock ownership or recovery path changed; leaving ${local_lock_dir} untouched" >&2
+        rc=1
+        lock_released=false
+      fi
+    else
+      # A partial remote write needs manual reconciliation. Keep the lock so a
+      # retry from this checkout cannot mistake partial enforcement for baseline.
+      echo "Retaining governance activation lock: ${local_lock_dir}" >&2
+      echo "Owner token: ${local_lock_owner}" >&2
+      echo "Recovery record: ${backup_dir}" >&2
+      lock_released=false
+    fi
+  fi
+
   if [[ "$apply_complete" == true ]]; then
-    rm -rf "$backup_dir"
-  elif [[ "$rc" -ne 0 && "$remote_write_started" == true ]]; then
+    if [[ "$lock_released" == true ]]; then
+      rm -rf "$backup_dir"
+    else
+      echo "Governance policies were verified, but local lock cleanup failed; retain the recovery record at: ${backup_dir}" >&2
+      rc=1
+    fi
+  elif [[ "$remote_write_started" == true ]]; then
     echo "GOVERNANCE ACTIVATION INCOMPLETE: GitHub may have accepted a subset of the requested writes" >&2
     echo "No automatic remote rollback was attempted; a read-then-restore sequence could overwrite a concurrent administrator change" >&2
     echo "Known main ruleset id: ${main_applied_id:-not confirmed; inspect by name}" >&2
     echo "Known release-tag ruleset id: ${tag_applied_id:-not confirmed; inspect by name}" >&2
-    echo "Recovery snapshot and activation journal retained at: ${backup_dir}" >&2
+    echo "Recovery snapshots and write-ahead journal retained at: ${backup_dir}" >&2
+    echo "Inspect GitHub state and this recovery record before manually clearing the retained lock" >&2
   elif [[ "$rc" -ne 0 ]]; then
-    echo "Governance preflight failed before any remote write; recovery snapshot retained at: ${backup_dir}" >&2
-  else
-    echo "Governance script exited before verified completion; retaining recovery snapshot at: ${backup_dir}" >&2
-    rc=1
-  fi
-  if [[ "$lock_acquired" == true ]]; then
-    local current_lock_owner
-    current_lock_owner="$(cat "${local_lock_dir}/owner" 2>/dev/null || true)"
-    if [[ "$current_lock_owner" == "$local_lock_owner" ]]; then
-      rm -f "${local_lock_dir}/owner"
-      rmdir "$local_lock_dir" || { echo "Could not remove local governance lock ${local_lock_dir}" >&2; rc=1; }
-    else
-      echo "Local governance lock ownership changed; leaving ${local_lock_dir} untouched" >&2
-      rc=1
+    echo "Governance preflight failed before any remote write; no GitHub settings were changed" >&2
+    if [[ -n "$backup_dir" && -d "$backup_dir" && "$lock_released" == true ]]; then
+      rm -rf "$backup_dir"
     fi
+  else
+    echo "Governance script exited before verified completion; retaining recovery record at: ${backup_dir}" >&2
+    rc=1
   fi
   exit "$rc"
 }
 trap finish EXIT
 
-# Serialize invocations sharing this Git checkout without creating a remotely
-# mutable branch ref. This is a local guard only: run this one-time administrative
-# migration from one checkout/operator and coordinate with other repository admins.
+# The lock and its recovery directory share this Git common directory. The
+# persistent journal remains discoverable after SIGKILL or host interruption.
 git_common_dir="$(git rev-parse --git-common-dir)"
 if [[ "$git_common_dir" != /* ]]; then
   git_common_dir="$(cd "$git_common_dir" && pwd)"
 fi
 local_lock_dir="${git_common_dir}/adae-governance-activation.lock"
+recovery_root="${git_common_dir}/adae-governance-recovery"
 local_lock_owner="${BASHPID:-$$}:$(date +%s):${RANDOM}${RANDOM}:$(git rev-parse HEAD)"
+backup_dir="${recovery_root}/${local_lock_owner}"
+mkdir -p "$recovery_root"
+chmod 0700 "$recovery_root"
+mkdir -m 0700 "$backup_dir"
+printf '%s\n' "$local_lock_owner" >"${backup_dir}/owner"
+printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${backup_dir}/started-at"
+printf '%s\n' "$repo" >"${backup_dir}/repository"
+printf '%s\n' "$(git rev-parse HEAD)" >"${backup_dir}/main-commit"
+
 if ! mkdir "$local_lock_dir" 2>/dev/null; then
-  echo "Another governance activation may be running in this checkout, or a stale local lock needs inspection: ${local_lock_dir}" >&2
+  existing_owner="$(cat "${local_lock_dir}/owner" 2>/dev/null || true)"
+  existing_recovery="$(cat "${local_lock_dir}/recovery_dir" 2>/dev/null || true)"
+  echo "Another governance activation or unreconciled stale lock exists: ${local_lock_dir}" >&2
+  echo "Existing owner token: ${existing_owner:-not recorded}" >&2
+  if [[ -n "$existing_recovery" && -d "$existing_recovery" ]]; then
+    echo "Existing recovery record: ${existing_recovery}" >&2
+    if [[ -f "${existing_recovery}/activation-journal.txt" ]]; then
+      cat "${existing_recovery}/activation-journal.txt" >&2
+    fi
+  elif [[ -n "$existing_owner" && -d "${recovery_root}/${existing_owner}" ]]; then
+    echo "Derived recovery record: ${recovery_root}/${existing_owner}" >&2
+  else
+    echo "Inspect ${recovery_root} for an interrupted preflight record" >&2
+  fi
+  echo "Confirm no activation process is running and reconcile live GitHub settings before clearing the lock" >&2
+  rm -rf "$backup_dir"
+  backup_dir=""
   exit 1
 fi
 lock_acquired=true
 printf '%s\n' "$local_lock_owner" >"${local_lock_dir}/owner"
+printf '%s\n' "$backup_dir" >"${local_lock_dir}/recovery_dir"
 
 # Validate policy inputs and snapshot all settings before the first write.
 jq -e '.name == "ADAE Main Governance" and .target == "branch" and (.rules | length > 0)' .github/rulesets/main-branch.json >/dev/null
@@ -189,40 +238,60 @@ if [[ "$immutable_before" != true ]]; then
   gh api --method PUT "repos/${repo}/immutable-releases" >/dev/null
 fi
 
-# The ruleset collection endpoint is only a summary and omits each ruleset's
-# rules. Resolve exact IDs, then verify the complete objects from detail endpoints.
+# The collection endpoint is a summary only. Resolve its names and verify
+# that they still point to the exact IDs written by this activation; fetch each
+# detail by that recorded ID, then compare the complete normalized policy.
 rulesets="$(gh api "repos/${repo}/rulesets?per_page=100")"
 main_id="$(unique_ruleset_id "$rulesets" "ADAE Main Governance")"
 tag_id="$(unique_ruleset_id "$rulesets" "ADAE Release Tags")"
-if [[ -z "$main_id" || -z "$tag_id" ]] || jq -e 'any(.[]; .name == "ADAEe")' <<<"$rulesets" >/dev/null; then
-  echo "Expected exactly one new main and release-tag ruleset, with no legacy ADAEe ruleset" >&2
+if [[ -z "$main_id" || -z "$tag_id" || "$main_id" != "$main_applied_id" || "$tag_id" != "$tag_applied_id" ]] || jq -e 'any(.[]; .name == "ADAEe")' <<<"$rulesets" >/dev/null; then
+  echo "Expected the exact main/tag ruleset IDs written by this activation, with no legacy ADAEe ruleset" >&2
   exit 1
 fi
-main_ruleset="$(gh api "repos/${repo}/rulesets/${main_id}")"
-tag_ruleset="$(gh api "repos/${repo}/rulesets/${tag_id}")"
+main_ruleset="$(gh api "repos/${repo}/rulesets/${main_applied_id}")"
+tag_ruleset="$(gh api "repos/${repo}/rulesets/${tag_applied_id}")"
+jq -e --argjson id "$main_applied_id" '.id == $id' <<<"$main_ruleset" >/dev/null
+jq -e --argjson id "$tag_applied_id" '.id == $id' <<<"$tag_ruleset" >/dev/null
 
-jq -e --argjson id "$main_id" '
-  .id == $id and
-  .name == "ADAE Main Governance" and
-  .target == "branch" and
-  .enforcement == "active" and
-  .conditions.ref_name.include == ["refs/heads/main"] and
-  (.bypass_actors | length == 0) and
-  any(.rules[]; .type == "pull_request" and .parameters.required_approving_review_count == 1 and .parameters.require_last_push_approval == true and .parameters.dismiss_stale_reviews_on_push == true and .parameters.required_review_thread_resolution == true) and
-  any(.rules[]; .type == "commit_message_pattern" and (.parameters.pattern | contains("Signed-off-by"))) and
-  any(.rules[]; .type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true and (.parameters.required_status_checks | length > 0)) and
-  any(.rules[]; .type == "code_scanning")
-' <<<"$main_ruleset" >/dev/null
-jq -e --argjson id "$tag_id" '
-  .id == $id and
-  .name == "ADAE Release Tags" and
-  .target == "tag" and
-  .enforcement == "active" and
-  .conditions.ref_name.include == ["refs/tags/v*"] and
-  (.bypass_actors | length == 0) and
-  any(.rules[]; .type == "update") and
-  any(.rules[]; .type == "deletion")
-' <<<"$tag_ruleset" >/dev/null
+normalize_ruleset_policy() {
+  jq -S '
+    def normalized_parameters:
+      (.parameters // {})
+      | if has("required_status_checks") then
+          .required_status_checks |= sort_by(.context, (.integration_id // -1))
+        else . end
+      | if has("code_scanning_tools") then
+          .code_scanning_tools |= sort_by(.tool)
+        else . end;
+    {
+      name,
+      target,
+      enforcement,
+      bypass_actors: (.bypass_actors // [] | sort_by(.actor_type // "", .actor_id // -1)),
+      conditions: (
+        .conditions
+        | .ref_name.include = (.ref_name.include // [] | sort)
+        | .ref_name.exclude = (.ref_name.exclude // [] | sort)
+      ),
+      rules: ([.rules[] | {type, parameters: normalized_parameters}] | sort_by(.type))
+    }
+  '
+}
+
+expected_main_policy="$(normalize_ruleset_policy <.github/rulesets/main-branch.json)"
+actual_main_policy="$(normalize_ruleset_policy <<<"$main_ruleset")"
+if [[ "$actual_main_policy" != "$expected_main_policy" ]]; then
+  echo "The live main ruleset does not exactly match .github/rulesets/main-branch.json" >&2
+  diff -u <(printf '%s\n' "$expected_main_policy") <(printf '%s\n' "$actual_main_policy") >&2 || true
+  exit 1
+fi
+expected_tag_policy="$(normalize_ruleset_policy <.github/rulesets/release-tags.json)"
+actual_tag_policy="$(normalize_ruleset_policy <<<"$tag_ruleset")"
+if [[ "$actual_tag_policy" != "$expected_tag_policy" ]]; then
+  echo "The live release-tag ruleset does not exactly match .github/rulesets/release-tags.json" >&2
+  diff -u <(printf '%s\n' "$expected_tag_policy") <(printf '%s\n' "$actual_tag_policy") >&2 || true
+  exit 1
+fi
 
 gh api "repos/${repo}" --jq 'if .web_commit_signoff_required == true then "Web commit sign-off: enabled" else error("Web commit sign-off did not enable") end'
 gh api "repos/${repo}/immutable-releases" --jq 'if .enabled == true then "Immutable releases: enabled" else error("Immutable releases did not enable") end'

@@ -122,7 +122,7 @@
         "name": "Require DCO Signed-off-by trailer",
         "negate": false,
         "operator": "regex",
-        "pattern": "(?s).*Signed-off-by: .+ <[^>]+>.*"
+        "pattern": "(?ms).*\\n\\n([A-Za-z0-9-]+: [^\\r\\n]+\\n)*Signed-off-by: [^\\r\\n]+ <[^>\\r\\n]+>\\n?\\z"
       }
     }
   ]

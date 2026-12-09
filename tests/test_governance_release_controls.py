@@ -1,4 +1,5 @@
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -68,6 +69,22 @@ def test_release_tag_ruleset_prevents_tag_rewrite_or_deletion() -> None:
     assert {rule["type"] for rule in rules["rules"]} >= {"update", "deletion"}
 
 
+def test_dco_pattern_requires_a_final_trailer_block() -> None:
+    rules = json.loads((ROOT / ".github/rulesets/main-branch.json").read_text())
+    dco = next(rule for rule in rules["rules"] if rule["type"] == "commit_message_pattern")
+    pattern = re.compile(dco["parameters"]["pattern"].replace(r"\z", r"\Z"))
+    assert pattern.fullmatch("Subject\n\nBody\n\nSigned-off-by: Ada Lovelace <ada@example.com>")
+    assert pattern.fullmatch("Subject\n\nBody\n\nSigned-off-by: Ada Lovelace <ada@example.com>\n")
+    assert pattern.fullmatch(
+        "Subject\n\nBody\n\nCo-authored-by: Grace Hopper <grace@example.com>\n"
+        "Signed-off-by: Ada Lovelace <ada@example.com>\n"
+    )
+    assert not pattern.fullmatch("Subject\n\nBody mentions Signed-off-by: Ada Lovelace <ada@example.com>")
+    assert not pattern.fullmatch("Subject\n\nSigned-off-by: Ada Lovelace <ada@example.com>\n\nExtra body")
+    assert not pattern.fullmatch("Subject\n\nBody\nSigned-off-by: Ada Lovelace <ada@example.com>")
+    assert not pattern.fullmatch("Subject\n\nBody\n\nSigned-off-by: Ada Lovelace <ada@example.com>\n\n")
+
+
 def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     script = (ROOT / "scripts/apply_github_governance.sh").read_text()
     assert "gh auth status" in script
@@ -75,18 +92,30 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert "immutable-releases" in script
     assert "rulesets" in script
     assert "ADAEe" in script
-    assert "length == 0" in script
-    assert 'repos/${repo}/rulesets/${main_id}' in script
-    assert 'repos/${repo}/rulesets/${tag_id}' in script
+    assert 'repos/${repo}/rulesets/${main_applied_id}' in script
+    assert 'repos/${repo}/rulesets/${tag_applied_id}' in script
     assert 'Both ADAE Main Governance and legacy ADAEe exist' in script
     assert 'trap finish EXIT' in script
     assert 'record_activation_step()' in script
     assert 'activation-journal.txt' in script
+    assert 'adae-governance-recovery' in script
+    assert 'recovery_dir' in script
+    assert 'Retaining governance activation lock:' in script
+    assert 'Governance policies were verified, but local lock cleanup failed' in script
+    assert 'Existing recovery record:' in script
+    assert 'Confirm no activation process is running' in script
     assert 'No automatic remote rollback was attempted' in script
+    assert 'normalize_ruleset_policy()' in script
+    assert "'.id == $id' <<<\"$main_ruleset\"" in script
+    assert "'.id == $id' <<<\"$tag_ruleset\"" in script
+    assert 'main_id' in script and 'main_applied_id' in script
+    assert 'tag_id' in script and 'tag_applied_id' in script
+    assert 'does not exactly match .github/rulesets/main-branch.json' in script
+    assert 'does not exactly match .github/rulesets/release-tags.json' in script
     assert 'remote_write_started=false' in script
     assert 'remote_write_started=true' in script
     assert 'preflight failed before any remote write' in script
-    assert 'Recovery snapshot and activation journal retained at:' in script
+    assert 'Recovery snapshots and write-ahead journal retained at:' in script
     assert 'main_applied_id' in script
     assert 'tag_applied_id' in script
     assert 'rollback()' not in script
@@ -94,17 +123,18 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert 'gh api --method DELETE "repos/${repo}/rulesets/' not in script
     assert 'gh api --method DELETE "repos/${repo}/immutable-releases"' not in script
     assert 'adae-governance-activation.lock' in script
-    assert 'local guard only' in script
-    assert 'Another governance activation may be running in this checkout' in script
-    assert 'Local governance lock ownership changed' in script
+    assert 'Another governance activation or unreconciled stale lock exists' in script
+    assert 'Local governance lock ownership or recovery path changed' in script
     assert 'gh api --method DELETE \"repos/${repo}/immutable-releases\"' not in script
     assert 'web_commit_signoff_required=${signoff_before}' not in script
     guide = (ROOT / "RELEASING.md").read_text()
     assert "not a repository-wide lock" in guide
     assert "only one activation runs at a time" in guide
-    assert "are intentionally never disabled automatically" in guide
+    assert "never disabled automatically" in guide
     assert "no automatic remote" in guide
-    assert "write-ahead activation journal" in guide
+    assert "write-ahead journal" in guide
+    assert "recovery_dir" in guide
+    assert "Keep the recovery directory as incident evidence" in guide
 
 
 
