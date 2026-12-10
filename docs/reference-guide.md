@@ -341,7 +341,7 @@ The connected ADAE Supabase project has been bootstrapped with the reviewed base
 
 The test suite includes an isolated PostgreSQL fixture and multi-connection race tests. The GitHub Actions workflow starts PostgreSQL 17 and runs two independent-session tests: concurrent child delegations sharing a one-call parent ceiling, and concurrent reuse of a tenant nonce. A green workflow run is required before treating those race tests as passed.
 
-For local integration tests, set `ADA_TEST_BASE_DATABASE_URL` to a disposable PostgreSQL server DSN with permission to create/drop databases, and set `ADA_TEST_DATABASE_URL` to the fresh integration database created from the ADAE Supabase layout. Install the PostgreSQL test dependencies (including `psycopg`). The crypto-policy persistence module skips only when `ADA_TEST_DATABASE_URL` is unset; once a database run is requested, a missing base DSN or `psycopg` is a test-configuration error rather than a silent skip.
+The crypto-policy PostgreSQL persistence tests require a fresh, fully migrated Supabase-layout database. For local runs, create that database with `tests/supabase_layout.py`, set `ADA_TEST_SCHEMA_DSN` to its connection string, install the PostgreSQL test dependencies (including `psycopg`), and run `pytest -q tests/test_crypto_policy_postgres.py`. The module skips during the generic unit suite unless `ADA_TEST_SCHEMA_DSN` is explicitly supplied; once that dedicated test DSN is set, missing `psycopg` is a configuration error. CI supplies this DSN only in the dedicated migrated-database integration step.
 
 ## AWS KMS Ed25519 signing
 

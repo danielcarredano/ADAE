@@ -17,8 +17,11 @@ def test_crypto_policy_postgres_integration_runs_in_fresh_supabase_layout() -> N
 
     assert "ADA_TEST_BASE_DATABASE_URL:" in database_step
     assert 'export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"' in database_step
+    assert 'export ADA_TEST_SCHEMA_DSN="$ADA_TEST_INTEGRATION_DATABASE_URL"' in database_step
     assert "import psycopg" in database_step
     assert "PostgreSQL persistence test prerequisites verified" in database_step
     assert "tests/test_conformance.py" in database_step
     assert "tests/test_crypto_policy_postgres.py" in database_step
+    crypto_tests = (Path(__file__).resolve().parent / "test_crypto_policy_postgres.py").read_text()
+    assert 'DSN = os.getenv("ADA_TEST_SCHEMA_DSN")' in crypto_tests
     assert "ada_ledger/sql/migrations/20261210055000_adae_crypto_policy_state_v1.sql" in workflow

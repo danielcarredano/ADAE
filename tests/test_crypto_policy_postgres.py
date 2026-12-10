@@ -12,14 +12,11 @@ try:
 except ImportError:  # pragma: no cover - optional outside the database test extra
     psycopg = None
 
-DSN = os.getenv("ADA_TEST_DATABASE_URL")
-BASE_DSN = os.getenv("ADA_TEST_BASE_DATABASE_URL")
+DSN = os.getenv("ADA_TEST_SCHEMA_DSN")
 if not DSN:
-    pytest.skip("set ADA_TEST_DATABASE_URL to run crypto-policy persistence tests", allow_module_level=True)
+    pytest.skip("set ADA_TEST_SCHEMA_DSN to run crypto-policy persistence tests against the fresh migrated layout", allow_module_level=True)
 if psycopg is None:
-    raise pytest.UsageError("ADA_TEST_DATABASE_URL is set, but psycopg is unavailable; install the PostgreSQL test dependencies")
-if not BASE_DSN:
-    raise pytest.UsageError("ADA_TEST_DATABASE_URL is set, but ADA_TEST_BASE_DATABASE_URL is missing; provide a disposable PostgreSQL server DSN for fresh-layout setup")
+    raise pytest.UsageError("ADA_TEST_SCHEMA_DSN is set, but psycopg is unavailable; install the PostgreSQL test dependencies")
 
 from adae_testkit import new_tenant
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
