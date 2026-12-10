@@ -37,6 +37,7 @@ PENDING_MIGRATION_MIRROR = {
     "20261203044000_v4_attested_receipts.sql": "migrations/20261203044000_v4_attested_receipts.sql",
     "20261203041900_atomic_v4_receipt_context.sql": "migrations/20261203041900_atomic_v4_receipt_context.sql",
     "20261202001000_revocation_authority_subject_binding.sql": "migrations/20261202001000_revocation_authority_subject_binding.sql",
+    "20261210055000_adae_crypto_policy_state_v1.sql": "migrations/20261210055000_adae_crypto_policy_state_v1.sql",
 }
 
 
@@ -60,3 +61,14 @@ def test_migration_version_prefixes_are_unique_in_both_migration_trees():
     for directory in (ROOT / "migrations", ROOT / "supabase" / "migrations"):
         versions = [path.name.split("_", 1)[0] for path in directory.glob("*.sql")]
         assert len(versions) == len(set(versions)), f"duplicate migration version in {directory}"
+
+
+def test_crypto_policy_migration_uses_restricted_rpc_and_no_direct_service_role_table_grants() -> None:
+    migration = (ROOT / "migrations/20261210055000_adae_crypto_policy_state_v1.sql").read_text()
+    assert "REVOKE ALL ON TABLE public.ada_crypto_policy_trust_keys FROM PUBLIC, anon, authenticated, service_role" in migration
+    assert "REVOKE ALL ON TABLE public.ada_crypto_policy_versions FROM PUBLIC, anon, authenticated, service_role" in migration
+    assert "SECURITY DEFINER" in migration
+    assert "SET search_path = pg_catalog, public, pg_temp" in migration
+    assert "GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_register_trust_key_v1" in migration
+    assert "GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_append_v1" in migration
+    assert "GRANT SELECT,INSERT,UPDATE ON TABLE public.ada_crypto_policy_trust_keys TO service_role" not in migration

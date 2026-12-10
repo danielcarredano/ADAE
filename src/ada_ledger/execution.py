@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import re
 import threading
@@ -45,6 +46,69 @@ class ExecutionOutcome:
     result: Mapping[str, Any]
     result_digest: str
     event_digest: str
+
+
+class CryptoPolicyExecutionGate(Protocol):
+    """Trusted in-process adapter that verifies policy and runtime crypto evidence.
+
+    Implementations must load policy/key/epoch state from an independently
+    authenticated source, verify the signed policy, and authenticate fresh
+    runtime observations before returning an authorization record. They must
+    never accept agent-supplied policy state or measurements as authoritative.
+    """
+
+    async def authorize_execution(
+        self,
+        *,
+        tenant_id: str,
+        principal_subject: str,
+        oauth_client_id: str,
+        action_jti: str,
+        action_digest: str,
+        executor_spiffe_id: str,
+        target_workload_spiffe_id: str,
+        action: Mapping[str, Any],
+        parameters: Mapping[str, Any],
+        now: datetime,
+    ) -> Mapping[str, Any]:
+        """Return an action-bound authorization record or raise to deny."""
+        ...
+
+
+class _CryptoPolicyGrantInvalid(ValueError):
+    pass
+
+
+class _CryptoPolicyGateDenied(RuntimeError):
+    pass
+
+
+_CRYPTO_POLICY_GRANT_PROFILE = "adae-crypto-execution-authorization/1"
+_CRYPTO_POLICY_GRANT_FIELDS = frozenset(
+    {
+        "profile",
+        "decision",
+        "policy_id",
+        "policy_epoch",
+        "policy_digest",
+        "tenant_id",
+        "principal_subject",
+        "oauth_client_id",
+        "action_jti",
+        "action_digest",
+        "executor_spiffe_id",
+        "target_workload_spiffe_id",
+        "action_name",
+        "audience",
+        "resource_digest",
+        "parameters_digest",
+        "runtime_evidence_digest",
+        "observed_at",
+        "expires_at",
+        "authorization_digest",
+    }
+)
+_SHA256_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class PaymentReferenceExecutor:
@@ -174,6 +238,9 @@ class ExecutionGateway:
         clock: Any | None = None,
         require_cross_layer_binding: bool = False,
         replay_guard: Any | None = None,
+        crypto_policy_gate: CryptoPolicyExecutionGate | None = None,
+        require_crypto_policy: bool = False,
+        crypto_policy_max_evidence_age_seconds: int = 30,
     ) -> None:
         if not isinstance(executor_svid, VerifiedSpiffeJwtSvid):
             raise TypeError("executor_svid must be obtained from the host SPIFFE JWT-SVID verifier")
@@ -199,6 +266,25 @@ class ExecutionGateway:
         if replay_guard is not None and not callable(getattr(replay_guard, "claim_execution", None)):
             raise TypeError("replay_guard must implement claim_execution")
         self.replay_guard = replay_guard
+        if not isinstance(require_crypto_policy, bool):
+            raise TypeError("require_crypto_policy must be boolean")
+        if crypto_policy_gate is not None and not callable(
+            getattr(crypto_policy_gate, "authorize_execution", None)
+        ):
+            raise TypeError("crypto_policy_gate must implement authorize_execution")
+        if require_crypto_policy and crypto_policy_gate is None:
+            raise ValueError("require_crypto_policy requires a trusted crypto_policy_gate")
+        if crypto_policy_gate is not None and attestation is None:
+            raise ValueError("crypto_policy_gate requires host attestation for the target workload SPIFFE ID")
+        if (
+            isinstance(crypto_policy_max_evidence_age_seconds, bool)
+            or not isinstance(crypto_policy_max_evidence_age_seconds, int)
+            or not 1 <= crypto_policy_max_evidence_age_seconds <= 300
+        ):
+            raise ValueError("crypto_policy_max_evidence_age_seconds must be between 1 and 300")
+        self.crypto_policy_gate = crypto_policy_gate
+        self.require_crypto_policy = require_crypto_policy
+        self.crypto_policy_max_evidence_age_seconds = crypto_policy_max_evidence_age_seconds
 
     @property
     def executor_id(self) -> str:
@@ -309,6 +395,141 @@ class ExecutionGateway:
             raise ExecutionDenied("receipt_currency_invalid")
         return adapter, dict(action), parameter_record
 
+    async def _complete_cancelled_pre_dispatch(
+        self,
+        *,
+        tenant_id: str,
+        action_jti: str,
+        reason_code: str,
+    ) -> None:
+        """Best-effort durable completion when cancellation precedes adapter dispatch."""
+        result = {"status": "failed", "reason_code": reason_code}
+        completion = asyncio.create_task(
+            self.ledger.complete_action_execution(
+                tenant_id=tenant_id,
+                action_jti=action_jti,
+                status="failed",
+                result=result,
+                failure_code=reason_code,
+            )
+        )
+        try:
+            await asyncio.shield(completion)
+        except asyncio.CancelledError:
+            # A second cancellation must not abandon the already-created ledger write.
+            await completion
+
+    async def _revalidate_dispatch_authority(
+        self,
+        *,
+        principal: McpPrincipal,
+        action: Mapping[str, Any],
+        target_workload_spiffe_id: str | None,
+        cross_layer_identity: VerifiedTransportIdentityBinding | None,
+    ) -> None:
+        """Recheck all time-bounded authority after an asynchronous policy gate."""
+        await self._refresh_workload_identity()
+        fresh_peer_expiry: datetime | None = None
+        if self.attestation is not None:
+            peer = await self.attestation.peer(principal)
+            peer.check(principal.subject, self.clock())
+            if peer.spiffe_id != target_workload_spiffe_id:
+                raise ExecutionDenied("execution_peer_identity_changed")
+            if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
+                raise ExecutionDenied("execution_peer_or_executor_issuer_unverified")
+            fresh_peer_expiry = peer.svid.expires_at
+
+        # No awaits follow this snapshot: it is the last local check before dispatch.
+        now = self.clock()
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ExecutionDenied("execution_clock_invalid")
+        now = now.astimezone(UTC)
+        if self.executor_svid.expires_at.tzinfo is None or self.executor_svid.expires_at <= now:
+            raise ExecutionDenied("execution_workload_identity_expired")
+        if self.executor_svid.audience != (self.executor_svid_audience,):
+            raise ExecutionDenied("execution_workload_audience_mismatch")
+
+        action_expiry = action.get("expires_at")
+        if "expires_at" in action and (type(action_expiry) is not int or now.timestamp() >= action_expiry):
+            raise ExecutionDenied("execution_authority_expired")
+        if self.attestation is not None and (
+            fresh_peer_expiry is None
+            or fresh_peer_expiry.tzinfo is None
+            or fresh_peer_expiry <= now
+        ):
+            raise ExecutionDenied("execution_peer_identity_expired")
+        if cross_layer_identity is not None and (
+            cross_layer_identity.svid_expires_at.tzinfo is None
+            or cross_layer_identity.svid_expires_at <= now
+        ):
+            raise ExecutionDenied("execution_cross_layer_identity_expired")
+
+    def _verify_crypto_policy_grant(
+        self,
+        grant: Mapping[str, Any],
+        *,
+        principal: McpPrincipal,
+        action_jti: str,
+        action_digest: str,
+        target_workload_spiffe_id: str,
+        action: Mapping[str, Any],
+        parameters: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        if not isinstance(grant, Mapping):
+            raise _CryptoPolicyGrantInvalid("crypto policy gate did not return an authorization object")
+        material = dict(grant)
+        if set(material) != _CRYPTO_POLICY_GRANT_FIELDS:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization fields are incomplete or unsupported")
+        if material.get("decision") != "allow":
+            raise _CryptoPolicyGateDenied("crypto policy gate denied the protected action")
+        if material.get("profile") != _CRYPTO_POLICY_GRANT_PROFILE:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization profile is unsupported")
+        for field_name, expected in (
+            ("tenant_id", principal.tenant_id),
+            ("principal_subject", principal.subject),
+            ("oauth_client_id", principal.client_id),
+            ("action_jti", action_jti),
+            ("action_digest", action_digest),
+            ("executor_spiffe_id", self.executor_id),
+            ("target_workload_spiffe_id", target_workload_spiffe_id),
+            ("action_name", action.get("action")),
+            ("audience", action.get("audience")),
+            ("resource_digest", sha256_json({"resource": action.get("resource")})),
+            ("parameters_digest", sha256_json(dict(parameters))),
+        ):
+            if material.get(field_name) != expected:
+                raise _CryptoPolicyGrantInvalid(f"crypto policy authorization {field_name} binding mismatch")
+        if not isinstance(material.get("policy_id"), str) or not material["policy_id"] or len(material["policy_id"]) > 256:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization policy_id is invalid")
+        epoch = material.get("policy_epoch")
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization policy_epoch is invalid")
+        for field_name in ("policy_digest", "runtime_evidence_digest", "authorization_digest"):
+            value = material.get(field_name)
+            if not isinstance(value, str) or not _SHA256_DIGEST_RE.fullmatch(value):
+                raise _CryptoPolicyGrantInvalid(f"crypto policy authorization {field_name} is invalid")
+        observed_at = material.get("observed_at")
+        expires_at = material.get("expires_at")
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in (observed_at, expires_at)):
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization timestamps must be integer Unix seconds")
+        now = self.clock()
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise _CryptoPolicyGrantInvalid("execution clock must return a timezone-aware timestamp")
+        now_seconds = int(now.astimezone(UTC).timestamp())
+        if observed_at > now_seconds + 5:
+            raise _CryptoPolicyGrantInvalid("crypto policy runtime evidence is from the future")
+        if now_seconds - observed_at > self.crypto_policy_max_evidence_age_seconds:
+            raise _CryptoPolicyGrantInvalid("crypto policy runtime evidence is stale")
+        if expires_at <= now_seconds or expires_at <= observed_at:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization has expired")
+        if expires_at - observed_at > self.crypto_policy_max_evidence_age_seconds:
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization lifetime exceeds its freshness bound")
+        digest_material = dict(material)
+        digest_material.pop("authorization_digest")
+        if material["authorization_digest"] != "sha256:" + sha256_json(digest_material):
+            raise _CryptoPolicyGrantInvalid("crypto policy authorization digest mismatch")
+        return copy.deepcopy(material)
+
     async def execute(
         self,
         *,
@@ -317,19 +538,36 @@ class ExecutionGateway:
         action_digest: str,
         cross_layer_identity: VerifiedTransportIdentityBinding | None = None,
     ) -> ExecutionOutcome:
+        if self.require_crypto_policy and self.crypto_policy_gate is None:
+            raise ExecutionDenied("crypto_policy_gate_required")
         if ADAE_SCOPE_EXECUTE not in principal.scopes:
             raise ExecutionDenied("missing_execute_scope")
         if not isinstance(action_jti, str) or not action_jti or not re.fullmatch(r"[a-f0-9]{64}", action_digest):
             raise ExecutionDenied("invalid_receipt_reference")
         await self._refresh_workload_identity()
         peer_args = {}
+        target_workload_spiffe_id = None
         if self.attestation is not None:
             peer = await self.attestation.peer(principal)
             peer.check(principal.subject, self.clock())
+            target_workload_spiffe_id = peer.spiffe_id
             if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
                 raise ExecutionDenied("verified peer and executor issuer digests required")
             peer_args = {"request_peer": peer.spiffe_id, "peer_dependencies": [*peer.dependency_digests, peer.svid.issuer_digest, self.executor_svid.issuer_digest],
                          "peer_expires_at": int(peer.svid.expires_at.timestamp())}
+        if self.crypto_policy_gate is not None and not target_workload_spiffe_id:
+            raise ExecutionDenied("crypto_policy_target_workload_identity_required")
+        if self.crypto_policy_gate is not None and cross_layer_identity is not None:
+            if not isinstance(cross_layer_identity, VerifiedTransportIdentityBinding):
+                raise ExecutionDenied("crypto_policy_cross_layer_identity_unverified")
+            if (
+                cross_layer_identity.application_principal != principal.subject
+                or cross_layer_identity.transport_peer_spiffe_id != target_workload_spiffe_id
+                or cross_layer_identity.svid_expires_at.tzinfo is None
+                or cross_layer_identity.svid_expires_at <= self.clock()
+                or not cross_layer_identity.transport_connection_id
+            ):
+                raise ExecutionDenied("crypto_policy_cross_layer_identity_mismatch")
         claim = await self.ledger.claim_action_execution(
             **peer_args,
             tenant_id=principal.tenant_id,
@@ -416,6 +654,13 @@ class ExecutionGateway:
                     deadlines.append(peer_args.get("peer_expires_at"))
                 if any(type(d) is not int or self.clock().timestamp() >= d for d in deadlines):
                     raise ExecutionDenied("execution_authority_expired")
+        except asyncio.CancelledError:
+            await self._complete_cancelled_pre_dispatch(
+                tenant_id=principal.tenant_id,
+                action_jti=action_jti,
+                reason_code="execution_cancelled_before_dispatch",
+            )
+            raise
         except Exception:  # noqa: BLE001 - no adapter call has started at this point
             result = {"status": "failed", "reason_code": "executor_identity_revalidation_failed"}
             completed = await self.ledger.complete_action_execution(
@@ -435,6 +680,72 @@ class ExecutionGateway:
                 result_digest=str(completed["result_digest"]),
                 event_digest=str(completed["event_digest"]),
             )
+        crypto_policy_authorization = None
+        if self.crypto_policy_gate is not None:
+            try:
+                gate_result = await self.crypto_policy_gate.authorize_execution(
+                    tenant_id=principal.tenant_id,
+                    principal_subject=principal.subject,
+                    oauth_client_id=principal.client_id,
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    executor_spiffe_id=self.executor_id,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
+                    action=copy.deepcopy(action),
+                    parameters=copy.deepcopy(parameters),
+                    now=self.clock(),
+                )
+                crypto_policy_authorization = self._verify_crypto_policy_grant(
+                    gate_result,
+                    principal=principal,
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
+                    action=action,
+                    parameters=parameters,
+                )
+                await self._revalidate_dispatch_authority(
+                    principal=principal,
+                    action=action,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
+                    cross_layer_identity=cross_layer_identity,
+                )
+            except asyncio.CancelledError:
+                await self._complete_cancelled_pre_dispatch(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    reason_code="crypto_policy_gate_cancelled",
+                )
+                raise
+            except ExecutionDenied:
+                reason_code = "execution_authority_revalidation_failed"
+            except _CryptoPolicyGateDenied:
+                reason_code = "crypto_policy_denied"
+            except _CryptoPolicyGrantInvalid:
+                reason_code = "crypto_policy_authorization_invalid"
+            except Exception:  # noqa: BLE001 - gate failure must not reach an adapter
+                reason_code = "crypto_policy_gate_unavailable"
+            else:
+                reason_code = None
+            if reason_code is not None:
+                result = {"status": "failed", "reason_code": reason_code}
+                completed = await self.ledger.complete_action_execution(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    status="failed",
+                    result=result,
+                    failure_code=reason_code,
+                )
+                return ExecutionOutcome(
+                    status="failed",
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    attempt_id=attempt_id,
+                    idempotency_key=idempotency_key,
+                    result=result,
+                    result_digest=str(completed["result_digest"]),
+                    event_digest=str(completed["event_digest"]),
+                )
         try:
             downstream_result = await adapter.execute(
                 resource=str(action["resource"]),
@@ -446,10 +757,14 @@ class ExecutionGateway:
             if not isinstance(downstream_result, Mapping):
                 raise TypeError("executor result must be an object")
             result = dict(downstream_result)
+            if crypto_policy_authorization is not None:
+                result["crypto_policy_authorization"] = crypto_policy_authorization
             status = "succeeded"
             failure_code = None
         except Exception:  # noqa: BLE001 - effect may have happened before transport failure
             result = {"status": "indeterminate", "reason_code": "executor_outcome_unknown"}
+            if crypto_policy_authorization is not None:
+                result["crypto_policy_authorization"] = crypto_policy_authorization
             status = "indeterminate"
             failure_code = "executor_outcome_unknown"
         completed = await self.ledger.complete_action_execution(

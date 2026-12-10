@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -363,3 +364,349 @@ async def test_executor_timeout_after_call_is_indeterminate_and_blocks_replay(mo
     with pytest.raises(ReplayDetected):
         await demo.execute(demo.payment_jti)
     assert len(calls) == 1
+
+
+def _crypto_policy_test_peer(principal):
+    from ada_ledger.attestation import Peer
+    from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
+
+    workload_id = "spiffe://demo.adae.local/ns/prod/sa/payment-agent"
+    svid = VerifiedSpiffeJwtSvid(
+        spiffe_id=SpiffeId("demo.adae.local", "/ns/prod/sa/payment-agent"),
+        audience=("adae://execution-gateway",),
+        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        key_id="test-agent-workload-key",
+        algorithm="EdDSA",
+        jwt_id="test-agent-workload-svid",
+        claims={"test_fixture": True},
+        issuer_digest="a" * 64,
+    )
+    return Peer(
+        spiffe_id=workload_id,
+        connection_id="test-live-connection-01",
+        svid=svid,
+        audience="adae://execution-gateway",
+        relay_policy={workload_id: (principal.subject,)},
+        policy_id="test-relay-policy",
+        policy_version="1",
+        dependency_digests=("b" * 64,),
+    )
+
+
+def _crypto_policy_allow_grant(kwargs, *, overrides=None):
+    from ada_ledger.canonical_json import sha256_json
+
+    now_seconds = int(kwargs["now"].timestamp())
+    action = kwargs["action"]
+    grant = {
+        "profile": "adae-crypto-execution-authorization/1",
+        "decision": "allow",
+        "policy_id": "test-crypto-policy",
+        "policy_epoch": 7,
+        "policy_digest": "sha256:" + "1" * 64,
+        "tenant_id": kwargs["tenant_id"],
+        "principal_subject": kwargs["principal_subject"],
+        "oauth_client_id": kwargs["oauth_client_id"],
+        "action_jti": kwargs["action_jti"],
+        "action_digest": kwargs["action_digest"],
+        "executor_spiffe_id": kwargs["executor_spiffe_id"],
+        "target_workload_spiffe_id": kwargs["target_workload_spiffe_id"],
+        "action_name": action["action"],
+        "audience": action["audience"],
+        "resource_digest": sha256_json({"resource": action["resource"]}),
+        "parameters_digest": sha256_json(dict(kwargs["parameters"])),
+        "runtime_evidence_digest": "sha256:" + "2" * 64,
+        "observed_at": now_seconds,
+        "expires_at": now_seconds + 20,
+    }
+    if overrides:
+        overrides = dict(overrides)
+        long_lived_seconds = overrides.pop("expires_after_seconds", None)
+        if long_lived_seconds is not None:
+            grant["expires_at"] = now_seconds + long_lived_seconds
+        grant.update(overrides)
+    grant["authorization_digest"] = "sha256:" + sha256_json(grant)
+    return grant
+
+
+def _install_required_crypto_policy_gate(demo, gate):
+    from ada_ledger.execution import ExecutionGateway
+
+    previous = demo.gateway
+
+    class TestHostAttestation:
+        async def peer(self, principal):
+            return _crypto_policy_test_peer(principal)
+
+    demo.gateway = ExecutionGateway(
+        ledger=demo.ledger,
+        executor_svid=replace(previous.executor_svid, issuer_digest="c" * 64),
+        executor_svid_audience=previous.executor_svid_audience,
+        adapters=list(previous.adapters.values()),
+        executor_svid_provider=previous.executor_svid_provider,
+        attestation=TestHostAttestation(),
+        clock=previous.clock,
+        require_cross_layer_binding=previous.require_cross_layer_binding,
+        replay_guard=previous.replay_guard,
+        crypto_policy_gate=gate,
+        require_crypto_policy=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_allows_only_action_bound_fresh_grant_and_records_it():
+    demo = EnterpriseDemo()
+
+    class AllowCryptoPolicyGate:
+        def __init__(self):
+            self.calls = []
+
+        async def authorize_execution(self, **kwargs):
+            self.calls.append(kwargs)
+            return _crypto_policy_allow_grant(kwargs)
+
+    gate = AllowCryptoPolicyGate()
+    _install_required_crypto_policy_gate(demo, gate)
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "succeeded"
+    assert demo.ledger.payment_executor.operation_count == 1
+    assert len(gate.calls) == 1
+    assert gate.calls[0]["tenant_id"] == demo.principal.tenant_id
+    assert gate.calls[0]["executor_spiffe_id"] == demo.gateway.executor_id
+    assert gate.calls[0]["target_workload_spiffe_id"] == "spiffe://demo.adae.local/ns/prod/sa/payment-agent"
+    authorization = outcome["result"]["crypto_policy_authorization"]
+    assert authorization["policy_epoch"] == 7
+    assert authorization["policy_digest"] == "sha256:" + "1" * 64
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "succeeded"
+    evidence = verify_execution_evidence_bundle(demo.ledger.export_bundle())
+    assert evidence["valid"] is True
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_denial_fails_closed_before_downstream_adapter():
+    demo = EnterpriseDemo()
+
+    class DenyCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs, overrides={"decision": "deny"})
+
+    _install_required_crypto_policy_gate(demo, DenyCryptoPolicyGate())
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "crypto_policy_denied"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_exception_fails_closed_before_downstream_adapter():
+    demo = EnterpriseDemo()
+
+    class UnavailableCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            raise TimeoutError("test-only crypto policy store unavailable")
+
+    _install_required_crypto_policy_gate(demo, UnavailableCryptoPolicyGate())
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "crypto_policy_gate_unavailable"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_cannot_authorize_dispatch_after_receipt_expiry():
+    from ada_ledger.canonical_json import sha256_json
+
+    demo = EnterpriseDemo()
+    start = demo.gateway.clock()
+    clock = [start]
+    demo.gateway.clock = lambda: clock[0]
+
+    # Rebuild the in-memory test receipt consistently with a two-second lifetime.
+    context = demo.ledger.receipts[demo.payment_jti]["receipt_context"]
+    action = context["action_record_json"]
+    action.pop("action_digest")
+    action["expires_at"] = int((start + timedelta(seconds=2)).timestamp())
+    action_digest = sha256_json(action)
+    action["action_digest"] = action_digest
+    context["action_digest"] = action_digest
+    verification = context["verification_json"]
+    verification["bundle_digest"] = sha256_json(
+        {"action_jti": demo.payment_jti, "action_digest": action_digest}
+    )
+    context["verification_digest"] = sha256_json(verification)
+
+    class DelayedAllowGate:
+        async def authorize_execution(self, **kwargs):
+            grant = _crypto_policy_allow_grant(kwargs)
+            # The grant remains fresh, but the action receipt expires during the await.
+            clock[0] = start + timedelta(seconds=3)
+            return grant
+
+    _install_required_crypto_policy_gate(demo, DelayedAllowGate())
+    demo.gateway.clock = lambda: clock[0]
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "execution_authority_revalidation_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_cannot_dispatch_after_executor_svid_expiry():
+    demo = EnterpriseDemo()
+    start = demo.gateway.clock()
+    clock = [start]
+
+    class DelayedAllowGate:
+        async def authorize_execution(self, **kwargs):
+            grant = _crypto_policy_allow_grant(kwargs)
+            clock[0] = start + timedelta(seconds=3)
+            return grant
+
+    _install_required_crypto_policy_gate(demo, DelayedAllowGate())
+    demo.gateway.clock = lambda: clock[0]
+    demo.gateway.executor_svid = replace(
+        demo.gateway.executor_svid,
+        expires_at=start + timedelta(seconds=2),
+    )
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "execution_authority_revalidation_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_cancellation_completes_claim_without_adapter_dispatch():
+    demo = EnterpriseDemo()
+    started = asyncio.Event()
+
+    class WaitingGate:
+        async def authorize_execution(self, **kwargs):
+            started.set()
+            await asyncio.Future()
+
+    _install_required_crypto_policy_gate(demo, WaitingGate())
+    execution = asyncio.create_task(demo.execute(demo.payment_jti))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+
+    attempt = demo.ledger.attempts[demo.payment_jti]
+    assert attempt["status"] == "failed"
+    assert attempt["failure_code"] == "crypto_policy_gate_cancelled"
+    assert demo.ledger.payment_executor.operation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_authorization_is_preserved_on_indeterminate_adapter_outcome(monkeypatch):
+    demo = EnterpriseDemo()
+
+    class AllowGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs)
+
+    async def timeout(**kwargs):
+        raise TimeoutError("downstream acknowledgement lost after dispatch")
+
+    _install_required_crypto_policy_gate(demo, AllowGate())
+    monkeypatch.setattr(demo.ledger.payment_executor, "execute", timeout)
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "indeterminate"
+    assert outcome["result"]["reason_code"] == "executor_outcome_unknown"
+    assert outcome["result"]["crypto_policy_authorization"]["policy_epoch"] == 7
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "indeterminate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "expected_reason"),
+    [
+        ({"action_digest": "0" * 64}, "crypto_policy_authorization_invalid"),
+        ({"executor_spiffe_id": "spiffe://attacker.invalid/ns/prod/sa/other"}, "crypto_policy_authorization_invalid"),
+        ({"target_workload_spiffe_id": "spiffe://attacker.invalid/ns/prod/sa/other"}, "crypto_policy_authorization_invalid"),
+        ({"observed_at": 1}, "crypto_policy_authorization_invalid"),
+        ({"expires_at": 1}, "crypto_policy_authorization_invalid"),
+        ({"expires_after_seconds": 600}, "crypto_policy_authorization_invalid"),
+        ({"policy_epoch": True}, "crypto_policy_authorization_invalid"),
+    ],
+)
+async def test_crypto_policy_gate_rejects_unbound_or_stale_grants(overrides, expected_reason):
+    demo = EnterpriseDemo()
+
+    class InvalidCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs, overrides=overrides)
+
+    _install_required_crypto_policy_gate(demo, InvalidCryptoPolicyGate())
+
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == expected_reason
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+def test_execution_gateway_cannot_be_configured_to_require_crypto_policy_without_gate():
+    from ada_ledger.execution import ExecutionGateway
+
+    demo = EnterpriseDemo()
+    with pytest.raises(ValueError, match="requires a trusted crypto_policy_gate"):
+        ExecutionGateway(
+            ledger=demo.ledger,
+            executor_svid=demo.gateway.executor_svid,
+            executor_svid_audience=demo.gateway.executor_svid_audience,
+            adapters=list(demo.gateway.adapters.values()),
+            require_crypto_policy=True,
+        )
+
+
+
+@pytest.mark.asyncio
+async def test_required_crypto_policy_gate_cannot_be_removed_after_gateway_construction():
+    demo = EnterpriseDemo()
+
+    class AllowCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs)
+
+    _install_required_crypto_policy_gate(demo, AllowCryptoPolicyGate())
+    demo.gateway.crypto_policy_gate = None
+
+    with pytest.raises(ExecutionDenied, match="crypto_policy_gate_required"):
+        await demo.execute(demo.payment_jti)
+    assert demo.payment_jti not in demo.ledger.attempts
+    assert demo.ledger.payment_executor.operation_count == 0
+
+
+
+def test_crypto_policy_gate_requires_host_attestation_at_gateway_construction():
+    from ada_ledger.execution import ExecutionGateway
+
+    demo = EnterpriseDemo()
+
+    class AllowCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs)
+
+    with pytest.raises(ValueError, match="requires host attestation"):
+        ExecutionGateway(
+            ledger=demo.ledger,
+            executor_svid=demo.gateway.executor_svid,
+            executor_svid_audience=demo.gateway.executor_svid_audience,
+            adapters=list(demo.gateway.adapters.values()),
+            crypto_policy_gate=AllowCryptoPolicyGate(),
+        )
