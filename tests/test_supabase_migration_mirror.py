@@ -37,6 +37,7 @@ PENDING_MIGRATION_MIRROR = {
     "20261203044000_v4_attested_receipts.sql": "migrations/20261203044000_v4_attested_receipts.sql",
     "20261203041900_atomic_v4_receipt_context.sql": "migrations/20261203041900_atomic_v4_receipt_context.sql",
     "20261202001000_revocation_authority_subject_binding.sql": "migrations/20261202001000_revocation_authority_subject_binding.sql",
+    "20261210055000_adae_crypto_policy_state_v1.sql": "migrations/20261210055000_adae_crypto_policy_state_v1.sql",
 }
 
 

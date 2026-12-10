@@ -140,6 +140,7 @@ jobs:
             tests/test_provenance.py \
             tests/test_verify_evidence_cli.py \
             tests/test_conformance.py
+            tests/test_crypto_policy_postgres.py
 
       - name: Verify encrypted PostgreSQL PITR with disposable containers
         run: python scripts/run_postgres_pitr_drill.py --json-out build/recovery/postgres-pitr-drill.json
@@ -270,6 +271,7 @@ jobs:
                   "ada_ledger/sql/database/baselines/adae_public_schema_snapshot.sql",
                   "ada_ledger/sql/migrations/20261202000100_h1_qualify_digest_pin_search_paths.sql",
                   "ada_ledger/sql/migrations/20261202000900_accept_action_v4.sql",
+                  "ada_ledger/sql/migrations/20261210055000_adae_crypto_policy_state_v1.sql",
                   "conformance/runner.py",
                   "conformance/manifest.json",
                   "conformance/PROFILE.md",

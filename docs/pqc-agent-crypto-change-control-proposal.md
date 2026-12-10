@@ -66,7 +66,21 @@ An isolated version-1 policy verifier prototype has since been added on this dra
 
 SPIRE's open [issue #7205](https://github.com/spiffe/spire/issues/7205) tracks ML-DSA support for X.509 and JWT SVID issuance and is marked backlog; specification support in SPIFFE and implementation support in SPIRE must not be conflated. At this audit point, the ADAE prototype is not a SPIRE ML-DSA SVID adapter.
 
-### 3.2 ExecutionGateway pre-dispatch integration hook (draft branch)
+### 3.2 Durable PostgreSQL policy trust and history (draft branch)
+
+A new migration, `20261210055000_adae_crypto_policy_state_v1.sql`, adds:
+
+- Tenant-scoped, public-only ML-DSA trust keys. Public key bytes and issuer/algorithm/key ID are immutable; revocation is terminal, cannot be future-dated, and does not delete history. Private signing keys are not stored in ADAE's database.
+- Append-only, per-workload signed policy history with the complete compact JWS, policy digest, policy epoch and parent digest.
+- A tenant-scoped PostgreSQL advisory transaction lock shared by policy-key registration, key revocation and policy publication. The database trigger independently requires genesis epoch 1, then exactly contiguous epochs and exact parent-digest continuity, and checks that the signing key is registered, not revoked and within its validity period.
+- `PostgresLedger` methods to register/revoke public keys, verify and publish the exact next policy epoch, and load/re-verify the latest policy before execution. Loading uses a fresh READ COMMITTED snapshot after the advisory lock so a reader that waited for a concurrent publisher sees the committed policy head.
+- A matching Supabase CLI migration mirror. RLS is enabled and forced; anon/authenticated receive no table access, while the backend service role receives only the operations required by the ledger methods. The version table is append-only at the trigger and grant layers.
+
+The new `tests/test_crypto_policy_postgres.py` exercises key registration/rotation/revocation, exact epoch/parent continuity, stale-policy replay rejection, concurrent epoch publishers, append-only history and table ACLs. The CI workflow runs it against the fresh 0.21 PostgreSQL integration layout, after the migration mirror has been applied.
+
+**Trust-bootstrap limit:** registering the first public key is a privileged control-plane operation. This database layer does not itself decide who may bootstrap a tenant's first key; that authority must be restricted to an independently authenticated administrator/provisioning workflow. A compromised service-role credential remains a high-impact trust-boundary compromise. The DB trigger enforces sequence integrity and active-key checks; the Python verifier checks the ML-DSA signature and policy contents on publication and every load. The DB trigger does not implement ML-DSA verification inside PostgreSQL.
+
+### 3.3 ExecutionGateway pre-dispatch integration hook (draft branch)
 
 A separate gateway integration slice is now implemented in `src/ada_ledger/execution.py`:
 

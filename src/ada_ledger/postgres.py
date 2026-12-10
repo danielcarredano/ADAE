@@ -11,6 +11,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .canonical_json import canonicalize_json, canonicalize_json_text, sha256_json
+from .crypto_policy import (
+    CryptoPolicyValidationError,
+    CryptoPolicyVerifier,
+    TrustedCryptoPolicyKey,
+    VerifiedCryptoPolicy,
+)
 from .http_signatures import (
     ADAE_HTTP_SIGNATURE_TAG,
     HttpSignatureResult,
@@ -372,6 +378,288 @@ class PostgresLedger:
                 now=now,
                 liability_statements=liability_statements,
             )
+
+    async def register_crypto_policy_trust_key(
+        self,
+        *,
+        tenant_id: str,
+        trusted_key: TrustedCryptoPolicyKey,
+    ) -> bool:
+        """Register one public-only ML-DSA trust key; key material is immutable.
+
+        Returns True when a new key was inserted and False for an identical,
+        idempotent registration. Reusing a key id for different material is
+        rejected; rotation uses a new key id.
+        """
+        if not isinstance(trusted_key, TrustedCryptoPolicyKey):
+            raise TypeError("trusted_key must be a validated TrustedCryptoPolicyKey")
+        try:
+            tenant = str(uuid.UUID(str(tenant_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("tenant_id must be a UUID") from exc
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                (tenant + ":ada-crypto-policy",),
+            )
+            cursor = await conn.execute(
+                """INSERT INTO public.ada_crypto_policy_trust_keys(
+                       tenant_id,key_id,issuer,algorithm,public_key_bytes,not_before,not_after
+                   ) VALUES (%s::uuid,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (tenant_id,key_id) DO NOTHING
+                   RETURNING key_id""",
+                (
+                    tenant,
+                    trusted_key.kid,
+                    trusted_key.issuer,
+                    trusted_key.algorithm,
+                    trusted_key.public_key_bytes,
+                    trusted_key.not_before,
+                    trusted_key.not_after,
+                ),
+            )
+            inserted = await cursor.fetchone()
+            if inserted:
+                return True
+            existing_cursor = await conn.execute(
+                """SELECT issuer,algorithm,public_key_bytes,not_before,not_after,revoked_at
+                     FROM public.ada_crypto_policy_trust_keys
+                    WHERE tenant_id=%s::uuid AND key_id=%s""",
+                (tenant, trusted_key.kid),
+            )
+            existing = await existing_cursor.fetchone()
+            if not existing:
+                raise CryptoPolicyValidationError("crypto policy trust key disappeared during registration")
+            same_material = (
+                existing[0] == trusted_key.issuer
+                and existing[1] == trusted_key.algorithm
+                and bytes(existing[2]) == trusted_key.public_key_bytes
+                and existing[3] == trusted_key.not_before
+                and existing[4] == trusted_key.not_after
+            )
+            if not same_material:
+                raise CryptoPolicyValidationError(
+                    "crypto policy key id is already bound to different immutable key material"
+                )
+            if existing[5] is not None:
+                raise CryptoPolicyValidationError("a revoked crypto policy key id cannot be reactivated")
+            return False
+
+    async def revoke_crypto_policy_trust_key(
+        self,
+        *,
+        tenant_id: str,
+        key_id: str,
+    ) -> datetime:
+        """Permanently revoke a policy verification key and serialize with publishes."""
+        try:
+            tenant = str(uuid.UUID(str(tenant_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("tenant_id must be a UUID") from exc
+        if not isinstance(key_id, str) or not key_id:
+            raise ValueError("key_id is required")
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                (tenant + ":ada-crypto-policy",),
+            )
+            cursor = await conn.execute(
+                """SELECT revoked_at FROM public.ada_crypto_policy_trust_keys
+                    WHERE tenant_id=%s::uuid AND key_id=%s""",
+                (tenant, key_id),
+            )
+            row = await cursor.fetchone()
+            if not row:
+                raise CryptoPolicyValidationError("crypto policy trust key was not found")
+            if row[0] is not None:
+                return row[0]
+            cursor = await conn.execute(
+                """UPDATE public.ada_crypto_policy_trust_keys
+                      SET revoked_at=clock_timestamp()
+                    WHERE tenant_id=%s::uuid AND key_id=%s AND revoked_at IS NULL
+                    RETURNING revoked_at""",
+                (tenant, key_id),
+            )
+            revoked = await cursor.fetchone()
+            if not revoked:
+                raise CryptoPolicyValidationError("crypto policy trust key revocation raced another writer")
+            return revoked[0]
+
+    async def publish_crypto_policy(
+        self,
+        *,
+        tenant_id: str,
+        target_spiffe_id: str,
+        compact_jws: str,
+        now: datetime | None = None,
+    ) -> VerifiedCryptoPolicy:
+        """Verify and append the exact next signed policy epoch in one DB transaction.
+
+        The tenant advisory lock serializes trust-key registration/revocation and
+        policy publication. The DB trigger independently enforces contiguous
+        epochs, parent-digest continuity and active signing-key status even when
+        another service role writes the history table directly.
+        """
+        try:
+            tenant = str(uuid.UUID(str(tenant_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("tenant_id must be a UUID") from exc
+        current_time = now if now is not None else datetime.now(UTC)
+        if not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None:
+            raise ValueError("crypto policy publication time must be timezone-aware")
+
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                (tenant + ":ada-crypto-policy",),
+            )
+            key_cursor = await conn.execute(
+                """SELECT key_id,algorithm,issuer,public_key_bytes,not_before,not_after,revoked_at
+                     FROM public.ada_crypto_policy_trust_keys
+                    WHERE tenant_id=%s::uuid
+                    ORDER BY key_id""",
+                (tenant,),
+            )
+            key_rows = await key_cursor.fetchall()
+            trusted_keys = {
+                row[0]: TrustedCryptoPolicyKey(
+                    kid=row[0],
+                    algorithm=row[1],
+                    issuer=row[2],
+                    public_key_bytes=bytes(row[3]),
+                    not_before=row[4],
+                    not_after=row[5],
+                    revoked=row[6] is not None,
+                )
+                for row in key_rows
+            }
+            if not trusted_keys:
+                raise CryptoPolicyValidationError("no independently registered crypto policy trust keys")
+
+            latest_cursor = await conn.execute(
+                """SELECT epoch,policy_digest
+                     FROM public.ada_crypto_policy_versions
+                    WHERE tenant_id=%s::uuid AND target_spiffe_id=%s
+                    ORDER BY epoch DESC
+                    LIMIT 1""",
+                (tenant, target_spiffe_id),
+            )
+            latest = await latest_cursor.fetchone()
+            minimum_epoch = int(latest[0]) + 1 if latest else 1
+            expected_parent = latest[1] if latest else None
+            verifier = CryptoPolicyVerifier(trusted_keys)
+            verified = verifier.verify(
+                compact_jws,
+                expected_tenant_id=tenant,
+                expected_target_spiffe_id=target_spiffe_id,
+                minimum_epoch=minimum_epoch,
+                expected_parent_digest=expected_parent,
+                now=current_time,
+            )
+            if verified.epoch != minimum_epoch:
+                raise CryptoPolicyValidationError(
+                    "crypto policy epoch must be exactly the next tenant/workload epoch"
+                )
+            await conn.execute(
+                """INSERT INTO public.ada_crypto_policy_versions(
+                       tenant_id,target_spiffe_id,epoch,policy_id,policy_digest,parent_policy_digest,
+                       issuer,signing_key_id,signing_algorithm,compact_jws,issued_at,not_before,expires_at
+                   ) VALUES (%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (
+                    tenant,
+                    target_spiffe_id,
+                    verified.epoch,
+                    verified.policy_id,
+                    verified.policy_digest,
+                    verified.parent_policy_digest,
+                    verified.issuer,
+                    verified.signing_kid,
+                    verified.signing_algorithm,
+                    compact_jws,
+                    verified.issued_at,
+                    verified.not_before,
+                    verified.expires_at,
+                ),
+            )
+            return verified
+
+    async def load_crypto_policy_for_execution(
+        self,
+        *,
+        tenant_id: str,
+        target_spiffe_id: str,
+        now: datetime | None = None,
+    ) -> VerifiedCryptoPolicy:
+        """Load and re-verify the current non-rolled-back policy from PostgreSQL."""
+        try:
+            tenant = str(uuid.UUID(str(tenant_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("tenant_id must be a UUID") from exc
+        current_time = now if now is not None else datetime.now(UTC)
+        if not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None:
+            raise ValueError("crypto policy verification time must be timezone-aware")
+
+        async with self._pool.connection() as conn, conn.transaction():
+            # READ COMMITTED takes a fresh snapshot for each query. The
+            # tenant advisory lock serializes all crypto-policy writers, so a
+            # reader that waited for publication sees the just-committed head.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                (tenant + ":ada-crypto-policy",),
+            )
+            policy_cursor = await conn.execute(
+                """SELECT policy_id,epoch,policy_digest,parent_policy_digest,issuer,signing_key_id,
+                          signing_algorithm,compact_jws
+                     FROM public.ada_crypto_policy_versions
+                    WHERE tenant_id=%s::uuid AND target_spiffe_id=%s
+                    ORDER BY epoch DESC
+                    LIMIT 1""",
+                (tenant, target_spiffe_id),
+            )
+            policy_row = await policy_cursor.fetchone()
+            if not policy_row:
+                raise CryptoPolicyValidationError("no approved crypto policy exists for this workload")
+            key_cursor = await conn.execute(
+                """SELECT key_id,algorithm,issuer,public_key_bytes,not_before,not_after,revoked_at
+                     FROM public.ada_crypto_policy_trust_keys
+                    WHERE tenant_id=%s::uuid
+                    ORDER BY key_id""",
+                (tenant,),
+            )
+            key_rows = await key_cursor.fetchall()
+            trusted_keys = {
+                row[0]: TrustedCryptoPolicyKey(
+                    kid=row[0],
+                    algorithm=row[1],
+                    issuer=row[2],
+                    public_key_bytes=bytes(row[3]),
+                    not_before=row[4],
+                    not_after=row[5],
+                    revoked=row[6] is not None,
+                )
+                for row in key_rows
+            }
+            if not trusted_keys:
+                raise CryptoPolicyValidationError("no independently registered crypto policy trust keys")
+            parent_digest = policy_row[3]
+            verified = CryptoPolicyVerifier(trusted_keys).verify(
+                policy_row[7],
+                expected_tenant_id=tenant,
+                expected_target_spiffe_id=target_spiffe_id,
+                minimum_epoch=int(policy_row[1]),
+                expected_parent_digest=parent_digest,
+                now=current_time,
+            )
+            if (
+                verified.epoch != int(policy_row[1])
+                or verified.policy_id != policy_row[0]
+                or verified.policy_digest != policy_row[2]
+                or verified.issuer != policy_row[4]
+                or verified.signing_kid != policy_row[5]
+                or verified.signing_algorithm != policy_row[6]
+            ):
+                raise CryptoPolicyValidationError("stored crypto policy metadata does not match its signed contents")
+            return verified
 
     async def claim_action_execution(
         self,
