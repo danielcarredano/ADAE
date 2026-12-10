@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from ada_ledger.canonical_json import canonicalize_json
 from ada_ledger.crypto_policy import (
     JWS_TYPE,
+    CryptoPolicySignatureError,
     CryptoPolicyValidationError,
     TrustedCryptoPolicyKey,
 )
@@ -236,7 +237,7 @@ def test_postgres_crypto_policy_history_key_lifecycle_and_anti_rollback():
             # Revoking the currently active signer fails closed on the next
             # execution-time policy load without altering append-only history.
             await ledger.revoke_crypto_policy_trust_key(tenant_id=tenant, key_id=signer2.kid)
-            with pytest.raises(CryptoPolicyValidationError, match="revoked"):
+            with pytest.raises(CryptoPolicySignatureError, match="revoked"):
                 await ledger.load_crypto_policy_for_execution(
                     tenant_id=tenant, target_spiffe_id=TARGET, now=now
                 )
