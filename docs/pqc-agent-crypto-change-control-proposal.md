@@ -66,6 +66,18 @@ An isolated version-1 policy verifier prototype has since been added on this dra
 
 SPIRE's open [issue #7205](https://github.com/spiffe/spire/issues/7205) tracks ML-DSA support for X.509 and JWT SVID issuance and is marked backlog; specification support in SPIFFE and implementation support in SPIRE must not be conflated. At this audit point, the ADAE prototype is not a SPIRE ML-DSA SVID adapter.
 
+### 3.2 ExecutionGateway pre-dispatch integration hook (draft branch)
+
+A separate gateway integration slice is now implemented in `src/ada_ledger/execution.py`:
+
+- `ExecutionGateway` accepts a trusted in-process `CryptoPolicyExecutionGate`. The gateway calls it after receipt validation, the durable execution claim, distributed replay authorization (when configured), and final executor-identity/expiry revalidation, immediately before the downstream adapter call.
+- `require_crypto_policy=True` makes gateway construction fail when no gate is supplied, and the execution path also fails before claiming a receipt if a required gate is later missing. A supplied gate is always enforced even when the compatibility flag is false.
+- The returned authorization record must use the versioned `adae-crypto-execution-authorization/1` shape and bind the exact tenant, principal, OAuth client, action JTI/digest, executor SPIFFE ID, action name/audience, resource digest and parameter digest. It must include a policy ID/epoch/digest, runtime evidence digest, freshness timestamp, short expiry and self-digest. The default runtime-evidence age/authorization window is at most 30 seconds.
+- Invalid, stale, denied or unavailable gate results complete the claimed attempt as failed with stable reason codes and return without invoking the downstream adapter. Successful gate evidence is included in the execution result so the normal receipt/event result digest covers it.
+- Unit tests cover allowed dispatch, explicit denial, provider unavailability, wrong action/executor binding, stale/expired evidence, excessive authorization lifetime, required-gate omission/removal, and independent evidence-bundle validation.
+
+**This is an enforcement hook, not yet a production PQC gate implementation.** The repository does not yet ship a durable PostgreSQL policy/key/epoch provider, an atomic anti-rollback update path, a signed runtime-measurement adapter for the Python gateway, or a remote-verifiable ML-DSA authorization-grant signature. The in-process gate implementation is therefore a trusted component that must be supplied by a deployment; the gateway does not pretend that the grant's self-digest is a cryptographic signature. `require_crypto_policy` defaults to `false` for existing integrations, so a deployment is not protected until it explicitly sets the flag and supplies a verified gate. These pieces are separate release gates before this can be marketed as active production enforcement.
+
 ## 4. Security objectives and threat model
 
 ### 4.1 Assets to protect
