@@ -190,7 +190,7 @@ def test_postgres_crypto_policy_history_key_lifecycle_and_anti_rollback():
                 policy_id="signed-by-revoked-key",
                 now=now,
             )
-            with pytest.raises(CryptoPolicyValidationError, match="revoked"):
+            with pytest.raises(CryptoPolicySignatureError, match="revoked"):
                 await ledger.publish_crypto_policy(
                     tenant_id=tenant,
                     target_spiffe_id=TARGET,
