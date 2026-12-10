@@ -4,7 +4,7 @@ BEGIN;
 -- never stored here; only independently provisioned ML-DSA public keys.
 CREATE TABLE IF NOT EXISTS public.ada_crypto_policy_trust_keys (
   tenant_id uuid NOT NULL REFERENCES public.ada_tenants(id) ON DELETE RESTRICT,
-  key_id text NOT NULL CHECK (length(key_id) BETWEEN 1 AND 128),
+  key_id text NOT NULL CHECK (key_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
   issuer text NOT NULL CHECK (length(issuer) BETWEEN 1 AND 512),
   algorithm text NOT NULL CHECK (algorithm IN ('ML-DSA-44','ML-DSA-65','ML-DSA-87')),
   public_key_bytes bytea NOT NULL,
@@ -30,9 +30,9 @@ CREATE TABLE IF NOT EXISTS public.ada_crypto_policy_versions (
   tenant_id uuid NOT NULL REFERENCES public.ada_tenants(id) ON DELETE RESTRICT,
   target_spiffe_id text NOT NULL CHECK (
     length(target_spiffe_id) BETWEEN 1 AND 512
-    AND target_spiffe_id ~ '^spiffe://[^/]+/.+$'
+    AND target_spiffe_id ~ '^spiffe://[^/?#]+(/[^?#]+)?$'
   ),
-  epoch bigint NOT NULL CHECK (epoch BETWEEN 1 AND 9223372036854775807),
+  epoch bigint NOT NULL CHECK (epoch BETWEEN 1 AND 9007199254740991),
   policy_id text NOT NULL CHECK (length(policy_id) BETWEEN 1 AND 256),
   policy_digest text NOT NULL CHECK (policy_digest ~ '^sha256:[0-9a-f]{64}$'),
   parent_policy_digest text CHECK (
@@ -156,6 +156,11 @@ BEGIN
   ) INTO key_is_trusted;
   IF NOT key_is_trusted THEN
     RAISE EXCEPTION 'crypto policy signing key is unknown, revoked, expired or mismatched'
+      USING ERRCODE='22023';
+  END IF;
+
+  IF NEW.not_before > clock_timestamp() OR NEW.expires_at <= clock_timestamp() THEN
+    RAISE EXCEPTION 'crypto policy must be currently valid when appended'
       USING ERRCODE='22023';
   END IF;
 
@@ -349,6 +354,10 @@ BEGIN
   PERFORM pg_advisory_xact_lock(
     hashtextextended(p_tenant_id::text || ':ada-crypto-policy',0)
   );
+  IF p_not_before > clock_timestamp() OR p_expires_at <= clock_timestamp() THEN
+    RAISE EXCEPTION 'crypto policy must be currently valid when appended'
+      USING ERRCODE='22023';
+  END IF;
   INSERT INTO public.ada_crypto_policy_versions(
     tenant_id,target_spiffe_id,epoch,policy_id,policy_digest,parent_policy_digest,
     issuer,signing_key_id,signing_algorithm,compact_jws,issued_at,not_before,expires_at

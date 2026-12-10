@@ -21,6 +21,7 @@ from ada_ledger.crypto_policy import (
     VerifiedCryptoPolicy,
     check_signature_algorithms,
     check_tls_negotiation,
+    crypto_policy_signing_kid,
 )
 
 NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
@@ -268,6 +269,26 @@ def test_rejects_missing_pq_signature_requirement_and_invalid_legacy_deadline(au
         _verify(_jws(policy, private_key), trusted_key)
 
 
+def test_expired_legacy_deadline_only_disables_legacy_for_its_purpose(authority):
+    private_key, trusted_key = authority
+    policy = _policy()
+    policy["purposes"]["delegation_signature"]["allowed_algorithms"].append("EdDSA")
+    policy["purposes"]["delegation_signature"]["legacy_allowed_until"] = "2026-12-09T05:59:59Z"
+    verified = _verify(_jws(policy, private_key), trusted_key)
+
+    # A PQ-only evidence check remains valid after delegation's legacy window closes.
+    check_signature_algorithms(
+        verified, purpose="evidence_signature", observed_algorithms=["ML-DSA-65"], now=NOW
+    )
+    with pytest.raises(CryptoPolicyDenied, match="after its approved transition deadline"):
+        check_signature_algorithms(
+            verified,
+            purpose="delegation_signature",
+            observed_algorithms=["ML-DSA-65", "EdDSA"],
+            now=NOW,
+        )
+
+
 def test_rejects_expired_not_yet_valid_and_overlong_policies(authority):
     private_key, trusted_key = authority
     policy = _policy(expires_at="2026-12-09T05:59:59Z")
@@ -310,7 +331,7 @@ def test_tls_observation_requires_actual_tls13_hybrid_group(authority):
     private_key, trusted_key = authority
     verified = _verify(_jws(_policy(), private_key), trusted_key)
 
-    check_tls_negotiation(verified, tls_version="TLSv1.3", negotiated_group="X25519MLKEM768")
+    check_tls_negotiation(verified, tls_version="TLSv1.3", negotiated_group="X25519MLKEM768", now=NOW)
     with pytest.raises(CryptoPolicyDenied, match="not TLS 1.3"):
         check_tls_negotiation(verified, tls_version="TLSv1.2", negotiated_group="X25519MLKEM768", now=NOW)
     with pytest.raises(CryptoPolicyDenied, match="not an allowed PQ/T hybrid"):
@@ -388,9 +409,54 @@ def test_crypto_policy_schema_matches_runtime_accepted_document(authority):
     private_key, trusted_key = authority
     assert _verify(_jws(policy, private_key), trusted_key).policy_id == policy["policy_id"]
 
+    pathless = copy.deepcopy(policy)
+    pathless["target_spiffe_id"] = "spiffe://example.org"
+    assert list(schema.iter_errors(pathless)) == []
+    assert _verify(
+        _jws(pathless, private_key), trusted_key, expected_target_spiffe_id="spiffe://example.org"
+    ).target_spiffe_id == "spiffe://example.org"
+
+    oversized_epoch = copy.deepcopy(policy)
+    oversized_epoch["epoch"] = 9_007_199_254_740_992
+    assert list(schema.iter_errors(oversized_epoch))
+    with pytest.raises(CryptoPolicyValidationError, match="exactly representable"):
+        _verify(_jws(oversized_epoch, private_key), trusted_key)
+
     invalid = copy.deepcopy(policy)
     invalid["purposes"]["tls_key_establishment"]["allowed_groups"] = ["secp256r1"]
     assert list(schema.iter_errors(invalid))
+
+
+@pytest.mark.asyncio
+async def test_postgres_trust_key_registration_rejects_revoked_keys_before_database_io(authority):
+    from ada_ledger.postgres import PostgresLedger
+
+    _, trusted_key = authority
+    revoked_key = TrustedCryptoPolicyKey(
+        kid=trusted_key.kid,
+        algorithm=trusted_key.algorithm,
+        issuer=trusted_key.issuer,
+        public_key_bytes=trusted_key.public_key_bytes,
+        revoked=True,
+    )
+    ledger = PostgresLedger(
+        "postgresql://unused.invalid/adae",
+        pool_factory=lambda *args, **kwargs: None,
+    )
+    with pytest.raises(CryptoPolicyValidationError, match="revoked policy keys"):
+        await ledger.register_crypto_policy_trust_key(
+            tenant_id="12345678-1234-5678-1234-567812345678",
+            trusted_key=revoked_key,
+        )
+
+
+def test_crypto_policy_signing_kid_is_only_extracted_from_a_canonical_valid_header(authority):
+    private_key, _ = authority
+    token = _jws(_policy(), private_key)
+    assert crypto_policy_signing_kid(token) == KID
+    malformed = _b64url(canonicalize_json({"alg": "ML-DSA-65", "kid": {"nested": []}, "typ": JWS_TYPE}))
+    with pytest.raises(CryptoPolicySignatureError, match="kid is invalid"):
+        crypto_policy_signing_kid(".".join((malformed, token.split(".")[1], token.split(".")[2])))
 
 
 def test_rejects_malformed_timestamps_and_invalid_trust_key_configuration(authority):
@@ -467,9 +533,9 @@ def test_signature_policy_rejects_non_sequence_observations(authority):
     private_key, trusted_key = authority
     verified = _verify(_jws(_policy(), private_key), trusted_key)
     with pytest.raises(CryptoPolicyDenied, match="must be a sequence"):
-        check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms=None)
+        check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms=None, now=NOW)
     with pytest.raises(CryptoPolicyDenied, match="must be a sequence"):
-        check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms="ML-DSA-65")
+        check_signature_algorithms(verified, purpose="delegation_signature", observed_algorithms="ML-DSA-65", now=NOW)
 
 
 def test_verified_policy_cannot_be_forged_by_direct_construction():

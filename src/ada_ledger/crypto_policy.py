@@ -18,6 +18,7 @@ from .interop import parse_spiffe_id
 
 JWS_TYPE = "application/adae-crypto-policy+jws"
 POLICY_SCHEMA_VERSION = "adae-crypto-policy/1"
+MAX_CRYPTO_POLICY_EPOCH = (1 << 53) - 1
 POLICY_PURPOSES = frozenset(
     {
         "tls_key_establishment",
@@ -306,8 +307,12 @@ class CryptoPolicyVerifier:
         if not payload["target_spiffe_id"].startswith("spiffe://"):
             raise CryptoPolicyValidationError("crypto-policy target must be an exact SPIFFE ID")
         epoch = payload["epoch"]
-        if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 1:
-            raise CryptoPolicyValidationError("crypto-policy epoch must be a positive integer")
+        if (
+            not isinstance(epoch, int)
+            or isinstance(epoch, bool)
+            or not 1 <= epoch <= MAX_CRYPTO_POLICY_EPOCH
+        ):
+            raise CryptoPolicyValidationError("crypto-policy epoch must be a positive exactly representable integer")
         if epoch < minimum_epoch:
             raise CryptoPolicyValidationError("crypto-policy epoch is below the trusted high-water mark")
 
@@ -375,8 +380,8 @@ class CryptoPolicyVerifier:
             legacy_until = signature_policy["legacy_allowed_until"]
             if legacy_allowed:
                 deadline = _parse_utc_timestamp(legacy_until, f"{purpose} legacy_allowed_until")
-                if deadline <= now or deadline > policy_expires_at:
-                    raise CryptoPolicyValidationError(f"{purpose} legacy exception is expired or outlives the policy")
+                if deadline > policy_expires_at:
+                    raise CryptoPolicyValidationError(f"{purpose} legacy exception outlives the policy")
             elif legacy_until is not None:
                 raise CryptoPolicyValidationError(f"{purpose} has a legacy deadline but allows no legacy algorithm")
 
@@ -476,6 +481,39 @@ def _unique_string_list(value: Any, field: str) -> tuple[str, ...]:
     if len(value) != len(set(value)):
         raise CryptoPolicyValidationError(f"{field} contains duplicate values")
     return tuple(value)
+
+
+def crypto_policy_signing_kid(compact_jws: str) -> str:
+    """Extract the validated protected-header KID as an untrusted lookup hint.
+
+    The caller MUST still pass the token through ``CryptoPolicyVerifier.verify``;
+    this helper does not establish key trust or validate a signature.
+    """
+    if not isinstance(compact_jws, str) or not compact_jws.isascii() or len(compact_jws) > 1_048_576:
+        raise CryptoPolicySignatureError("crypto-policy JWS is missing, non-ASCII or exceeds the size limit")
+    segments = compact_jws.split(".")
+    if len(segments) != 3:
+        raise CryptoPolicySignatureError("crypto-policy must use compact JWS serialization")
+    try:
+        protected_bytes = _b64url_decode(segments[0])
+        header = parse_json_strict(protected_bytes)
+        if not isinstance(header, dict) or set(header) != {"alg", "kid", "typ"}:
+            raise CryptoPolicySignatureError("JWS protected header has missing or unsupported members")
+        if canonicalize_json(header) != protected_bytes:
+            raise CryptoPolicySignatureError("JWS protected header must be canonical JSON")
+        if header.get("typ") != JWS_TYPE:
+            raise CryptoPolicySignatureError("JWS typ does not identify an ADAE crypto-policy")
+        algorithm = header.get("alg")
+        kid = header.get("kid")
+        if not isinstance(algorithm, str) or algorithm not in PQ_SIGNATURE_ALGORITHMS:
+            raise CryptoPolicySignatureError("crypto-policy JWS must use an RFC 9964 ML-DSA algorithm")
+        if not isinstance(kid, str) or not _KID.fullmatch(kid):
+            raise CryptoPolicySignatureError("crypto-policy JWS kid is invalid")
+        return kid
+    except CryptoPolicySignatureError:
+        raise
+    except (ValueError, CanonicalizationError, UnicodeError) as exc:
+        raise CryptoPolicySignatureError("crypto-policy JWS has invalid base64url or protected JSON") from exc
 
 
 def _b64url_decode(value: str) -> bytes:

@@ -16,6 +16,7 @@ from .crypto_policy import (
     CryptoPolicyVerifier,
     TrustedCryptoPolicyKey,
     VerifiedCryptoPolicy,
+    crypto_policy_signing_kid,
 )
 from .http_signatures import (
     ADAE_HTTP_SIGNATURE_TAG,
@@ -388,6 +389,8 @@ class PostgresLedger:
         """Register one public-only ML-DSA key through the restricted RPC."""
         if not isinstance(trusted_key, TrustedCryptoPolicyKey):
             raise TypeError("trusted_key must be a validated TrustedCryptoPolicyKey")
+        if trusted_key.revoked:
+            raise CryptoPolicyValidationError("revoked policy keys must be registered only through explicit terminal revocation")
         try:
             tenant = str(uuid.UUID(str(tenant_id)))
         except (ValueError, TypeError, AttributeError) as exc:
@@ -472,9 +475,12 @@ class PostgresLedger:
             tenant = str(uuid.UUID(str(tenant_id)))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ValueError("tenant_id must be a UUID") from exc
-        current_time = now if now is not None else datetime.now(UTC)
-        if not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None:
+        current_time = now
+        if current_time is not None and (
+            not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None
+        ):
             raise ValueError("crypto policy publication time must be timezone-aware")
+        signing_kid = crypto_policy_signing_kid(compact_jws)
 
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute(
@@ -486,20 +492,18 @@ class PostgresLedger:
                 (tenant,),
             )
             key_rows = await key_cursor.fetchall()
-            trusted_keys = {
-                row[0]: TrustedCryptoPolicyKey(
-                    kid=row[0],
-                    algorithm=row[1],
-                    issuer=row[2],
-                    public_key_bytes=bytes(row[3]),
-                    not_before=row[4],
-                    not_after=row[5],
-                    revoked=row[6] is not None,
-                )
-                for row in key_rows
-            }
-            if not trusted_keys:
-                raise CryptoPolicyValidationError("no independently registered crypto policy trust keys")
+            signing_row = next((row for row in key_rows if row[0] == signing_kid), None)
+            if signing_row is None:
+                raise CryptoPolicyValidationError("policy signing key is not independently registered for this tenant")
+            trusted_key = TrustedCryptoPolicyKey(
+                kid=signing_row[0],
+                algorithm=signing_row[1],
+                issuer=signing_row[2],
+                public_key_bytes=bytes(signing_row[3]),
+                not_before=signing_row[4],
+                not_after=signing_row[5],
+                revoked=signing_row[6] is not None,
+            )
 
             latest_cursor = await conn.execute(
                 """SELECT epoch,policy_digest
@@ -509,14 +513,15 @@ class PostgresLedger:
             latest = await latest_cursor.fetchone()
             minimum_epoch = int(latest[0]) + 1 if latest else 1
             expected_parent = latest[1] if latest else None
-            verifier = CryptoPolicyVerifier(trusted_keys)
+            verification_time = current_time if current_time is not None else datetime.now(UTC)
+            verifier = CryptoPolicyVerifier({signing_kid: trusted_key})
             verified = verifier.verify(
                 compact_jws,
                 expected_tenant_id=tenant,
                 expected_target_spiffe_id=target_spiffe_id,
                 minimum_epoch=minimum_epoch,
                 expected_parent_digest=expected_parent,
-                now=current_time,
+                now=verification_time,
             )
             if verified.epoch != minimum_epoch:
                 raise CryptoPolicyValidationError(
@@ -556,8 +561,10 @@ class PostgresLedger:
             tenant = str(uuid.UUID(str(tenant_id)))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ValueError("tenant_id must be a UUID") from exc
-        current_time = now if now is not None else datetime.now(UTC)
-        if not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None:
+        current_time = now
+        if current_time is not None and (
+            not isinstance(current_time, datetime) or current_time.tzinfo is None or current_time.utcoffset() is None
+        ):
             raise ValueError("crypto policy verification time must be timezone-aware")
 
         async with self._pool.connection() as conn, conn.transaction():
@@ -580,28 +587,28 @@ class PostgresLedger:
                 (tenant,),
             )
             key_rows = await key_cursor.fetchall()
-            trusted_keys = {
-                row[0]: TrustedCryptoPolicyKey(
-                    kid=row[0],
-                    algorithm=row[1],
-                    issuer=row[2],
-                    public_key_bytes=bytes(row[3]),
-                    not_before=row[4],
-                    not_after=row[5],
-                    revoked=row[6] is not None,
-                )
-                for row in key_rows
-            }
-            if not trusted_keys:
-                raise CryptoPolicyValidationError("no independently registered crypto policy trust keys")
+            signing_kid = policy_row[5]
+            signing_row = next((row for row in key_rows if row[0] == signing_kid), None)
+            if signing_row is None:
+                raise CryptoPolicyValidationError("stored crypto policy signing key is no longer registered")
+            trusted_key = TrustedCryptoPolicyKey(
+                kid=signing_row[0],
+                algorithm=signing_row[1],
+                issuer=signing_row[2],
+                public_key_bytes=bytes(signing_row[3]),
+                not_before=signing_row[4],
+                not_after=signing_row[5],
+                revoked=signing_row[6] is not None,
+            )
             parent_digest = policy_row[3]
-            verified = CryptoPolicyVerifier(trusted_keys).verify(
+            verification_time = current_time if current_time is not None else datetime.now(UTC)
+            verified = CryptoPolicyVerifier({signing_kid: trusted_key}).verify(
                 policy_row[7],
                 expected_tenant_id=tenant,
                 expected_target_spiffe_id=target_spiffe_id,
                 minimum_epoch=int(policy_row[1]),
                 expected_parent_digest=parent_digest,
-                now=current_time,
+                now=verification_time,
             )
             if (
                 verified.epoch != int(policy_row[1])

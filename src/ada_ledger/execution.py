@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import re
 import threading
@@ -394,6 +395,75 @@ class ExecutionGateway:
             raise ExecutionDenied("receipt_currency_invalid")
         return adapter, dict(action), parameter_record
 
+    async def _complete_cancelled_pre_dispatch(
+        self,
+        *,
+        tenant_id: str,
+        action_jti: str,
+        reason_code: str,
+    ) -> None:
+        """Best-effort durable completion when cancellation precedes adapter dispatch."""
+        result = {"status": "failed", "reason_code": reason_code}
+        completion = asyncio.create_task(
+            self.ledger.complete_action_execution(
+                tenant_id=tenant_id,
+                action_jti=action_jti,
+                status="failed",
+                result=result,
+                failure_code=reason_code,
+            )
+        )
+        try:
+            await asyncio.shield(completion)
+        except asyncio.CancelledError:
+            # A second cancellation must not abandon the already-created ledger write.
+            await completion
+
+    async def _revalidate_dispatch_authority(
+        self,
+        *,
+        principal: McpPrincipal,
+        action: Mapping[str, Any],
+        target_workload_spiffe_id: str | None,
+        cross_layer_identity: VerifiedTransportIdentityBinding | None,
+    ) -> None:
+        """Recheck all time-bounded authority after an asynchronous policy gate."""
+        await self._refresh_workload_identity()
+        fresh_peer_expiry: datetime | None = None
+        if self.attestation is not None:
+            peer = await self.attestation.peer(principal)
+            peer.check(principal.subject, self.clock())
+            if peer.spiffe_id != target_workload_spiffe_id:
+                raise ExecutionDenied("execution_peer_identity_changed")
+            if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
+                raise ExecutionDenied("execution_peer_or_executor_issuer_unverified")
+            fresh_peer_expiry = peer.svid.expires_at
+
+        # No awaits follow this snapshot: it is the last local check before dispatch.
+        now = self.clock()
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ExecutionDenied("execution_clock_invalid")
+        now = now.astimezone(UTC)
+        if self.executor_svid.expires_at.tzinfo is None or self.executor_svid.expires_at <= now:
+            raise ExecutionDenied("execution_workload_identity_expired")
+        if self.executor_svid.audience != (self.executor_svid_audience,):
+            raise ExecutionDenied("execution_workload_audience_mismatch")
+
+        action_expiry = action.get("expires_at")
+        if "expires_at" in action and (type(action_expiry) is not int or now.timestamp() >= action_expiry):
+            raise ExecutionDenied("execution_authority_expired")
+        if self.attestation is not None and (
+            fresh_peer_expiry is None
+            or fresh_peer_expiry.tzinfo is None
+            or fresh_peer_expiry <= now
+        ):
+            raise ExecutionDenied("execution_peer_identity_expired")
+        if cross_layer_identity is not None and (
+            cross_layer_identity.svid_expires_at.tzinfo is None
+            or cross_layer_identity.svid_expires_at <= now
+        ):
+            raise ExecutionDenied("execution_cross_layer_identity_expired")
+
     def _verify_crypto_policy_grant(
         self,
         grant: Mapping[str, Any],
@@ -584,6 +654,13 @@ class ExecutionGateway:
                     deadlines.append(peer_args.get("peer_expires_at"))
                 if any(type(d) is not int or self.clock().timestamp() >= d for d in deadlines):
                     raise ExecutionDenied("execution_authority_expired")
+        except asyncio.CancelledError:
+            await self._complete_cancelled_pre_dispatch(
+                tenant_id=principal.tenant_id,
+                action_jti=action_jti,
+                reason_code="execution_cancelled_before_dispatch",
+            )
+            raise
         except Exception:  # noqa: BLE001 - no adapter call has started at this point
             result = {"status": "failed", "reason_code": "executor_identity_revalidation_failed"}
             completed = await self.ledger.complete_action_execution(
@@ -627,6 +704,21 @@ class ExecutionGateway:
                     action=action,
                     parameters=parameters,
                 )
+                await self._revalidate_dispatch_authority(
+                    principal=principal,
+                    action=action,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
+                    cross_layer_identity=cross_layer_identity,
+                )
+            except asyncio.CancelledError:
+                await self._complete_cancelled_pre_dispatch(
+                    tenant_id=principal.tenant_id,
+                    action_jti=action_jti,
+                    reason_code="crypto_policy_gate_cancelled",
+                )
+                raise
+            except ExecutionDenied:
+                reason_code = "execution_authority_revalidation_failed"
             except _CryptoPolicyGateDenied:
                 reason_code = "crypto_policy_denied"
             except _CryptoPolicyGrantInvalid:
@@ -671,6 +763,8 @@ class ExecutionGateway:
             failure_code = None
         except Exception:  # noqa: BLE001 - effect may have happened before transport failure
             result = {"status": "indeterminate", "reason_code": "executor_outcome_unknown"}
+            if crypto_policy_authorization is not None:
+                result["crypto_policy_authorization"] = crypto_policy_authorization
             status = "indeterminate"
             failure_code = "executor_outcome_unknown"
         completed = await self.ledger.complete_action_execution(

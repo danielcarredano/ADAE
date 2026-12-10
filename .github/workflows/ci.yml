@@ -127,6 +127,13 @@ jobs:
           export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
           export ADA_TEST_SCHEMA_DSN="$ADA_TEST_INTEGRATION_DATABASE_URL"
           export ADAE_CRL_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
+          python - <<'PYTEST_DB_CHECK'
+          import os
+          import psycopg
+          assert os.environ.get("ADA_TEST_DATABASE_URL"), "fresh integration database URL is required"
+          assert os.environ.get("ADA_TEST_BASE_DATABASE_URL"), "disposable PostgreSQL server URL is required"
+          print("PostgreSQL persistence test prerequisites verified.")
+          PYTEST_DB_CHECK
           pytest -q -rs \
             tests/test_h1_supabase_layout.py \
             tests/test_supabase_migration_mirror.py \

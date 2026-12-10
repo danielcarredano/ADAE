@@ -14,8 +14,12 @@ except ImportError:  # pragma: no cover - optional outside the database test ext
 
 DSN = os.getenv("ADA_TEST_DATABASE_URL")
 BASE_DSN = os.getenv("ADA_TEST_BASE_DATABASE_URL")
-if not DSN or not BASE_DSN or psycopg is None:
-    pytest.skip("crypto-policy persistence tests require the fresh PostgreSQL integration database", allow_module_level=True)
+if not DSN:
+    pytest.skip("set ADA_TEST_DATABASE_URL to run crypto-policy persistence tests", allow_module_level=True)
+if psycopg is None:
+    raise pytest.UsageError("ADA_TEST_DATABASE_URL is set, but psycopg is unavailable; install the PostgreSQL test dependencies")
+if not BASE_DSN:
+    raise pytest.UsageError("ADA_TEST_DATABASE_URL is set, but ADA_TEST_BASE_DATABASE_URL is missing; provide a disposable PostgreSQL server DSN for fresh-layout setup")
 
 from adae_testkit import new_tenant
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
@@ -140,6 +144,21 @@ def test_postgres_crypto_policy_history_key_lifecycle_and_anti_rollback():
                 tenant_id=tenant, target_spiffe_id=TARGET, now=now
             )
             assert loaded_first.policy_digest == first.policy_digest
+
+            expired_jws = signer1.sign_policy(
+                tenant_id=tenant,
+                epoch=2,
+                parent_digest=first.policy_digest,
+                policy_id="expired-at-database-append",
+                now=now - timedelta(days=3),
+            )
+            with pytest.raises(psycopg.Error, match="must be currently valid"):
+                await ledger.publish_crypto_policy(
+                    tenant_id=tenant,
+                    target_spiffe_id=TARGET,
+                    compact_jws=expired_jws,
+                    now=now - timedelta(days=3),
+                )
 
             # Rotate to a new public key without rewriting or deleting the
             # previous key or signed policy history.
@@ -325,6 +344,18 @@ def test_postgres_crypto_policy_concurrent_epoch_publish_serializes_without_fork
     _run(run())
 
 
+def test_postgres_crypto_policy_trust_key_rpc_rejects_noncanonical_key_ids():
+    tenant = new_tenant(DSN)
+    public_key = MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
+    with psycopg.connect(DSN) as conn, pytest.raises(psycopg.Error):
+        conn.execute(
+            """SELECT public.ada_crypto_policy_register_trust_key_v1(
+                       %s::uuid,%s,%s,%s,%s,%s,%s
+                   )""",
+            (tenant, "old key", ISSUER, "ML-DSA-65", public_key, None, None),
+        )
+
+
 def test_postgres_crypto_policy_tables_are_rpc_only_for_service_role():
     with psycopg.connect(DSN) as conn:
         rows = conn.execute(
@@ -337,7 +368,12 @@ def test_postgres_crypto_policy_tables_are_rpc_only_for_service_role():
                  has_table_privilege('service_role','public.ada_crypto_policy_versions','SELECT,INSERT,UPDATE,DELETE'),
                  has_function_privilege('anon','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
                  has_function_privilege('authenticated','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('anon','public.ada_crypto_policy_revoke_trust_key_v1(uuid,text)','EXECUTE'),
+                 has_function_privilege('authenticated','public.ada_crypto_policy_revoke_trust_key_v1(uuid,text)','EXECUTE'),
+                 has_function_privilege('anon','public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('authenticated','public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone)','EXECUTE'),
                  has_function_privilege('service_role','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('service_role','public.ada_crypto_policy_revoke_trust_key_v1(uuid,text)','EXECUTE'),
                  has_function_privilege('service_role','public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone)','EXECUTE')"""
         ).fetchone()
-        assert rows == (False, False, False, False, False, False, False, False, True, True)
+        assert rows == (False,) * 12 + (True,) * 3

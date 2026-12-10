@@ -11,6 +11,14 @@ def test_ci_requires_postgres_17_database_before_integration_tests() -> None:
 
 def test_crypto_policy_postgres_integration_runs_in_fresh_supabase_layout() -> None:
     workflow = (Path(__file__).resolve().parents[1] / '.github' / 'workflows' / 'ci.yml').read_text()
-    expected = "tests/test_conformance.py " + "\\" + "\n" + "            tests/test_crypto_policy_postgres.py"
-    assert expected in workflow
+    start = workflow.index("      - name: Run 0.21 H1-H6, v4, dual-layer binding, RLS/ACL and evidence tests")
+    end = workflow.index("      - name: Verify encrypted PostgreSQL PITR", start)
+    database_step = workflow[start:end]
+
+    assert "ADA_TEST_BASE_DATABASE_URL:" in database_step
+    assert 'export ADA_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"' in database_step
+    assert "import psycopg" in database_step
+    assert "PostgreSQL persistence test prerequisites verified" in database_step
+    assert "tests/test_conformance.py" in database_step
+    assert "tests/test_crypto_policy_postgres.py" in database_step
     assert "ada_ledger/sql/migrations/20261210055000_adae_crypto_policy_state_v1.sql" in workflow

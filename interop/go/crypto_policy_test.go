@@ -120,13 +120,13 @@ func TestCryptoPolicyEnforcesTLSAndApplicationSignatureAlgorithms(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckCryptoPolicyTLS(verified, "TLSv1.3", "X25519MLKEM768"); err != nil {
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.3", "X25519MLKEM768", verified.NotBefore()); err != nil {
 		t.Fatalf("allowed hybrid TLS group was rejected: %v", err)
 	}
-	if err := CheckCryptoPolicyTLS(verified, "TLSv1.2", "X25519MLKEM768"); err == nil {
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.2", "X25519MLKEM768", verified.NotBefore()); err == nil {
 		t.Fatal("classical TLS version was unexpectedly accepted")
 	}
-	if err := CheckCryptoPolicyTLS(verified, "TLSv1.3", "secp256r1"); err == nil {
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.3", "secp256r1", verified.NotBefore()); err == nil {
 		t.Fatal("classical-only negotiated group was unexpectedly accepted")
 	}
 	if err := CheckCryptoPolicySignatureAlgorithms(verified, "delegation_signature", []string{"ML-DSA-65"}, verified.NotBefore()); err != nil {
@@ -140,6 +140,48 @@ func TestCryptoPolicyEnforcesTLSAndApplicationSignatureAlgorithms(t *testing.T) 
 	}
 	if err := CheckCryptoPolicySignatureAlgorithms(verified, "delegation_signature", []string{"ML-DSA-65", "EdDSA"}, verified.NotBefore()); err == nil {
 		t.Fatal("unapproved legacy signature was unexpectedly accepted")
+	}
+}
+
+func TestCryptoPolicyTLSDecisionChecksPolicyValidityWindow(t *testing.T) {
+	vector := loadCryptoPolicyTestVector(t)
+	verified, err := VerifyCryptoPolicy(cryptoPolicyInputFromVector(t, vector))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.3", "X25519MLKEM768", verified.NotBefore()); err != nil {
+		t.Fatalf("not_before boundary should be inclusive: %v", err)
+	}
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.3", "X25519MLKEM768", verified.ExpiresAt()); err == nil || !strings.Contains(err.Error(), "not currently valid") {
+		t.Fatalf("expires_at boundary should be exclusive: %v", err)
+	}
+}
+
+func TestCryptoPolicyTimeRejectsYearZeroAndAcceptsYearOne(t *testing.T) {
+	if _, err := parseCryptoPolicyTime("0000-01-01T00:00:00Z", "issued_at"); err == nil {
+		t.Fatal("year zero was accepted as an RFC 3339 policy timestamp")
+	}
+	if _, err := parseCryptoPolicyTime("0001-01-01T00:00:00Z", "issued_at"); err != nil {
+		t.Fatalf("year one should remain valid: %v", err)
+	}
+}
+
+func TestCryptoPolicyExpiredLegacyDeadlineDoesNotInvalidatePQPurposes(t *testing.T) {
+	deadline := "2026-12-09T05:59:59Z"
+	purpose := CryptoPolicySignaturePurpose{
+		RequiredAlgorithms: []string{"ML-DSA-65"},
+		AllowedAlgorithms:  []string{"ML-DSA-65", "EdDSA"},
+		LegacyAllowedUntil: &deadline,
+	}
+	purposes := CryptoPolicyPurposes{
+		TLSKeyEstablishment: CryptoPolicyTLSKeyEstablishment{AllowedGroups: []string{"X25519MLKEM768"}},
+		DelegationSignature: purpose,
+		RevocationSignature: CryptoPolicySignaturePurpose{RequiredAlgorithms: []string{"ML-DSA-65"}, AllowedAlgorithms: []string{"ML-DSA-65"}},
+		EvidenceSignature:   CryptoPolicySignaturePurpose{RequiredAlgorithms: []string{"ML-DSA-65"}, AllowedAlgorithms: []string{"ML-DSA-65"}},
+	}
+	expires := time.Date(2026, time.December, 11, 5, 59, 0, 0, time.UTC)
+	if err := validateCryptoPolicyPurposes(purposes, expires); err != nil {
+		t.Fatalf("an expired transition deadline must not invalidate PQ-only policy use: %v", err)
 	}
 }
 
@@ -280,55 +322,105 @@ func makeCryptoPolicyTLSServerCertificate(t *testing.T, peerSPIFFE string) (tls.
 	return tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: leafKey, Leaf: leafCert}, roots
 }
 
-func performCryptoPolicyTLSHandshake(t *testing.T, curve tls.CurveID, roots *x509.CertPool, cert tls.Certificate) *tls.Conn {
+func performCryptoPolicyTLSHandshake(t *testing.T, curve tls.CurveID, roots *x509.CertPool, cert tls.Certificate, insecureSkipVerify ...bool) *tls.Conn {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = listener.Close() })
 	type serverHandshakeResult struct {
 		connection *tls.Conn
 		err        error
 	}
 	serverResult := make(chan serverHandshakeResult, 1)
+	serverOwned := make(chan struct{})
+	serverDone := make(chan struct{})
 	go func() {
+		var server *tls.Conn
+		handedOff := false
+		defer func() {
+			if server != nil && !handedOff {
+				_ = server.Close()
+			}
+			close(serverDone)
+		}()
 		raw, acceptErr := listener.Accept()
 		if acceptErr != nil {
 			serverResult <- serverHandshakeResult{err: acceptErr}
 			return
 		}
-		server := tls.Server(raw, &tls.Config{
+		server = tls.Server(raw, &tls.Config{
 			Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13,
 			MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{curve},
 		})
-		serverResult <- serverHandshakeResult{connection: server, err: server.Handshake()}
+		_ = server.SetDeadline(time.Now().Add(10 * time.Second))
+		if handshakeErr := server.Handshake(); handshakeErr != nil {
+			serverResult <- serverHandshakeResult{connection: server, err: handshakeErr}
+			return
+		}
+		serverResult <- serverHandshakeResult{connection: server}
+		select {
+		case <-serverOwned:
+			handedOff = true
+		case <-time.After(10 * time.Second):
+		}
 	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		select {
+		case result := <-serverResult:
+			if result.connection != nil {
+				_ = result.connection.Close()
+			}
+		default:
+		}
+		select {
+		case <-serverDone:
+		case <-time.After(11 * time.Second):
+			t.Error("server TLS handshake goroutine did not terminate")
+		}
+	})
 
 	rawClient, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+	insecure := len(insecureSkipVerify) > 0 && insecureSkipVerify[0]
 	client := tls.Client(rawClient, &tls.Config{
 		RootCAs: roots, ServerName: "server.example.org", MinVersion: tls.VersionTLS13,
 		MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{curve},
+		// InsecureSkipVerify is only enabled by the negative observer test below.
+		InsecureSkipVerify: insecure,
 	})
 	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		_ = client.Close()
 		t.Fatal(err)
 	}
 	if err := client.Handshake(); err != nil {
 		_ = client.Close()
+		select {
+		case result := <-serverResult:
+			if result.connection != nil {
+				_ = result.connection.Close()
+			}
+			close(serverOwned)
+		case <-serverDone:
+		}
 		t.Fatalf("client TLS handshake failed: %v", err)
 	}
 	result := <-serverResult
 	if result.err != nil {
 		_ = client.Close()
+		close(serverOwned)
 		if result.connection != nil {
 			_ = result.connection.Close()
 		}
 		t.Fatalf("server TLS handshake failed: %v", result.err)
 	}
+	close(serverOwned)
 	if err := client.SetDeadline(time.Time{}); err != nil {
+		_ = client.Close()
+		_ = result.connection.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -375,5 +467,13 @@ func TestCryptoPolicyMeasuresActualHybridTLSHandshakeAndDeniesClassicalDowngrade
 	}
 	if _, err := ObserveCryptoPolicyTLSConnection(verified, hybridConnection, vector.TargetSPIFFEID, verified.ExpiresAt()); err == nil || !strings.Contains(err.Error(), "not currently valid") {
 		t.Fatalf("expired crypto policy was not denied: %v", err)
+	}
+
+	unverifiedConnection := performCryptoPolicyTLSHandshake(t, tls.X25519MLKEM768, roots, cert, true)
+	if len(unverifiedConnection.ConnectionState().VerifiedChains) != 0 {
+		t.Fatal("negative fixture unexpectedly verified the server certificate chain")
+	}
+	if _, err := ObserveCryptoPolicyTLSConnection(verified, unverifiedConnection, vector.TargetSPIFFEID, verified.NotBefore()); err == nil || !strings.Contains(err.Error(), "chain was not verified") {
+		t.Fatalf("TLS measurement without an authenticated certificate chain was accepted: %v", err)
 	}
 }

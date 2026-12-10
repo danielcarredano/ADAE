@@ -521,6 +521,116 @@ async def test_crypto_policy_gate_exception_fails_closed_before_downstream_adapt
 
 
 @pytest.mark.asyncio
+async def test_crypto_policy_gate_cannot_authorize_dispatch_after_receipt_expiry():
+    from ada_ledger.canonical_json import sha256_json
+
+    demo = EnterpriseDemo()
+    start = demo.gateway.clock()
+    clock = [start]
+    demo.gateway.clock = lambda: clock[0]
+
+    # Rebuild the in-memory test receipt consistently with a two-second lifetime.
+    context = demo.ledger.receipts[demo.payment_jti]["receipt_context"]
+    action = context["action_record_json"]
+    action.pop("action_digest")
+    action["expires_at"] = int((start + timedelta(seconds=2)).timestamp())
+    action_digest = sha256_json(action)
+    action["action_digest"] = action_digest
+    context["action_digest"] = action_digest
+    verification = context["verification_json"]
+    verification["bundle_digest"] = sha256_json(
+        {"action_jti": demo.payment_jti, "action_digest": action_digest}
+    )
+    context["verification_digest"] = sha256_json(verification)
+
+    class DelayedAllowGate:
+        async def authorize_execution(self, **kwargs):
+            grant = _crypto_policy_allow_grant(kwargs)
+            # The grant remains fresh, but the action receipt expires during the await.
+            clock[0] = start + timedelta(seconds=3)
+            return grant
+
+    _install_required_crypto_policy_gate(demo, DelayedAllowGate())
+    demo.gateway.clock = lambda: clock[0]
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "execution_authority_revalidation_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_cannot_dispatch_after_executor_svid_expiry():
+    demo = EnterpriseDemo()
+    start = demo.gateway.clock()
+    clock = [start]
+
+    class DelayedAllowGate:
+        async def authorize_execution(self, **kwargs):
+            grant = _crypto_policy_allow_grant(kwargs)
+            clock[0] = start + timedelta(seconds=3)
+            return grant
+
+    _install_required_crypto_policy_gate(demo, DelayedAllowGate())
+    demo.gateway.clock = lambda: clock[0]
+    demo.gateway.executor_svid = replace(
+        demo.gateway.executor_svid,
+        expires_at=start + timedelta(seconds=2),
+    )
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "execution_authority_revalidation_failed"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_cancellation_completes_claim_without_adapter_dispatch():
+    demo = EnterpriseDemo()
+    started = asyncio.Event()
+
+    class WaitingGate:
+        async def authorize_execution(self, **kwargs):
+            started.set()
+            await asyncio.Future()
+
+    _install_required_crypto_policy_gate(demo, WaitingGate())
+    execution = asyncio.create_task(demo.execute(demo.payment_jti))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+
+    attempt = demo.ledger.attempts[demo.payment_jti]
+    assert attempt["status"] == "failed"
+    assert attempt["failure_code"] == "crypto_policy_gate_cancelled"
+    assert demo.ledger.payment_executor.operation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_authorization_is_preserved_on_indeterminate_adapter_outcome(monkeypatch):
+    demo = EnterpriseDemo()
+
+    class AllowGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs)
+
+    async def timeout(**kwargs):
+        raise TimeoutError("downstream acknowledgement lost after dispatch")
+
+    _install_required_crypto_policy_gate(demo, AllowGate())
+    monkeypatch.setattr(demo.ledger.payment_executor, "execute", timeout)
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert outcome["status"] == "indeterminate"
+    assert outcome["result"]["reason_code"] == "executor_outcome_unknown"
+    assert outcome["result"]["crypto_policy_authorization"]["policy_epoch"] == 7
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "indeterminate"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("overrides", "expected_reason"),
     [

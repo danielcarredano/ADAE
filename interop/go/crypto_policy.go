@@ -12,15 +12,17 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"filippo.io/mldsa"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 )
 
 const (
-	CryptoPolicySchemaVersion  = "adae-crypto-policy/1"
-	cryptoPolicyJWSContentType = "application/adae-crypto-policy+jws"
-	maxCryptoPolicyJWSBytes    = 1 << 20
+	CryptoPolicySchemaVersion        = "adae-crypto-policy/1"
+	cryptoPolicyJWSContentType       = "application/adae-crypto-policy+jws"
+	maxCryptoPolicyJWSBytes          = 1 << 20
+	maxCryptoPolicyEpoch       int64 = 1<<53 - 1
 )
 
 var (
@@ -207,10 +209,6 @@ func VerifyCryptoPolicy(input CryptoPolicyVerifyInput) (VerifiedCryptoPolicy, er
 	if err := requireExactFields(header, []string{"alg", "kid", "typ"}); err != nil {
 		return result, fmt.Errorf("crypto_policy_signature_invalid: protected header: %w", err)
 	}
-	canonicalHeader, err := Canonicalize(protectedRaw)
-	if err != nil || !bytes.Equal(canonicalHeader, protectedRaw) {
-		return result, errors.New("crypto_policy_signature_invalid: protected header is not canonical JCS JSON")
-	}
 	algorithm, err := readString(header["alg"], "alg")
 	if err != nil {
 		return result, fmt.Errorf("crypto_policy_signature_invalid: %w", err)
@@ -225,6 +223,10 @@ func VerifyCryptoPolicy(input CryptoPolicyVerifyInput) (VerifiedCryptoPolicy, er
 	typ, err := readString(header["typ"], "typ")
 	if err != nil || typ != cryptoPolicyJWSContentType {
 		return result, errors.New("crypto_policy_signature_invalid: JWS typ does not identify an ADAE crypto-policy")
+	}
+	canonicalHeader, err := Canonicalize(protectedRaw)
+	if err != nil || !bytes.Equal(canonicalHeader, protectedRaw) {
+		return result, errors.New("crypto_policy_signature_invalid: protected header is not canonical JCS JSON")
 	}
 
 	trustedKey, ok := input.TrustedKeys[kid]
@@ -300,9 +302,10 @@ func VerifyCryptoPolicy(input CryptoPolicyVerifyInput) (VerifiedCryptoPolicy, er
 	if err := json.Unmarshal(payloadRaw, &policy); err != nil {
 		return result, fmt.Errorf("crypto_policy_invalid: cannot decode payload: %w", err)
 	}
-	if policy.SchemaVersion != CryptoPolicySchemaVersion || policy.PolicyID == "" || len(policy.PolicyID) > 256 ||
-		policy.Issuer == "" || len(policy.Issuer) > 512 || policy.TenantID == "" || len(policy.TenantID) > 256 ||
-		policy.TargetSPIFFEID == "" || len(policy.TargetSPIFFEID) > 512 || policy.Epoch < 1 {
+	if policy.SchemaVersion != CryptoPolicySchemaVersion || policy.PolicyID == "" || utf8.RuneCountInString(policy.PolicyID) > 256 ||
+		policy.Issuer == "" || utf8.RuneCountInString(policy.Issuer) > 512 || policy.TenantID == "" || utf8.RuneCountInString(policy.TenantID) > 256 ||
+		policy.TargetSPIFFEID == "" || utf8.RuneCountInString(policy.TargetSPIFFEID) > 512 ||
+		policy.Epoch < 1 || policy.Epoch > maxCryptoPolicyEpoch {
 		return result, errors.New("crypto_policy_invalid: schema version, identity or epoch is invalid")
 	}
 	if policy.Issuer != trustedKey.Issuer {
@@ -350,7 +353,7 @@ func VerifyCryptoPolicy(input CryptoPolicyVerifyInput) (VerifiedCryptoPolicy, er
 		!expiresAt.After(now) || !expiresAt.After(notBefore) || expiresAt.Sub(notBefore) > input.MaxPolicyLifetime {
 		return result, errors.New("crypto_policy_time_invalid: issued, validity or expiry constraints failed")
 	}
-	if err := validateCryptoPolicyPurposes(policy.Purposes, expiresAt, now); err != nil {
+	if err := validateCryptoPolicyPurposes(policy.Purposes, expiresAt); err != nil {
 		return result, err
 	}
 
@@ -446,6 +449,22 @@ func ObserveCryptoPolicyTLSConnection(
 // The caller must independently authenticate the measurement source and bind
 // it to the protected connection, workload identity and action.
 func CheckCryptoPolicyTLS(policy VerifiedCryptoPolicy, tlsVersion, negotiatedGroup string) error {
+	return CheckCryptoPolicyTLSAt(policy, tlsVersion, negotiatedGroup, time.Now().UTC())
+}
+
+// CheckCryptoPolicyTLSAt evaluates measured TLS values at an explicit decision time.
+// The policy is valid on [not_before, expires_at), matching the live observer.
+func CheckCryptoPolicyTLSAt(policy VerifiedCryptoPolicy, tlsVersion, negotiatedGroup string, now time.Time) error {
+	if policy.policyDigest == "" {
+		return errors.New("crypto_policy_denied: a verified policy is required")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	if now.Before(policy.notBefore) || !now.Before(policy.expiresAt) {
+		return errors.New("crypto_policy_denied: crypto policy is not currently valid")
+	}
 	if tlsVersion != "TLSv1.3" {
 		return errors.New("crypto_policy_denied: TLS version is not TLS 1.3")
 	}
@@ -507,7 +526,7 @@ func CheckCryptoPolicySignatureAlgorithms(policy VerifiedCryptoPolicy, purpose s
 	return nil
 }
 
-func validateCryptoPolicyPurposes(purposes CryptoPolicyPurposes, policyExpiresAt, now time.Time) error {
+func validateCryptoPolicyPurposes(purposes CryptoPolicyPurposes, policyExpiresAt time.Time) error {
 	if purposes.TLSKeyEstablishment.AllowClassicalFallback {
 		return errors.New("crypto_policy_invalid: classical-only TLS fallback is prohibited")
 	}
@@ -561,8 +580,8 @@ func validateCryptoPolicyPurposes(purposes CryptoPolicyPurposes, policyExpiresAt
 				return fmt.Errorf("crypto_policy_invalid: %s legacy algorithms require a bounded deadline", name)
 			}
 			deadline, err := parseCryptoPolicyTime(*requirement.LegacyAllowedUntil, name+" legacy_allowed_until")
-			if err != nil || !deadline.After(now) || deadline.After(policyExpiresAt) {
-				return fmt.Errorf("crypto_policy_invalid: %s legacy exception is expired or outlives the policy", name)
+			if err != nil || deadline.After(policyExpiresAt) {
+				return fmt.Errorf("crypto_policy_invalid: %s legacy exception is invalid or outlives the policy", name)
 			}
 		} else if requirement.LegacyAllowedUntil != nil {
 			return fmt.Errorf("crypto_policy_invalid: %s has a legacy deadline but permits no legacy algorithm", name)
@@ -576,7 +595,7 @@ func parseCryptoPolicyTime(value, field string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("crypto_policy_time_invalid: %s must be an RFC 3339 UTC timestamp ending in Z", field)
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, value)
-	if err != nil || !strings.Contains(value, "T") || len(value) < len("2006-01-02T15:04:05Z") {
+	if err != nil || parsed.Year() < 1 || !strings.Contains(value, "T") || len(value) < len("2006-01-02T15:04:05Z") {
 		return time.Time{}, fmt.Errorf("crypto_policy_time_invalid: %s must be a valid RFC 3339 UTC timestamp", field)
 	}
 	return parsed.UTC(), nil
