@@ -325,15 +325,19 @@ def test_postgres_crypto_policy_concurrent_epoch_publish_serializes_without_fork
     _run(run())
 
 
-def test_postgres_crypto_policy_tables_are_not_exposed_to_anon_or_authenticated():
+def test_postgres_crypto_policy_tables_are_rpc_only_for_service_role():
     with psycopg.connect(DSN) as conn:
         rows = conn.execute(
             """SELECT
                  has_table_privilege('anon','public.ada_crypto_policy_trust_keys','SELECT'),
                  has_table_privilege('authenticated','public.ada_crypto_policy_trust_keys','SELECT'),
+                 has_table_privilege('service_role','public.ada_crypto_policy_trust_keys','SELECT,INSERT,UPDATE,DELETE'),
                  has_table_privilege('anon','public.ada_crypto_policy_versions','SELECT'),
                  has_table_privilege('authenticated','public.ada_crypto_policy_versions','SELECT'),
-                 has_table_privilege('service_role','public.ada_crypto_policy_trust_keys','INSERT'),
-                 has_table_privilege('service_role','public.ada_crypto_policy_versions','INSERT')"""
+                 has_table_privilege('service_role','public.ada_crypto_policy_versions','SELECT,INSERT,UPDATE,DELETE'),
+                 has_function_privilege('anon','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('authenticated','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('service_role','public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)','EXECUTE'),
+                 has_function_privilege('service_role','public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone)','EXECUTE')"""
         ).fetchone()
-        assert rows == (False, False, False, False, True, True)
+        assert rows == (False, False, False, False, False, False, False, False, True, True)

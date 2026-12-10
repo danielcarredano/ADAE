@@ -65,6 +65,7 @@ class CryptoPolicyExecutionGate(Protocol):
         action_jti: str,
         action_digest: str,
         executor_spiffe_id: str,
+        target_workload_spiffe_id: str,
         action: Mapping[str, Any],
         parameters: Mapping[str, Any],
         now: datetime,
@@ -95,6 +96,7 @@ _CRYPTO_POLICY_GRANT_FIELDS = frozenset(
         "action_jti",
         "action_digest",
         "executor_spiffe_id",
+        "target_workload_spiffe_id",
         "action_name",
         "audience",
         "resource_digest",
@@ -271,6 +273,8 @@ class ExecutionGateway:
             raise TypeError("crypto_policy_gate must implement authorize_execution")
         if require_crypto_policy and crypto_policy_gate is None:
             raise ValueError("require_crypto_policy requires a trusted crypto_policy_gate")
+        if crypto_policy_gate is not None and attestation is None:
+            raise ValueError("crypto_policy_gate requires host attestation for the target workload SPIFFE ID")
         if (
             isinstance(crypto_policy_max_evidence_age_seconds, bool)
             or not isinstance(crypto_policy_max_evidence_age_seconds, int)
@@ -397,6 +401,7 @@ class ExecutionGateway:
         principal: McpPrincipal,
         action_jti: str,
         action_digest: str,
+        target_workload_spiffe_id: str,
         action: Mapping[str, Any],
         parameters: Mapping[str, Any],
     ) -> dict[str, Any]:
@@ -416,6 +421,7 @@ class ExecutionGateway:
             ("action_jti", action_jti),
             ("action_digest", action_digest),
             ("executor_spiffe_id", self.executor_id),
+            ("target_workload_spiffe_id", target_workload_spiffe_id),
             ("action_name", action.get("action")),
             ("audience", action.get("audience")),
             ("resource_digest", sha256_json({"resource": action.get("resource")})),
@@ -470,13 +476,28 @@ class ExecutionGateway:
             raise ExecutionDenied("invalid_receipt_reference")
         await self._refresh_workload_identity()
         peer_args = {}
+        target_workload_spiffe_id = None
         if self.attestation is not None:
             peer = await self.attestation.peer(principal)
             peer.check(principal.subject, self.clock())
+            target_workload_spiffe_id = peer.spiffe_id
             if not peer.svid.issuer_digest or not self.executor_svid.issuer_digest:
                 raise ExecutionDenied("verified peer and executor issuer digests required")
             peer_args = {"request_peer": peer.spiffe_id, "peer_dependencies": [*peer.dependency_digests, peer.svid.issuer_digest, self.executor_svid.issuer_digest],
                          "peer_expires_at": int(peer.svid.expires_at.timestamp())}
+        if self.crypto_policy_gate is not None and not target_workload_spiffe_id:
+            raise ExecutionDenied("crypto_policy_target_workload_identity_required")
+        if self.crypto_policy_gate is not None and cross_layer_identity is not None:
+            if not isinstance(cross_layer_identity, VerifiedTransportIdentityBinding):
+                raise ExecutionDenied("crypto_policy_cross_layer_identity_unverified")
+            if (
+                cross_layer_identity.application_principal != principal.subject
+                or cross_layer_identity.transport_peer_spiffe_id != target_workload_spiffe_id
+                or cross_layer_identity.svid_expires_at.tzinfo is None
+                or cross_layer_identity.svid_expires_at <= self.clock()
+                or not cross_layer_identity.transport_connection_id
+            ):
+                raise ExecutionDenied("crypto_policy_cross_layer_identity_mismatch")
         claim = await self.ledger.claim_action_execution(
             **peer_args,
             tenant_id=principal.tenant_id,
@@ -592,6 +613,7 @@ class ExecutionGateway:
                     action_jti=action_jti,
                     action_digest=action_digest,
                     executor_spiffe_id=self.executor_id,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
                     action=copy.deepcopy(action),
                     parameters=copy.deepcopy(parameters),
                     now=self.clock(),
@@ -601,6 +623,7 @@ class ExecutionGateway:
                     principal=principal,
                     action_jti=action_jti,
                     action_digest=action_digest,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
                     action=action,
                     parameters=parameters,
                 )

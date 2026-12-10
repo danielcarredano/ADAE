@@ -232,7 +232,7 @@ func TestCryptoPolicyRejectsInvalidTrustedKeyValidityWindow(t *testing.T) {
 
 func makeCryptoPolicyTLSServerCertificate(t *testing.T, peerSPIFFE string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
-	now := time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -282,28 +282,59 @@ func makeCryptoPolicyTLSServerCertificate(t *testing.T, peerSPIFFE string) (tls.
 
 func performCryptoPolicyTLSHandshake(t *testing.T, curve tls.CurveID, roots *x509.CertPool, cert tls.Certificate) *tls.Conn {
 	t.Helper()
-	clientConn, serverConn := net.Pipe()
-	server := tls.Server(serverConn, &tls.Config{
-		Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13,
-		MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{curve},
-	})
-	client := tls.Client(clientConn, &tls.Config{
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	type serverHandshakeResult struct {
+		connection *tls.Conn
+		err        error
+	}
+	serverResult := make(chan serverHandshakeResult, 1)
+	go func() {
+		raw, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			serverResult <- serverHandshakeResult{err: acceptErr}
+			return
+		}
+		server := tls.Server(raw, &tls.Config{
+			Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13,
+			MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{curve},
+		})
+		serverResult <- serverHandshakeResult{connection: server, err: server.Handshake()}
+	}()
+
+	rawClient, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := tls.Client(rawClient, &tls.Config{
 		RootCAs: roots, ServerName: "server.example.org", MinVersion: tls.VersionTLS13,
 		MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{curve},
 	})
-	serverResult := make(chan error, 1)
-	go func() { serverResult <- server.Handshake() }()
+	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if err := client.Handshake(); err != nil {
 		_ = client.Close()
-		_ = server.Close()
 		t.Fatalf("client TLS handshake failed: %v", err)
 	}
-	if err := <-serverResult; err != nil {
+	result := <-serverResult
+	if result.err != nil {
 		_ = client.Close()
-		_ = server.Close()
-		t.Fatalf("server TLS handshake failed: %v", err)
+		if result.connection != nil {
+			_ = result.connection.Close()
+		}
+		t.Fatalf("server TLS handshake failed: %v", result.err)
 	}
-	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+	if err := client.SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Close()
+		_ = result.connection.Close()
+	})
 	return client
 }
 

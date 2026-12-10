@@ -35,8 +35,24 @@ BEGIN
   SELECT count(*) INTO table_count
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'ada_%';
-  IF table_count <> 42 THEN
-    RAISE EXCEPTION 'ADAE 0.21 bootstrap expected 42 public tables, found %', table_count;
+  IF table_count <> 44 THEN
+    RAISE EXCEPTION 'ADAE 0.21 bootstrap expected 44 public tables, found %', table_count;
+  END IF;
+
+  IF has_table_privilege('anon', 'public.ada_crypto_policy_trust_keys', 'SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('authenticated', 'public.ada_crypto_policy_trust_keys', 'SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('service_role', 'public.ada_crypto_policy_trust_keys', 'SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('anon', 'public.ada_crypto_policy_versions', 'SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('authenticated', 'public.ada_crypto_policy_versions', 'SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('service_role', 'public.ada_crypto_policy_versions', 'SELECT,INSERT,UPDATE,DELETE') THEN
+    RAISE EXCEPTION 'crypto-policy tables must be inaccessible directly to API/runtime roles';
+  END IF;
+
+  IF has_function_privilege('anon', 'public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamp with time zone,timestamp with time zone)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'crypto-policy service access must be limited to reviewed RPC entry points';
   END IF;
 
   SELECT count(*) INTO rls_count
@@ -48,9 +64,10 @@ BEGIN
 
   SELECT count(*) INTO policy_count
   FROM pg_policies WHERE schemaname='public' AND tablename LIKE 'ada_%';
-  -- The private TUS checkpoint table intentionally has no Data API policy;
-  -- it is reachable only through the server-side service_role connection.
-  IF policy_count < table_count - 1 THEN
+  -- The private TUS checkpoint and both RPC-only crypto-policy tables
+  -- intentionally have no Data API policy; the latter are reached only
+  -- through the narrowly scoped SECURITY DEFINER RPCs below.
+  IF policy_count < table_count - 3 THEN
     RAISE EXCEPTION 'expected policies on all client-facing ADAE tables; found % policies for % tables', policy_count, table_count;
   END IF;
 
@@ -59,6 +76,15 @@ BEGIN
     WHERE schemaname='public' AND tablename='ada_tus_upload_checkpoints'
   ) THEN
     RAISE EXCEPTION 'TUS checkpoint metadata must have no client-facing RLS policies';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename IN (
+      'ada_crypto_policy_trust_keys', 'ada_crypto_policy_versions'
+    )
+  ) THEN
+    RAISE EXCEPTION 'crypto-policy tables must not expose client-facing RLS policies';
   END IF;
 
   IF EXISTS (

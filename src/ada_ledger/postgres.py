@@ -385,12 +385,7 @@ class PostgresLedger:
         tenant_id: str,
         trusted_key: TrustedCryptoPolicyKey,
     ) -> bool:
-        """Register one public-only ML-DSA trust key; key material is immutable.
-
-        Returns True when a new key was inserted and False for an identical,
-        idempotent registration. Reusing a key id for different material is
-        rejected; rotation uses a new key id.
-        """
+        """Register one public-only ML-DSA key through the restricted RPC."""
         if not isinstance(trusted_key, TrustedCryptoPolicyKey):
             raise TypeError("trusted_key must be a validated TrustedCryptoPolicyKey")
         try:
@@ -402,48 +397,29 @@ class PostgresLedger:
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (tenant + ":ada-crypto-policy",),
             )
-            cursor = await conn.execute(
-                """INSERT INTO public.ada_crypto_policy_trust_keys(
-                       tenant_id,key_id,issuer,algorithm,public_key_bytes,not_before,not_after
-                   ) VALUES (%s::uuid,%s,%s,%s,%s,%s,%s)
-                   ON CONFLICT (tenant_id,key_id) DO NOTHING
-                   RETURNING key_id""",
-                (
-                    tenant,
-                    trusted_key.kid,
-                    trusted_key.issuer,
-                    trusted_key.algorithm,
-                    trusted_key.public_key_bytes,
-                    trusted_key.not_before,
-                    trusted_key.not_after,
-                ),
-            )
-            inserted = await cursor.fetchone()
-            if inserted:
-                return True
-            existing_cursor = await conn.execute(
-                """SELECT issuer,algorithm,public_key_bytes,not_before,not_after,revoked_at
-                     FROM public.ada_crypto_policy_trust_keys
-                    WHERE tenant_id=%s::uuid AND key_id=%s""",
-                (tenant, trusted_key.kid),
-            )
-            existing = await existing_cursor.fetchone()
-            if not existing:
-                raise CryptoPolicyValidationError("crypto policy trust key disappeared during registration")
-            same_material = (
-                existing[0] == trusted_key.issuer
-                and existing[1] == trusted_key.algorithm
-                and bytes(existing[2]) == trusted_key.public_key_bytes
-                and existing[3] == trusted_key.not_before
-                and existing[4] == trusted_key.not_after
-            )
-            if not same_material:
-                raise CryptoPolicyValidationError(
-                    "crypto policy key id is already bound to different immutable key material"
+            try:
+                cursor = await conn.execute(
+                    """SELECT public.ada_crypto_policy_register_trust_key_v1(
+                           %s::uuid,%s,%s,%s,%s,%s,%s
+                       )""",
+                    (
+                        tenant,
+                        trusted_key.kid,
+                        trusted_key.issuer,
+                        trusted_key.algorithm,
+                        trusted_key.public_key_bytes,
+                        trusted_key.not_before,
+                        trusted_key.not_after,
+                    ),
                 )
-            if existing[5] is not None:
-                raise CryptoPolicyValidationError("a revoked crypto policy key id cannot be reactivated")
-            return False
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) in {"22023", "55000"}:
+                    raise CryptoPolicyValidationError(str(exc).splitlines()[0]) from exc
+                raise
+            row = await cursor.fetchone()
+            if not row or not isinstance(row[0], bool):
+                raise CryptoPolicyValidationError("crypto policy trust-key RPC returned an invalid result")
+            return row[0]
 
     async def revoke_crypto_policy_trust_key(
         self,
@@ -451,7 +427,7 @@ class PostgresLedger:
         tenant_id: str,
         key_id: str,
     ) -> datetime:
-        """Permanently revoke a policy verification key and serialize with publishes."""
+        """Permanently revoke a policy key through its restricted RPC."""
         try:
             tenant = str(uuid.UUID(str(tenant_id)))
         except (ValueError, TypeError, AttributeError) as exc:
@@ -463,27 +439,19 @@ class PostgresLedger:
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (tenant + ":ada-crypto-policy",),
             )
-            cursor = await conn.execute(
-                """SELECT revoked_at FROM public.ada_crypto_policy_trust_keys
-                    WHERE tenant_id=%s::uuid AND key_id=%s""",
-                (tenant, key_id),
-            )
+            try:
+                cursor = await conn.execute(
+                    "SELECT public.ada_crypto_policy_revoke_trust_key_v1(%s::uuid,%s)",
+                    (tenant, key_id),
+                )
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) == "22023":
+                    raise CryptoPolicyValidationError(str(exc).splitlines()[0]) from exc
+                raise
             row = await cursor.fetchone()
-            if not row:
-                raise CryptoPolicyValidationError("crypto policy trust key was not found")
-            if row[0] is not None:
-                return row[0]
-            cursor = await conn.execute(
-                """UPDATE public.ada_crypto_policy_trust_keys
-                      SET revoked_at=clock_timestamp()
-                    WHERE tenant_id=%s::uuid AND key_id=%s AND revoked_at IS NULL
-                    RETURNING revoked_at""",
-                (tenant, key_id),
-            )
-            revoked = await cursor.fetchone()
-            if not revoked:
-                raise CryptoPolicyValidationError("crypto policy trust key revocation raced another writer")
-            return revoked[0]
+            if not row or not isinstance(row[0], datetime):
+                raise CryptoPolicyValidationError("crypto policy trust-key revocation RPC returned an invalid result")
+            return row[0]
 
     async def publish_crypto_policy(
         self,
@@ -514,10 +482,7 @@ class PostgresLedger:
                 (tenant + ":ada-crypto-policy",),
             )
             key_cursor = await conn.execute(
-                """SELECT key_id,algorithm,issuer,public_key_bytes,not_before,not_after,revoked_at
-                     FROM public.ada_crypto_policy_trust_keys
-                    WHERE tenant_id=%s::uuid
-                    ORDER BY key_id""",
+                "SELECT * FROM public.ada_crypto_policy_list_trust_keys_v1(%s::uuid)",
                 (tenant,),
             )
             key_rows = await key_cursor.fetchall()
@@ -538,10 +503,7 @@ class PostgresLedger:
 
             latest_cursor = await conn.execute(
                 """SELECT epoch,policy_digest
-                     FROM public.ada_crypto_policy_versions
-                    WHERE tenant_id=%s::uuid AND target_spiffe_id=%s
-                    ORDER BY epoch DESC
-                    LIMIT 1""",
+                     FROM public.ada_crypto_policy_get_latest_v1(%s::uuid,%s)""",
                 (tenant, target_spiffe_id),
             )
             latest = await latest_cursor.fetchone()
@@ -561,10 +523,9 @@ class PostgresLedger:
                     "crypto policy epoch must be exactly the next tenant/workload epoch"
                 )
             await conn.execute(
-                """INSERT INTO public.ada_crypto_policy_versions(
-                       tenant_id,target_spiffe_id,epoch,policy_id,policy_digest,parent_policy_digest,
-                       issuer,signing_key_id,signing_algorithm,compact_jws,issued_at,not_before,expires_at
-                   ) VALUES (%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                """SELECT public.ada_crypto_policy_append_v1(
+                       %s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                   )""",
                 (
                     tenant,
                     target_spiffe_id,
@@ -608,22 +569,14 @@ class PostgresLedger:
                 (tenant + ":ada-crypto-policy",),
             )
             policy_cursor = await conn.execute(
-                """SELECT policy_id,epoch,policy_digest,parent_policy_digest,issuer,signing_key_id,
-                          signing_algorithm,compact_jws
-                     FROM public.ada_crypto_policy_versions
-                    WHERE tenant_id=%s::uuid AND target_spiffe_id=%s
-                    ORDER BY epoch DESC
-                    LIMIT 1""",
+                """SELECT * FROM public.ada_crypto_policy_get_latest_v1(%s::uuid,%s)""",
                 (tenant, target_spiffe_id),
             )
             policy_row = await policy_cursor.fetchone()
             if not policy_row:
                 raise CryptoPolicyValidationError("no approved crypto policy exists for this workload")
             key_cursor = await conn.execute(
-                """SELECT key_id,algorithm,issuer,public_key_bytes,not_before,not_after,revoked_at
-                     FROM public.ada_crypto_policy_trust_keys
-                    WHERE tenant_id=%s::uuid
-                    ORDER BY key_id""",
+                "SELECT * FROM public.ada_crypto_policy_list_trust_keys_v1(%s::uuid)",
                 (tenant,),
             )
             key_rows = await key_cursor.fetchall()

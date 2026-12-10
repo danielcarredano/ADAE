@@ -178,10 +178,197 @@ ALTER TABLE public.ada_crypto_policy_trust_keys FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.ada_crypto_policy_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ada_crypto_policy_versions FORCE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE public.ada_crypto_policy_trust_keys FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON TABLE public.ada_crypto_policy_versions FROM PUBLIC, anon, authenticated;
-GRANT SELECT,INSERT,UPDATE ON TABLE public.ada_crypto_policy_trust_keys TO service_role;
-GRANT SELECT,INSERT ON TABLE public.ada_crypto_policy_versions TO service_role;
+REVOKE ALL ON TABLE public.ada_crypto_policy_trust_keys FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON TABLE public.ada_crypto_policy_versions FROM PUBLIC, anon, authenticated, service_role;
+
+-- The backend service role uses narrowly scoped, search-path-pinned RPCs.
+-- It receives no direct table privileges, preserving ADAE's default-ACL
+-- invariant that runtime roles access protected data through approved RPCs.
+CREATE OR REPLACE FUNCTION public.ada_crypto_policy_register_trust_key_v1(
+  p_tenant_id uuid,
+  p_key_id text,
+  p_issuer text,
+  p_algorithm text,
+  p_public_key_bytes bytea,
+  p_not_before timestamptz DEFAULT NULL,
+  p_not_after timestamptz DEFAULT NULL
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  existing public.ada_crypto_policy_trust_keys%ROWTYPE;
+  inserted_key_id text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_tenant_id::text || ':ada-crypto-policy',0)
+  );
+  INSERT INTO public.ada_crypto_policy_trust_keys(
+    tenant_id,key_id,issuer,algorithm,public_key_bytes,not_before,not_after
+  ) VALUES (
+    p_tenant_id,p_key_id,p_issuer,p_algorithm,p_public_key_bytes,p_not_before,p_not_after
+  )
+  ON CONFLICT (tenant_id,key_id) DO NOTHING
+  RETURNING key_id INTO inserted_key_id;
+  IF FOUND THEN
+    RETURN true;
+  END IF;
+
+  SELECT * INTO existing
+    FROM public.ada_crypto_policy_trust_keys
+   WHERE tenant_id=p_tenant_id AND key_id=p_key_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'crypto policy trust key disappeared during registration'
+      USING ERRCODE='40001';
+  END IF;
+  IF existing.issuer IS DISTINCT FROM p_issuer
+     OR existing.algorithm IS DISTINCT FROM p_algorithm
+     OR existing.public_key_bytes IS DISTINCT FROM p_public_key_bytes
+     OR existing.not_before IS DISTINCT FROM p_not_before
+     OR existing.not_after IS DISTINCT FROM p_not_after THEN
+    RAISE EXCEPTION 'crypto policy key id is already bound to different immutable key material'
+      USING ERRCODE='22023';
+  END IF;
+  IF existing.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a revoked crypto policy key id cannot be reactivated'
+      USING ERRCODE='55000';
+  END IF;
+  RETURN false;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.ada_crypto_policy_revoke_trust_key_v1(
+  p_tenant_id uuid,
+  p_key_id text
+)
+RETURNS timestamptz
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  existing_revoked_at timestamptz;
+  result_revoked_at timestamptz;
+BEGIN
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_tenant_id::text || ':ada-crypto-policy',0)
+  );
+  SELECT revoked_at INTO existing_revoked_at
+    FROM public.ada_crypto_policy_trust_keys
+   WHERE tenant_id=p_tenant_id AND key_id=p_key_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'crypto policy trust key was not found'
+      USING ERRCODE='22023';
+  END IF;
+  IF existing_revoked_at IS NOT NULL THEN
+    RETURN existing_revoked_at;
+  END IF;
+  UPDATE public.ada_crypto_policy_trust_keys
+     SET revoked_at=clock_timestamp()
+   WHERE tenant_id=p_tenant_id AND key_id=p_key_id AND revoked_at IS NULL
+  RETURNING revoked_at INTO result_revoked_at;
+  IF result_revoked_at IS NULL THEN
+    RAISE EXCEPTION 'crypto policy trust key revocation raced another writer'
+      USING ERRCODE='40001';
+  END IF;
+  RETURN result_revoked_at;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.ada_crypto_policy_list_trust_keys_v1(
+  p_tenant_id uuid
+)
+RETURNS TABLE(
+  key_id text,
+  algorithm text,
+  issuer text,
+  public_key_bytes bytea,
+  not_before timestamptz,
+  not_after timestamptz,
+  revoked_at timestamptz
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT k.key_id,k.algorithm,k.issuer,k.public_key_bytes,k.not_before,k.not_after,k.revoked_at
+    FROM public.ada_crypto_policy_trust_keys k
+   WHERE k.tenant_id=p_tenant_id
+   ORDER BY k.key_id
+$$;
+
+CREATE OR REPLACE FUNCTION public.ada_crypto_policy_get_latest_v1(
+  p_tenant_id uuid,
+  p_target_spiffe_id text
+)
+RETURNS TABLE(
+  policy_id text,
+  epoch bigint,
+  policy_digest text,
+  parent_policy_digest text,
+  issuer text,
+  signing_key_id text,
+  signing_algorithm text,
+  compact_jws text
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT v.policy_id,v.epoch,v.policy_digest,v.parent_policy_digest,v.issuer,
+         v.signing_key_id,v.signing_algorithm,v.compact_jws
+    FROM public.ada_crypto_policy_versions v
+   WHERE v.tenant_id=p_tenant_id AND v.target_spiffe_id=p_target_spiffe_id
+   ORDER BY v.epoch DESC
+   LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.ada_crypto_policy_append_v1(
+  p_tenant_id uuid,
+  p_target_spiffe_id text,
+  p_epoch bigint,
+  p_policy_id text,
+  p_policy_digest text,
+  p_parent_policy_digest text,
+  p_issuer text,
+  p_signing_key_id text,
+  p_signing_algorithm text,
+  p_compact_jws text,
+  p_issued_at timestamptz,
+  p_not_before timestamptz,
+  p_expires_at timestamptz
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_tenant_id::text || ':ada-crypto-policy',0)
+  );
+  INSERT INTO public.ada_crypto_policy_versions(
+    tenant_id,target_spiffe_id,epoch,policy_id,policy_digest,parent_policy_digest,
+    issuer,signing_key_id,signing_algorithm,compact_jws,issued_at,not_before,expires_at
+  ) VALUES (
+    p_tenant_id,p_target_spiffe_id,p_epoch,p_policy_id,p_policy_digest,p_parent_policy_digest,
+    p_issuer,p_signing_key_id,p_signing_algorithm,p_compact_jws,p_issued_at,p_not_before,p_expires_at
+  );
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamptz,timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ada_crypto_policy_revoke_trust_key_v1(uuid,text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ada_crypto_policy_list_trust_keys_v1(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ada_crypto_policy_get_latest_v1(uuid,text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamptz,timestamptz,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_register_trust_key_v1(uuid,text,text,text,bytea,timestamptz,timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_revoke_trust_key_v1(uuid,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_list_trust_keys_v1(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_get_latest_v1(uuid,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ada_crypto_policy_append_v1(uuid,text,bigint,text,text,text,text,text,text,text,timestamptz,timestamptz,timestamptz) TO service_role;
 
 REVOKE ALL ON FUNCTION public.ada_guard_crypto_policy_trust_key_v1() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ada_guard_crypto_policy_version_v1() FROM PUBLIC, anon, authenticated;

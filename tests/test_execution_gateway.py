@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -365,6 +366,33 @@ async def test_executor_timeout_after_call_is_indeterminate_and_blocks_replay(mo
     assert len(calls) == 1
 
 
+def _crypto_policy_test_peer(principal):
+    from ada_ledger.attestation import Peer
+    from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
+
+    workload_id = "spiffe://demo.adae.local/ns/prod/sa/payment-agent"
+    svid = VerifiedSpiffeJwtSvid(
+        spiffe_id=SpiffeId("demo.adae.local", "/ns/prod/sa/payment-agent"),
+        audience=("adae://execution-gateway",),
+        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        key_id="test-agent-workload-key",
+        algorithm="EdDSA",
+        jwt_id="test-agent-workload-svid",
+        claims={"test_fixture": True},
+        issuer_digest="a" * 64,
+    )
+    return Peer(
+        spiffe_id=workload_id,
+        connection_id="test-live-connection-01",
+        svid=svid,
+        audience="adae://execution-gateway",
+        relay_policy={workload_id: (principal.subject,)},
+        policy_id="test-relay-policy",
+        policy_version="1",
+        dependency_digests=("b" * 64,),
+    )
+
+
 def _crypto_policy_allow_grant(kwargs, *, overrides=None):
     from ada_ledger.canonical_json import sha256_json
 
@@ -382,6 +410,7 @@ def _crypto_policy_allow_grant(kwargs, *, overrides=None):
         "action_jti": kwargs["action_jti"],
         "action_digest": kwargs["action_digest"],
         "executor_spiffe_id": kwargs["executor_spiffe_id"],
+        "target_workload_spiffe_id": kwargs["target_workload_spiffe_id"],
         "action_name": action["action"],
         "audience": action["audience"],
         "resource_digest": sha256_json({"resource": action["resource"]}),
@@ -404,13 +433,18 @@ def _install_required_crypto_policy_gate(demo, gate):
     from ada_ledger.execution import ExecutionGateway
 
     previous = demo.gateway
+
+    class TestHostAttestation:
+        async def peer(self, principal):
+            return _crypto_policy_test_peer(principal)
+
     demo.gateway = ExecutionGateway(
         ledger=demo.ledger,
-        executor_svid=previous.executor_svid,
+        executor_svid=replace(previous.executor_svid, issuer_digest="c" * 64),
         executor_svid_audience=previous.executor_svid_audience,
         adapters=list(previous.adapters.values()),
         executor_svid_provider=previous.executor_svid_provider,
-        attestation=previous.attestation,
+        attestation=TestHostAttestation(),
         clock=previous.clock,
         require_cross_layer_binding=previous.require_cross_layer_binding,
         replay_guard=previous.replay_guard,
@@ -441,6 +475,7 @@ async def test_crypto_policy_gate_allows_only_action_bound_fresh_grant_and_recor
     assert len(gate.calls) == 1
     assert gate.calls[0]["tenant_id"] == demo.principal.tenant_id
     assert gate.calls[0]["executor_spiffe_id"] == demo.gateway.executor_id
+    assert gate.calls[0]["target_workload_spiffe_id"] == "spiffe://demo.adae.local/ns/prod/sa/payment-agent"
     authorization = outcome["result"]["crypto_policy_authorization"]
     assert authorization["policy_epoch"] == 7
     assert authorization["policy_digest"] == "sha256:" + "1" * 64
@@ -491,6 +526,7 @@ async def test_crypto_policy_gate_exception_fails_closed_before_downstream_adapt
     [
         ({"action_digest": "0" * 64}, "crypto_policy_authorization_invalid"),
         ({"executor_spiffe_id": "spiffe://attacker.invalid/ns/prod/sa/other"}, "crypto_policy_authorization_invalid"),
+        ({"target_workload_spiffe_id": "spiffe://attacker.invalid/ns/prod/sa/other"}, "crypto_policy_authorization_invalid"),
         ({"observed_at": 1}, "crypto_policy_authorization_invalid"),
         ({"expires_at": 1}, "crypto_policy_authorization_invalid"),
         ({"expires_after_seconds": 600}, "crypto_policy_authorization_invalid"),
@@ -544,3 +580,23 @@ async def test_required_crypto_policy_gate_cannot_be_removed_after_gateway_const
         await demo.execute(demo.payment_jti)
     assert demo.payment_jti not in demo.ledger.attempts
     assert demo.ledger.payment_executor.operation_count == 0
+
+
+
+def test_crypto_policy_gate_requires_host_attestation_at_gateway_construction():
+    from ada_ledger.execution import ExecutionGateway
+
+    demo = EnterpriseDemo()
+
+    class AllowCryptoPolicyGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs)
+
+    with pytest.raises(ValueError, match="requires host attestation"):
+        ExecutionGateway(
+            ledger=demo.ledger,
+            executor_svid=demo.gateway.executor_svid,
+            executor_svid_audience=demo.gateway.executor_svid_audience,
+            adapters=list(demo.gateway.adapters.values()),
+            crypto_policy_gate=AllowCryptoPolicyGate(),
+        )
