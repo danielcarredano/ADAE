@@ -28,7 +28,13 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the release tag signature
+        env:
+          ADAE_RELEASE_SIGNING_PUBLIC_KEY: ${{ vars.ADAE_RELEASE_SIGNING_PUBLIC_KEY }}
+        run: sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -69,6 +75,15 @@ jobs:
           python -m pip --python /tmp/sbom-env/bin/python install --no-index --no-deps dist/*.whl
           cyclonedx-py environment --pyproject pyproject.toml --mc-type library \
             --output-reproducible --validate --of JSON -o sbom.cdx.json /tmp/sbom-env/bin/python
+          python - <<'PY_SBOM'
+          import json
+          from pathlib import Path
+
+          sbom = json.loads(Path("sbom.cdx.json").read_text())
+          tooling = {"pip", "setuptools"} & {component["name"].lower() for component in sbom["components"]}
+          if tooling:
+              raise SystemExit(f"Runtime SBOM unexpectedly contains installer tooling: {sorted(tooling)}")
+          PY_SBOM
 
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

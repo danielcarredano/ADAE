@@ -129,6 +129,7 @@ jobs:
           export ADAE_CRL_TEST_DATABASE_URL="$ADA_TEST_INTEGRATION_DATABASE_URL"
           pytest -q -rs \
             tests/test_h1_supabase_layout.py \
+            tests/test_quickstart_migrations.py \
             tests/test_supabase_migration_mirror.py \
             tests/test_request_path_postgres.py \
             tests/test_binding_postgres.py \

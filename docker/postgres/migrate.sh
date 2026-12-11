@@ -24,8 +24,24 @@ apply() {
     return
   fi
   echo "apply  $name"
-  $PSQL --single-transaction -f "$file" \
-    -c "INSERT INTO adae_quickstart.applied(name, sha256) VALUES ('$name', '$sum')"
+  record="INSERT INTO adae_quickstart.applied(name, sha256) VALUES ('$name', '$sum')"
+  case "$name" in
+    migrations/20261203044000_v4_attested_receipts.sql)
+      # This published file owns a transaction when run standalone. Keep its
+      # original bytes and checksum; in Quickstart, psql owns the transaction.
+      if [ "$(head -n 1 "$file")" != 'BEGIN;' ] || [ "$(tail -n 1 "$file")" != 'COMMIT;' ]; then
+        echo "ERROR: unexpected transaction wrapper in $name" >&2
+        exit 1
+      fi
+      # Capture the body before invoking psql so a read/filter error cannot
+      # result in a successful tracking insert with missing migration SQL.
+      body="$(sed '1d;$d' "$file")"
+      $PSQL --single-transaction -c "$body" -c "$record"
+      ;;
+    *)
+      $PSQL --single-transaction -f "$file" -c "$record"
+      ;;
+  esac
 }
 
 apply baseline/adae_public_schema_snapshot.sql "$ROOT/database/baselines/adae_public_schema_snapshot.sql"
