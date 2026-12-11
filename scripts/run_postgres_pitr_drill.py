@@ -213,6 +213,15 @@ def run_drill(
         restore_source, Path(key_paths["encryption_key"]), Path(key_paths["trusted_public_key"]),
         restored_data, decrypted_wal,
     )
+    # The image entrypoint takes ownership of PGDATA, but not of the separate
+    # WAL mount. Hand the private WAL files to the image's PostgreSQL user
+    # before mounting them read-only, without granting access to other users.
+    decrypted_wal.chmod(0o700)
+    _run([
+        "docker", "run", "--rm", "--network", "none",
+        "-v", f"{decrypted_wal}:/wal_archive",
+        "--entrypoint", "chown", IMAGE, "-R", "postgres:postgres", "/wal_archive",
+    ])
     (restored_data / "recovery.signal").touch(mode=0o600)
     _run([
         "docker", "run", "-d", "--name", restore_container, "-p", "127.0.0.1::5432",
