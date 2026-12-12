@@ -41,12 +41,6 @@ def _stamp(value: datetime) -> str:
     return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _atomic_write(path: Path, value: bytes, mode: int, owner: int = SERVER_UID) -> None:
-    path.write_bytes(value)
-    os.chmod(path, mode)
-    os.chown(path, owner, owner)
-
-
 def _create_secret_pipe(label: str, value: bytes) -> int:
     """Pass private test material through an anonymous, service-owned pipe."""
     read_fd, write_fd = os.pipe()
@@ -113,8 +107,8 @@ def _wait_tcp(port: int, process: subprocess.Popen[bytes], log: Path) -> None:
     raise TimeoutError(f"PQ TLS proxy did not listen: {log.read_text(errors='replace')[-4000:]}")
 
 
-def _backend(config_path: Path) -> int:
-    """Run a Unix-socket ASGI verifier with PostgreSQL-backed one-time replay protection."""
+def _backend(config_fd: int) -> int:
+    """Run an ASGI verifier using config and secret material from inherited pipes."""
     import hashlib
 
     from ada_ledger.crypto_policy import (
@@ -129,7 +123,8 @@ def _backend(config_path: Path) -> int:
     )
     from ada_ledger.x509_svid import SpiffeX509SvidVerifier
 
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config_bytes = _read_inherited_secret(config_fd, "backend configuration", 64 * 1024)
+    config = json.loads(config_bytes)
     tenant_id = config["tenant_id"]
     policy_pub = _read_inherited_secret(config["policy_public_key_fd"], "policy public key", 16 * 1024)
     observer_pub = _read_inherited_secret(config["observer_public_key_fd"], "observer public key", 16 * 1024)
@@ -340,10 +335,10 @@ def main() -> int:
     parser.add_argument("--lab-dir", required=True)
     parser.add_argument("--go-module", required=True)
     parser.add_argument("--json-out", required=True)
-    parser.add_argument("--backend-config", help=argparse.SUPPRESS)
+    parser.add_argument("--backend-config-fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.backend_config:
-        return _backend(Path(args.backend_config))
+    if args.backend_config_fd is not None:
+        return _backend(args.backend_config_fd)
     if os.geteuid() != 0:
         raise SystemExit("Run the live proxy check as root; child services are dropped to distinct SPIRE workload UIDs.")
 
@@ -447,8 +442,6 @@ def main() -> int:
     if verified_policy.purposes["tls_key_establishment"]["allowed_groups"] != ("X25519MLKEM768",):
         raise RuntimeError("ephemeral live-test policy did not constrain the hybrid TLS group exactly")
 
-    config_file = test_root / "proxy.json"
-    backend_config_file = test_root / "backend.json"
     upstream_socket = run_dir / "asgi.sock"
     backend_report_file = run_dir / "backend-report.json"
     proxy_log = test_root / "proxy.log"
@@ -522,8 +515,13 @@ def main() -> int:
         "upstream_unix_socket": str(upstream_socket),
         "backend_report_file": str(backend_report_file),
     }
-    _atomic_write(config_file, (json.dumps(config, sort_keys=True) + "\n").encode(), 0o600)
-    _atomic_write(backend_config_file, (json.dumps(backend_config, sort_keys=True) + "\n").encode(), 0o600)
+    proxy_config_fd = _create_secret_pipe(
+        "adae-proxy-config", (json.dumps(config, sort_keys=True) + "\n").encode()
+    )
+    backend_config_fd = _create_secret_pipe(
+        "adae-backend-config", (json.dumps(backend_config, sort_keys=True) + "\n").encode()
+    )
+    secret_fds.extend((proxy_config_fd, backend_config_fd))
 
     proxy_binary = test_root / "adae-pq-tls-proxy"
     client_binary = lab_dir / "adae-pq-tls-live-client"
@@ -539,12 +537,12 @@ def main() -> int:
         ["setpriv", "--reuid", str(SERVER_UID), "--regid", str(SERVER_UID), "--clear-groups",
          sys.executable, str(script), "--workload-api-socket", str(socket_path),
          "--trust-bundle", str(trust_bundle_source), "--lab-dir", str(lab_dir),
-         "--go-module", str(module), "--json-out", str(output), "--backend-config", str(backend_config_file)],
+         "--go-module", str(module), "--json-out", str(output), "--backend-config-fd", str(backend_config_fd)],
         cwd=str(module.parent.parent), env=child_env, stdout=backend_stream, stderr=subprocess.STDOUT,
         pass_fds=(
             backend_policy_jws_fd, backend_policy_public_fd,
             backend_observer_public_fd, backend_trust_bundle_fd,
-            backend_bridge_fd, backend_edge_fd,
+            backend_bridge_fd, backend_edge_fd, backend_config_fd,
         ),
     )
     proxy_stream = proxy_log.open("wb")
@@ -553,11 +551,11 @@ def main() -> int:
         _wait_socket(upstream_socket, backend, backend_log)
         proxy = subprocess.Popen(
             ["setpriv", "--reuid", str(SERVER_UID), "--regid", str(SERVER_UID), "--clear-groups",
-             str(proxy_binary), "--config", str(config_file)],
+             str(proxy_binary), "--config-fd", str(proxy_config_fd)],
             cwd=str(test_root), env=child_env, stdout=proxy_stream, stderr=subprocess.STDOUT,
             pass_fds=(
             proxy_policy_jws_fd, proxy_policy_public_fd,
-            proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd,
+            proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd, proxy_config_fd,
         ),
         )
         _wait_tcp(port, proxy, proxy_log)

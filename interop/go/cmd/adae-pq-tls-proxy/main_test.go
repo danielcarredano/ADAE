@@ -212,6 +212,59 @@ func TestReadSecretInputRejectsWorldReadableAnonymousPipe(t *testing.T) {
 	}
 }
 
+
+func TestProxyConfigReadsOwnerOnlyAnonymousPipe(t *testing.T) {
+	var fds [2]int
+	if err := syscall.Pipe(fds[:]); err != nil {
+		t.Fatal(err)
+	}
+	readFD, writeFD := fds[0], fds[1]
+	if err := syscall.Fchown(readFD, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Fchmod(readFD, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syscall.Write(writeFD, []byte(`{"listen_address":"127.0.0.1:8443"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Close(writeFD); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfigFD(readFD)
+	if err != nil {
+		t.Fatalf("load protected inherited config: %v", err)
+	}
+	if config.ListenAddress != "127.0.0.1:8443" {
+		t.Fatalf("unexpected inherited config: %#v", config)
+	}
+}
+
+func TestProxyConfigFDRejectsMalformedAndTrailingJSON(t *testing.T) {
+	for _, input := range []string{`{"unknown":true}`, `{} {}`} {
+		var fds [2]int
+		if err := syscall.Pipe(fds[:]); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Fchown(fds[0], os.Getuid(), os.Getgid()); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Fchmod(fds[0], 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := syscall.Write(fds[1], []byte(input)); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Close(fds[1]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadConfigFD(fds[0]); err == nil {
+			_ = syscall.Close(fds[0])
+			t.Fatalf("invalid inherited config was accepted: %s", input)
+		}
+	}
+}
+
 func TestProxyConfigRejectsUnknownPropertiesAndTrailingValues(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "proxy.json")

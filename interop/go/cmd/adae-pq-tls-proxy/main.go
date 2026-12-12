@@ -68,11 +68,28 @@ type proxyConfig struct {
 
 func main() {
 	configPath := flag.String("config", "", "absolute path to the protected proxy JSON configuration")
+	configFD := flag.Int("config-fd", -1, "inherited service-owned 0400 pipe containing proxy JSON configuration")
 	flag.Parse()
-	if *configPath == "" {
-		fatal(errors.New("--config is required"))
+	if *configFD >= 0 && *configPath != "" {
+		fatal(errors.New("provide either --config or --config-fd, not both"))
 	}
-	if err := run(*configPath); err != nil {
+	var config proxyConfig
+	var err error
+	if *configFD >= 0 {
+		if *configFD < 3 {
+			fatal(errors.New("--config-fd must be at least 3"))
+		}
+		config, err = loadConfigFD(*configFD)
+	} else {
+		if *configPath == "" {
+			fatal(errors.New("--config or --config-fd is required"))
+		}
+		config, err = loadConfig(*configPath)
+	}
+	if err != nil {
+		fatal(err)
+	}
+	if err := run(config); err != nil {
 		fatal(err)
 	}
 }
@@ -82,11 +99,7 @@ func fatal(err error) {
 	os.Exit(1)
 }
 
-func run(configPath string) error {
-	config, err := loadConfig(configPath)
-	if err != nil {
-		return err
-	}
+func run(config proxyConfig) error {
 	if err := validateConfig(config); err != nil {
 		return err
 	}
@@ -345,6 +358,25 @@ func loadConfig(path string) (proxyConfig, error) {
 	data, err := readSecureFile(path, maxConfigBytes, false)
 	if err != nil {
 		return config, fmt.Errorf("read proxy config: %w", err)
+	}
+	return decodeProxyConfig(data)
+}
+
+func loadConfigFD(fd int) (proxyConfig, error) {
+	if fd < 3 {
+		return proxyConfig{}, errors.New("proxy config descriptor must be at least 3")
+	}
+	data, err := readConfiguredInput("", fd, maxConfigBytes, false)
+	if err != nil {
+		return proxyConfig{}, fmt.Errorf("read inherited proxy config: %w", err)
+	}
+	return decodeProxyConfig(data)
+}
+
+func decodeProxyConfig(data []byte) (proxyConfig, error) {
+	var config proxyConfig
+	if len(data) < 1 || len(data) > maxConfigBytes {
+		return config, errors.New("proxy config has an invalid size")
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
