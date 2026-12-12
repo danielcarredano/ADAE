@@ -4,7 +4,7 @@
 
 <!-- coderabbit-ai-generated-section:v1:a145fda9021cf97b38c067a302d2330ae40cd6b0ce6228dbb48801ff4b25e581 -->
 
-Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases). PyPI publishing is disabled.
+Pushing an approved, signed version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It verifies the keyless Sigstore tag identity, checks that the tag is the current `main` commit, builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/danielcarredano/ADAE/releases). PyPI publishing is disabled.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -12,20 +12,29 @@ Pushing a version tag starts the [GitHub Release workflow](.github/workflows/rel
 
 ## Cut a release
 
-1. Verify that the target commit is on `main` and that CI, including `pip-audit`, passed.
-2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate, run:
+1. Verify that the target commit is the current `main` tip and that all required CI checks, including `pip-audit`, `govulncheck`, and CodeQL, passed.
+2. Configure keyless Git signing once on the machine from which you will create release tags. Install the pinned verifier/signer and configure only this repository:
+
+   ```bash
+   go install github.com/sigstore/gitsign@v0.18.1
+   git config --local gpg.x509.program gitsign
+   git config --local gpg.format x509
+   ```
+
+   No long-lived private key or public-key file is generated or stored. When you sign a tag, gitsign opens an OIDC browser sign-in and uses an ephemeral key and short-lived Sigstore certificate. For the public Sigstore service, the default OIDC issuer is `https://oauth2.sigstore.dev/auth`; `GITSIGN_CONNECTOR_ID=https://github.com/login/oauth` can select GitHub as the sign-in provider.
+
+3. Confirm that the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate:
 
    ```bash
    git fetch origin main
-   git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth \\
+     git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
    git push origin refs/tags/v0.21.2a1
    ```
 
-   Configure an OpenPGP signing key before tagging. A repository administrator must set the Actions repository variable `ADAE_RELEASE_SIGNING_PUBLIC_KEY` to the approved ASCII-armored public signing key before the first release using this workflow. Never put the private key in GitHub. The release build rejects an unsigned tag, a tag signed by an unapproved key, or a tag that does not point to the checked-out commit. Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
+   The first signed test tag reveals the exact certificate identity (usually an email or URI) to approve. For a one-time inspection only, verify that test tag with `gitsign verify-tag --certificate-identity-regexp '.*' --certificate-oidc-issuer https://oauth2.sigstore.dev/auth v0.21.2a1`; use the identity shown by the verified certificate, not the broad regular expression, for production. A repository administrator must set the Actions variables `ADAE_RELEASE_SIGNING_IDENTITY` and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to the exact approved identity and issuer. The workflow rejects lightweight/unsigned tags, a different signer or issuer, and tags not bound to the current `main` commit.
 
-3. The repository administrator should enable immutable releases and configure a tag ruleset restricting creation, updates and deletion of version tags. This applies to new releases; keep historical tags and signed assets intact. Confirm that the release remains bound to the intended tag and commit.
-4. Check the Release workflow and confirm that the wheel, sdist, SBOM, and Sigstore bundles are attached to the GitHub release. Add release notes for security fixes and breaking changes.
-5. Run the artifact checks below before announcing the release.
+   Sigstore certificate claims and signature evidence are recorded in the public transparency log; the certificate can expose the signing identity. Choose an identity/email you are comfortable associating publicly. GitHub does not currently display gitsign's X.509 tag signature as its native “Verified” badge; use `gitsign verify-tag` for certificate-claim verification. Versions with an alpha, beta or release-candidate suffix publish as GitHub prereleases without replacing the latest stable release. Do not rewrite a published tag; use a new version for corrections.
 
 ## Verify a release
 

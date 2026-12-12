@@ -31,9 +31,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the release tag signature
+      - name: Fetch current main for release-target verification
+        run: git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+
+      - name: Set up Go for pinned gitsign verification
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5.5.0
+        with:
+          go-version: "1.27.5"
+
+      - name: Install pinned gitsign verifier
+        run: go install github.com/sigstore/gitsign@v0.18.1
+
+      - name: Verify the release tag signature and identity
         env:
-          ADAE_RELEASE_SIGNING_PUBLIC_KEY: ${{ vars.ADAE_RELEASE_SIGNING_PUBLIC_KEY }}
+          ADAE_RELEASE_SIGNING_IDENTITY: ${{ vars.ADAE_RELEASE_SIGNING_IDENTITY }}
+          ADAE_RELEASE_SIGNING_OIDC_ISSUER: ${{ vars.ADAE_RELEASE_SIGNING_OIDC_ISSUER }}
         run: sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
 
       - name: Set up Python
