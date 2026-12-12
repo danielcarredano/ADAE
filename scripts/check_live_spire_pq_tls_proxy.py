@@ -131,8 +131,9 @@ def _backend(config_path: Path) -> int:
 
     config = json.loads(config_path.read_text(encoding="utf-8"))
     tenant_id = config["tenant_id"]
-    policy_pub = base64.urlsafe_b64decode(config["policy_public_key_b64u"] + "=" * ((4 - len(config["policy_public_key_b64u"]) % 4) % 4))
-    observer_pub = base64.urlsafe_b64decode(config["observer_public_key_b64u"] + "=" * ((4 - len(config["observer_public_key_b64u"]) % 4) % 4))
+    policy_pub = _read_inherited_secret(config["policy_public_key_fd"], "policy public key", 16 * 1024)
+    observer_pub = _read_inherited_secret(config["observer_public_key_fd"], "observer public key", 16 * 1024)
+    compact_policy = _read_inherited_secret(config["policy_jws_fd"], "crypto policy JWS", 64 * 1024).decode("ascii").strip()
     policy_not_before = datetime.fromisoformat(config["policy_key_not_before"])
     policy_not_after = datetime.fromisoformat(config["policy_key_not_after"])
     observer_not_before = datetime.fromisoformat(config["observer_key_not_before"])
@@ -145,7 +146,6 @@ def _backend(config_path: Path) -> int:
         not_before=policy_not_before,
         not_after=policy_not_after,
     )
-    compact_policy = Path(config["policy_jws_file"]).read_text(encoding="ascii").strip()
     locally_verified_policy = CryptoPolicyVerifier({POLICY_KID: policy_key}).verify(
         compact_policy,
         expected_tenant_id=tenant_id,
@@ -163,7 +163,7 @@ def _backend(config_path: Path) -> int:
         not_before=observer_not_before,
         not_after=observer_not_after,
     )
-    trust_bundle = Path(config["trust_bundle_file"]).read_bytes()
+    trust_bundle = _read_inherited_secret(config["trust_bundle_fd"], "SPIRE trust bundle", 64 * 1024)
     peer_verifier = SpiffeX509SvidVerifier(
         trust_bundle_pem=trust_bundle,
         trust_domain="example.org",
@@ -359,9 +359,9 @@ def main() -> int:
 
     test_root = lab_dir / "pq-tls-proxy-live"
     run_dir = test_root / "run"
-    test_root.mkdir(mode=0o710, parents=True, exist_ok=True)
-    os.chown(test_root, 0, SERVER_UID)
-    os.chmod(test_root, 0o710)
+    test_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chown(test_root, SERVER_UID, SERVER_UID)
+    os.chmod(test_root, 0o700)
     run_dir.mkdir(mode=0o700, exist_ok=True)
     os.chown(run_dir, SERVER_UID, SERVER_UID)
     os.chmod(run_dir, 0o700)
@@ -447,12 +447,8 @@ def main() -> int:
     if verified_policy.purposes["tls_key_establishment"]["allowed_groups"] != ("X25519MLKEM768",):
         raise RuntimeError("ephemeral live-test policy did not constrain the hybrid TLS group exactly")
 
-    policy_file = test_root / "crypto-policy.jws"
-    policy_public_file = test_root / "crypto-policy.pub"
-    observer_public_file = test_root / "observer-mldsa65.pub"
     config_file = test_root / "proxy.json"
     backend_config_file = test_root / "backend.json"
-    bundle_file = test_root / "peer-trust-bundle.pem"
     upstream_socket = run_dir / "asgi.sock"
     backend_report_file = run_dir / "backend-report.json"
     proxy_log = test_root / "proxy.log"
@@ -463,16 +459,20 @@ def main() -> int:
     proxy_bridge_fd = _create_secret_pipe("adae-pq-bridge", bridge_secret)
     proxy_edge_fd = _create_secret_pipe("adae-edge-auth", edge_secret)
     proxy_observer_fd = _create_secret_pipe("adae-observer-mldsa65", observer_seed)
+    proxy_policy_jws_fd = _create_secret_pipe("adae-policy-jws-proxy", policy_jws.encode("ascii"))
+    proxy_policy_public_fd = _create_secret_pipe("adae-policy-public-proxy", policy_public)
+    backend_policy_jws_fd = _create_secret_pipe("adae-policy-jws-asgi", policy_jws.encode("ascii"))
+    backend_policy_public_fd = _create_secret_pipe("adae-policy-public-asgi", policy_public)
+    backend_observer_public_fd = _create_secret_pipe("adae-observer-public-asgi", observer_public)
+    backend_trust_bundle_fd = _create_secret_pipe("adae-spiffe-bundle-asgi", trust_bundle_source.read_bytes())
     backend_bridge_fd = _create_secret_pipe("adae-pq-bridge-asgi", bridge_secret)
     backend_edge_fd = _create_secret_pipe("adae-edge-auth-asgi", edge_secret)
     secret_fds = [
         proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd,
-        backend_bridge_fd, backend_edge_fd,
+        proxy_policy_jws_fd, proxy_policy_public_fd,
+        backend_policy_jws_fd, backend_policy_public_fd, backend_observer_public_fd,
+        backend_trust_bundle_fd, backend_bridge_fd, backend_edge_fd,
     ]
-    _atomic_write(policy_file, (policy_jws + "\n").encode("ascii"), 0o600)
-    _atomic_write(policy_public_file, (_b64u(policy_public) + "\n").encode("ascii"), 0o600)
-    _atomic_write(observer_public_file, (_b64u(observer_public) + "\n").encode("ascii"), 0o600)
-    _atomic_write(bundle_file, trust_bundle_source.read_bytes(), 0o600)
 
     port = _reserve_port()
     config = {
@@ -482,8 +482,10 @@ def main() -> int:
         "server_spiffe_id": SERVER_SPIFFE_ID,
         "server_name": "localhost",
         "trust_domain": "example.org",
-        "policy_jws_file": str(policy_file),
-        "policy_public_key_file": str(policy_public_file),
+        "policy_jws_file": "",
+        "policy_jws_fd": proxy_policy_jws_fd,
+        "policy_public_key_file": "",
+        "policy_public_key_fd": proxy_policy_public_fd,
         "policy_key_id": POLICY_KID,
         "policy_key_algorithm": "ML-DSA-65",
         "policy_key_issuer": POLICY_ISSUER,
@@ -502,16 +504,16 @@ def main() -> int:
         "policy_max_lifetime_seconds": 3600,
     }
     backend_config = {
-        "policy_jws_file": str(policy_file),
         "expected_policy_digest": verified_policy.policy_digest,
         "tenant_id": tenant_id,
-        "policy_public_key_b64u": _b64u(policy_public),
+        "policy_jws_fd": backend_policy_jws_fd,
+        "policy_public_key_fd": backend_policy_public_fd,
         "policy_key_not_before": _stamp(key_not_before),
         "policy_key_not_after": _stamp(expires),
-        "observer_public_key_b64u": _b64u(observer_public),
+        "observer_public_key_fd": backend_observer_public_fd,
         "observer_key_not_before": _stamp(key_not_before),
         "observer_key_not_after": _stamp(expires),
-        "trust_bundle_file": str(bundle_file),
+        "trust_bundle_fd": backend_trust_bundle_fd,
         "bridge_secret_fd": backend_bridge_fd,
         "edge_secret_fd": backend_edge_fd,
         "upstream_unix_socket": str(upstream_socket),
@@ -533,10 +535,14 @@ def main() -> int:
     backend = subprocess.Popen(
         ["setpriv", "--reuid", str(SERVER_UID), "--regid", str(SERVER_UID), "--clear-groups",
          sys.executable, str(script), "--workload-api-socket", str(socket_path),
-         "--trust-bundle", str(bundle_file), "--lab-dir", str(lab_dir),
+         "--trust-bundle", str(trust_bundle_source), "--lab-dir", str(lab_dir),
          "--go-module", str(module), "--json-out", str(output), "--backend-config", str(backend_config_file)],
         cwd=str(module.parent.parent), env=child_env, stdout=backend_stream, stderr=subprocess.STDOUT,
-        pass_fds=(backend_bridge_fd, backend_edge_fd),
+        pass_fds=(
+            backend_policy_jws_fd, backend_policy_public_fd,
+            backend_observer_public_fd, backend_trust_bundle_fd,
+            backend_bridge_fd, backend_edge_fd,
+        ),
     )
     proxy_stream = proxy_log.open("wb")
     proxy: subprocess.Popen[bytes] | None = None
@@ -546,7 +552,10 @@ def main() -> int:
             ["setpriv", "--reuid", str(SERVER_UID), "--regid", str(SERVER_UID), "--clear-groups",
              str(proxy_binary), "--config", str(config_file)],
             cwd=str(test_root), env=child_env, stdout=proxy_stream, stderr=subprocess.STDOUT,
-            pass_fds=(proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd),
+            pass_fds=(
+            proxy_policy_jws_fd, proxy_policy_public_fd,
+            proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd,
+        ),
         )
         _wait_tcp(port, proxy, proxy_log)
         client_log = test_root / "client.log"

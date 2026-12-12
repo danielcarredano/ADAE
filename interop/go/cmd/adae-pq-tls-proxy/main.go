@@ -38,7 +38,9 @@ type proxyConfig struct {
 	ServerName                  string `json:"server_name"`
 	TrustDomain                 string `json:"trust_domain"`
 	PolicyJWSFile               string `json:"policy_jws_file"`
+	PolicyJWSFD                 int    `json:"policy_jws_fd"`
 	PolicyPublicKeyFile         string `json:"policy_public_key_file"`
+	PolicyPublicKeyFD           int    `json:"policy_public_key_fd"`
 	PolicyKeyID                 string `json:"policy_key_id"`
 	PolicyKeyAlgorithm          string `json:"policy_key_algorithm"`
 	PolicyKeyIssuer             string `json:"policy_key_issuer"`
@@ -84,25 +86,25 @@ func run(configPath string) error {
 	if err := validateConfig(config); err != nil {
 		return err
 	}
-	secret, err := readSecretInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096)
+	secret, err := readConfiguredInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096, true)
 	if err != nil {
 		return fmt.Errorf("read process-boundary secret: %w", err)
 	}
-	edgeSecret, err := readSecretInput(config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD, 4096)
+	edgeSecret, err := readConfiguredInput(config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD, 4096, true)
 	if err != nil {
 		return fmt.Errorf("read ASGI edge-authorization secret: %w", err)
 	}
 	if len(edgeSecret) < 32 || !isASCII(edgeSecret) || strings.ContainsAny(string(edgeSecret), "\r\n") {
 		return errors.New("ASGI edge-authorization secret must be at least 32 ASCII bytes without line breaks")
 	}
-	jwsBytes, err := readSecureFile(config.PolicyJWSFile, 64*1024, false)
+	jwsBytes, err := readConfiguredInput(config.PolicyJWSFile, config.PolicyJWSFD, 64*1024, false)
 	if err != nil {
 		return fmt.Errorf("read signed crypto policy: %w", err)
 	}
 	if !isASCII(jwsBytes) {
 		return errors.New("crypto-policy JWS must contain only ASCII bytes")
 	}
-	publicKeyText, err := readSecureFile(config.PolicyPublicKeyFile, 16*1024, false)
+	publicKeyText, err := readConfiguredInput(config.PolicyPublicKeyFile, config.PolicyPublicKeyFD, 16*1024, false)
 	if err != nil {
 		return fmt.Errorf("read policy public key: %w", err)
 	}
@@ -153,7 +155,7 @@ func run(configPath string) error {
 	if verifiedPolicy.PolicySnapshot().TargetSPIFFEID != config.PeerSPIFFEID {
 		return errors.New("verified policy target does not match the configured TLS peer")
 	}
-	observerSeed, err := readSecretInput(config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD, mldsa.PrivateKeySize)
+	observerSeed, err := readConfiguredInput(config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD, mldsa.PrivateKeySize, true)
 	if err != nil {
 		return fmt.Errorf("read protected ML-DSA observer key seed: %w", err)
 	}
@@ -374,19 +376,13 @@ func validateConfig(config proxyConfig) error {
 	if !filepath.IsAbs(config.UpstreamUnixSocket) || !filepath.IsAbs(config.SPIFFEWorkloadAPISocket) {
 		return errors.New("upstream and Workload API socket paths must be absolute")
 	}
-	for label, value := range map[string]string{
-		"policy_jws_file":        config.PolicyJWSFile,
-		"policy_public_key_file": config.PolicyPublicKeyFile,
-	} {
-		if !filepath.IsAbs(value) {
-			return fmt.Errorf("%s must be an absolute path", label)
-		}
-	}
 	for _, source := range []struct {
 		label string
 		path  string
 		fd    int
 	}{
+		{"crypto policy JWS", config.PolicyJWSFile, config.PolicyJWSFD},
+		{"crypto policy public key", config.PolicyPublicKeyFile, config.PolicyPublicKeyFD},
 		{"bridge secret", config.BridgeSecretFile, config.BridgeSecretFD},
 		{"observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD},
 		{"edge authorization secret", config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD},
@@ -517,8 +513,12 @@ func validateSecretInput(label, path string, fd int) error {
 }
 
 func readSecretInput(path string, fd int, maximum int64) ([]byte, error) {
+	return readConfiguredInput(path, fd, maximum, true)
+}
+
+func readConfiguredInput(path string, fd int, maximum int64, secret bool) ([]byte, error) {
 	if path != "" {
-		return readSecureFile(path, maximum, true)
+		return readSecureFile(path, maximum, secret)
 	}
 	if fd < 3 {
 		return nil, errors.New("secret descriptor must be at least 3")
