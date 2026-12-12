@@ -115,7 +115,8 @@ func TestNativeWorkloadAPIStreamUpdatesAndInvalidatesCRLs(t *testing.T) {
 	// A stream disconnect is also an immediate fail-closed state transition.
 	updates <- [][]byte{second.Raw}
 	waitForCRLState(t, cache, "11", false)
-	close(updates)
+	server.Stop()
+	_ = listener.Close()
 	waitForCRLState(t, cache, "", true)
 }
 
