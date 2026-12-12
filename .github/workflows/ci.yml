@@ -147,7 +147,7 @@ jobs:
             tests/test_provenance.py \
             tests/test_verify_evidence_cli.py \
             tests/test_conformance.py \
-            tests/test_crypto_policy_postgres.py
+            tests/test_crypto_policy_postgres.py \
             tests/test_transport_observer_nonce_postgres.py
 
       - name: Verify encrypted PostgreSQL PITR with disposable containers
