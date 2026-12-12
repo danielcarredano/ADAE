@@ -223,3 +223,12 @@ def test_release_guide_signing_command_has_one_line_continuation() -> None:
     lines = [line for line in guide.splitlines() if line.startswith("   GITSIGN_CONNECTOR_ID=")]
     assert len(lines) == 1
     assert len(lines[0]) - len(lines[0].rstrip("\\")) == 1
+
+
+def test_release_guide_configures_identity_before_pushing_tag() -> None:
+    guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    local_tag = guide.index("git tag -s v0.21.2a1")
+    identity_setup = guide.index("ADAE_RELEASE_SIGNING_IDENTITY")
+    tag_push = guide.index("git push origin refs/tags/v0.21.2a1")
+    inspection = guide.index("gitsign verify-tag --certificate-identity-regexp")
+    assert local_tag < inspection < identity_setup < tag_push

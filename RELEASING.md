@@ -25,18 +25,34 @@ Pushing an approved, signed version tag starts the [GitHub Release workflow](.gi
 
    ADAE uses Git's SHA-256 object format. The release verifier installs gitsign with the `sha256` build tag and temporarily hides `extensions.objectformat` only while go-git v5 reads the repository; an exit trap restores the setting. Verification rejects a repository that is not configured for SHA-256.
 
-3. Confirm that the tag matches the version in `pyproject.toml`. For the 0.21.2 alpha candidate:
+3. Confirm that the tag matches the version in `pyproject.toml`. For the 0.21.2 alpha candidate, create the signed tag locally but do not push it yet:
 
    ```bash
    git fetch origin main
    GITSIGN_CONNECTOR_ID=https://github.com/login/oauth \
      git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+   ```
+
+4. Discover the signing-certificate identity locally before the tag is pushed. The verifier binary must be built with the `sha256` tag. For one-time inspection, temporarily hide the Git object-format extension while gitsign verifies, and restore it even if verification fails:
+
+   ```bash
+   (
+     trap 'git config --local extensions.objectformat sha256' EXIT
+     git config --local --unset extensions.objectformat
+     gitsign verify-tag --certificate-identity-regexp '.*' --certificate-oidc-issuer https://oauth2.sigstore.dev/auth v0.21.2a1
+   )
+   ```
+
+   Use the exact identity shown by the verified certificate. Set the repository Actions variables `ADAE_RELEASE_SIGNING_IDENTITY` and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to that exact identity and `https://oauth2.sigstore.dev/auth` before pushing. Never use the broad identity expression in production. The certificate and signature evidence are recorded in the public transparency log; the certificate may expose your signing identity, so choose one you are comfortable associating publicly.
+
+5. Only after the exact Actions variables are saved, push the tag:
+
+   ```bash
    git push origin refs/tags/v0.21.2a1
    ```
 
-4. The first test tag reveals the exact signing-certificate identity to approve. For one-time inspection only, verify it with `gitsign verify-tag --certificate-identity-regexp '.*' --certificate-oidc-issuer https://oauth2.sigstore.dev/auth v0.21.2a1`; then configure the exact observed identity in repository Actions variables `ADAE_RELEASE_SIGNING_IDENTITY` and `ADAE_RELEASE_SIGNING_OIDC_ISSUER`. Never leave the broad regular expression in production. The release workflow rejects unsigned/lightweight tags, a different signer or issuer, and tags not bound to the current `main` commit.
+   The release workflow rejects unsigned or lightweight tags, a different signer or issuer, and tags not bound to the checked-out commit and current `origin/main` tip. Enable immutable releases and the version-tag ruleset before publishing. GitHub does not display gitsign X.509 tag signatures as its native GPG/SSH “Verified” badge; use `gitsign verify-tag`. Prerelease tags do not replace the latest stable release. Never rewrite a published tag; use a new version for corrections.
 
-5. Enable immutable releases and the version-tag ruleset before publishing. Gitsign certificate claims and signature evidence are recorded in the public transparency log; the certificate may expose your signing identity. Choose an identity/email you are comfortable associating publicly. GitHub does not display gitsign X.509 tag signatures as its native GPG/SSH “Verified” badge; use `gitsign verify-tag`. Prerelease tags do not replace the latest stable release. Never rewrite a published tag; use a new version for corrections.
 
 ## Verify a release
 
