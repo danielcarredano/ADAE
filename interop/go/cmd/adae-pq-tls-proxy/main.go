@@ -357,8 +357,6 @@ func validateConfig(config proxyConfig) error {
 		"server_spiffe_id":           config.ServerSPIFFEID,
 		"server_name":                config.ServerName,
 		"trust_domain":               config.TrustDomain,
-		"policy_jws_file":            config.PolicyJWSFile,
-		"policy_public_key_file":     config.PolicyPublicKeyFile,
 		"policy_key_id":              config.PolicyKeyID,
 		"policy_key_algorithm":       config.PolicyKeyAlgorithm,
 		"policy_key_issuer":          config.PolicyKeyIssuer,
