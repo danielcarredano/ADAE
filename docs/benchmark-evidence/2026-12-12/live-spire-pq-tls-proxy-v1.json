@@ -1,50 +1,60 @@
 {
+  "schema_version": "adae.live-spire-pq-tls-proxy.evidence.v1",
+  "generated_at": "2026-12-12T20:08:20Z",
+  "spire_version": "1.16.0",
+  "environment": {
+    "type": "disposable local SPIRE 1.16.0 server and agent",
+    "trust_domain": "example.org",
+    "server_process_uid": 2201,
+    "client_process_uid": 2202,
+    "ca_rollover_and_old_root_pruning_in_same_run": true,
+    "customer_or_hosted_systems_used": false,
+    "isolated_postgresql_17": true
+  },
+  "workload_identities": {
+    "server": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "client": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+  },
   "crypto_policy": {
+    "tls_version": "TLSv1.3",
     "allowed_and_negotiated_group": "X25519MLKEM768",
-    "classical_fallback_allowed": false,
     "signature_algorithm": "ML-DSA-65",
-    "tls_version": "TLSv1.3"
+    "classical_fallback_allowed": false,
+    "policy_digest": "sha256:d1df212f33b3eeba5569583a843dc23e2b638e3f773c5fb79cf2d871d8a2da20"
+  },
+  "transport_observer": {
+    "observer_algorithm": "ML-DSA-65",
+    "observer_kid": "adae-live-pq-proxy-observer",
+    "accepted_application_requests": 1,
+    "peer_svid_chain_verified_independently": true,
+    "observer_attestation_verified_independently": true,
+    "signed_request_binding_verified": true,
+    "edge_authorization_verified": true,
+    "negotiated_group": "X25519MLKEM768",
+    "request_digest": "sha256:11520aa764241db93cc59bd3a2dfe916b7e725fafcb9c3082caaf7b4b6eb1399"
+  },
+  "durable_replay_protection": {
+    "store": "PostgreSQL 17",
+    "atomic_nonce_consume": true,
+    "identical_signed_proof_replay_rejected": true,
+    "policy_loaded_from_postgresql": true
   },
   "downgrade_test": {
     "classical_only_client_rejected": true,
     "classical_only_request_reached_application": false,
     "failure": "TLS handshake failure"
   },
-  "environment": {
-    "ca_rollover_and_old_root_pruning_in_same_run": true,
-    "client_process_uid": 2202,
-    "customer_or_hosted_systems_used": false,
-    "server_process_uid": 2201,
-    "trust_domain": "example.org",
-    "type": "disposable local SPIRE server and agent"
-  },
-  "generated_at": "2026-12-12T16:51:55+00:00",
-  "limitations": [
-    "The ASGI smoke backend used the bounded in-memory nonce cache; durable PostgreSQL observer nonce admission is covered by separate migration and database tests.",
-    "Policy and observer ML-DSA keys were ephemeral test keys; production key custody in KMS/HSM remains unimplemented and untested.",
-    "The lab demonstrated TLS 1.3 X25519MLKEM768 negotiation and ML-DSA signatures, but does not establish FIPS validation, CNSA 2.0 compliance, or government approval.",
-    "SPIRE 1.16.0 Workload API returned zero CRLs; native Workload API CRL publication and TLS-handshake CRL revocation remain unverified.",
-    "The lab used a local disposable SPIRE trust domain, not a customer or hosted SPIRE deployment."
-  ],
   "related_live_checks": {
-    "durable_certificate_fingerprint_revocation": "passed",
     "existing_go_spiffe_cross_layer": "passed",
-    "spire_ca_rotation_and_pruning": "passed"
+    "spire_ca_rotation_and_pruning": "passed",
+    "durable_certificate_fingerprint_revocation": "passed",
+    "pq_tls_proxy": "passed"
   },
-  "schema_version": "adae.live-spire-pq-tls-proxy.evidence.v1",
-  "spire_version": "1.16.0",
-  "transport_observer": {
-    "accepted_application_requests": 1,
-    "edge_authorization_verified": true,
-    "observer_attestation_verified_independently": true,
-    "peer_svid_chain_verified_independently": true,
-    "policy_digest": "sha256:527221b2eff559c6e7b2196b48b04b2728fcc5a3566a58106dd6eaf639143e0e",
-    "request_digest": "sha256:11520aa764241db93cc59bd3a2dfe916b7e725fafcb9c3082caaf7b4b6eb1399",
-    "signature_algorithm": "ML-DSA-65",
-    "signed_request_binding_verified": true
-  },
-  "workload_identities": {
-    "client": "spiffe://example.org/ns/production/sa/adae-outbound-client",
-    "server": "spiffe://example.org/ns/production/sa/adae-inbound-server"
-  }
+  "limitations": [
+    "Test-only ML-DSA policy and observer keys were ephemeral and not held in KMS/HSM; production key custody remains unimplemented and untested.",
+    "The test proves a disposable SPIRE 1.16.0 integration, not FIPS validation, CNSA 2.0 compliance, or government approval.",
+    "SPIRE 1.16.0 Workload API published zero CRLs; native CRL publication and TLS-handshake CRL revocation remain unverified.",
+    "This is a local isolated lab, not a customer or hosted SPIRE deployment."
+  ],
+  "full_run_report_sha256": "ac5b0dc949ad018b8c00b9a11c86f579ecf210f0e2439155e4006a407074c775"
 }
