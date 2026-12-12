@@ -460,7 +460,10 @@ def main() -> int:
     proxy_edge_fd = _create_secret_pipe("adae-edge-auth", edge_secret)
     proxy_observer_fd = _create_secret_pipe("adae-observer-mldsa65", observer_seed)
     proxy_policy_jws_fd = _create_secret_pipe("adae-policy-jws-proxy", policy_jws.encode("ascii"))
-    proxy_policy_public_fd = _create_secret_pipe("adae-policy-public-proxy", policy_public)
+    proxy_policy_public_text = _b64u(policy_public).encode("ascii")
+    if base64.urlsafe_b64decode(proxy_policy_public_text + b"=" * (-len(proxy_policy_public_text) % 4)) != policy_public:
+        raise RuntimeError("proxy policy public-key descriptor encoding did not round-trip")
+    proxy_policy_public_fd = _create_secret_pipe("adae-policy-public-proxy", proxy_policy_public_text)
     backend_policy_jws_fd = _create_secret_pipe("adae-policy-jws-asgi", policy_jws.encode("ascii"))
     backend_policy_public_fd = _create_secret_pipe("adae-policy-public-asgi", policy_public)
     backend_observer_public_fd = _create_secret_pipe("adae-observer-public-asgi", observer_public)
