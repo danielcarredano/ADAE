@@ -242,3 +242,11 @@ independently tests them.
   distributed proxy deployment, KMS/HSM, or FIPS validation is demonstrated by
   these repository tests. Do not describe this milestone as certification or
   as proof that every agent or application is quantum-safe.
+
+## Live SPIRE proxy verification
+
+The opt-in `scripts/run_live_spire_independent_workloads.sh` workflow now also launches the actual `adae-pq-tls-proxy` against the disposable SPIRE Workload API after upstream-CA rollover and old-root pruning. It obtains distinct server/client SVIDs for separate workload UIDs, signs a short-lived ML-DSA-65 crypto policy and observer key for the test only, then sends a real HTTP request through the Go proxy to an isolated ASGI-compatible Unix-socket verifier.
+
+The ASGI verifier independently validates the proxy-to-ASGI proof, the peer SVID chain against the post-rotation SPIRE trust bundle, the ML-DSA-65 observer JWS, its request digest, and the edge-authorization secret. The Go test client confirms TLS 1.3 with `X25519MLKEM768`. A second client offering only classical X25519 must fail during the TLS handshake; it must not reach the ASGI application. Machine-readable, sanitized evidence is recorded in `docs/benchmark-evidence/2026-12-12/live-spire-pq-tls-proxy-v1.json`.
+
+This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by KMS/HSM. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. SPIRE 1.16.0's Workload API returned no CRLs in this lab, so native CRL publication and TLS-handshake CRL rejection remain separate, unverified gates.

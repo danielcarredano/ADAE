@@ -1,0 +1,50 @@
+{
+  "crypto_policy": {
+    "allowed_and_negotiated_group": "X25519MLKEM768",
+    "classical_fallback_allowed": false,
+    "signature_algorithm": "ML-DSA-65",
+    "tls_version": "TLSv1.3"
+  },
+  "downgrade_test": {
+    "classical_only_client_rejected": true,
+    "classical_only_request_reached_application": false,
+    "failure": "TLS handshake failure"
+  },
+  "environment": {
+    "ca_rollover_and_old_root_pruning_in_same_run": true,
+    "client_process_uid": 2202,
+    "customer_or_hosted_systems_used": false,
+    "server_process_uid": 2201,
+    "trust_domain": "example.org",
+    "type": "disposable local SPIRE server and agent"
+  },
+  "generated_at": "2026-12-12T16:51:55+00:00",
+  "limitations": [
+    "The ASGI smoke backend used the bounded in-memory nonce cache; durable PostgreSQL observer nonce admission is covered by separate migration and database tests.",
+    "Policy and observer ML-DSA keys were ephemeral test keys; production key custody in KMS/HSM remains unimplemented and untested.",
+    "The lab demonstrated TLS 1.3 X25519MLKEM768 negotiation and ML-DSA signatures, but does not establish FIPS validation, CNSA 2.0 compliance, or government approval.",
+    "SPIRE 1.16.0 Workload API returned zero CRLs; native Workload API CRL publication and TLS-handshake CRL revocation remain unverified.",
+    "The lab used a local disposable SPIRE trust domain, not a customer or hosted SPIRE deployment."
+  ],
+  "related_live_checks": {
+    "durable_certificate_fingerprint_revocation": "passed",
+    "existing_go_spiffe_cross_layer": "passed",
+    "spire_ca_rotation_and_pruning": "passed"
+  },
+  "schema_version": "adae.live-spire-pq-tls-proxy.evidence.v1",
+  "spire_version": "1.16.0",
+  "transport_observer": {
+    "accepted_application_requests": 1,
+    "edge_authorization_verified": true,
+    "observer_attestation_verified_independently": true,
+    "peer_svid_chain_verified_independently": true,
+    "policy_digest": "sha256:527221b2eff559c6e7b2196b48b04b2728fcc5a3566a58106dd6eaf639143e0e",
+    "request_digest": "sha256:11520aa764241db93cc59bd3a2dfe916b7e725fafcb9c3082caaf7b4b6eb1399",
+    "signature_algorithm": "ML-DSA-65",
+    "signed_request_binding_verified": true
+  },
+  "workload_identities": {
+    "client": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "server": "spiffe://example.org/ns/production/sa/adae-inbound-server"
+  }
+}
