@@ -59,6 +59,7 @@ type proxyConfig struct {
 	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
 	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
+	PeerCRLSource               string `json:"peer_crl_source"`
 	PeerCRLFile                 string `json:"peer_crl_file"`
 	PeerCRLStateFile            string `json:"peer_crl_state_file"`
 	RequirePeerCRL              bool   `json:"require_peer_crl"`
@@ -88,11 +89,6 @@ func run(configPath string) error {
 	}
 	if err := validateConfig(config); err != nil {
 		return err
-	}
-	if config.RequirePeerCRL {
-		if _, err := loadPeerCRLs(config.PeerCRLFile); err != nil {
-			return fmt.Errorf("required peer CRL bundle is unavailable or invalid: %w", err)
-		}
 	}
 	secret, err := readConfiguredInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096, true)
 	if err != nil {
@@ -200,6 +196,30 @@ func run(configPath string) error {
 	}
 	defer workloadSource.Close()
 
+	var peerCRLProvider peerCRLSnapshotProvider
+	var stopPeerCRLSource func()
+	if config.RequirePeerCRL {
+		switch config.PeerCRLSource {
+		case "file":
+			if _, err := loadPeerCRLs(config.PeerCRLFile); err != nil {
+				return fmt.Errorf("required peer CRL bundle is unavailable or invalid: %w", err)
+			}
+			peerCRLProvider = filePeerCRLSnapshot(config.PeerCRLFile)
+		case "workload_api":
+			cache, stop, err := startWorkloadAPICRLStream(ctx, config.SPIFFEWorkloadAPISocket, 10*time.Second)
+			if err != nil {
+				return fmt.Errorf("start required SPIFFE Workload API CRL stream: %w", err)
+			}
+			peerCRLProvider = cache.snapshot
+			stopPeerCRLSource = stop
+		default:
+			return errors.New("require_peer_crl requires peer_crl_source to be file or workload_api")
+		}
+	}
+	if stopPeerCRLSource != nil {
+		defer stopPeerCRLSource()
+	}
+
 	serverIdentity, err := spiffeid.FromString(config.ServerSPIFFEID)
 	if err != nil || serverIdentity.String() != config.ServerSPIFFEID || serverIdentity.TrustDomain().String() != config.TrustDomain {
 		return errors.New("configured proxy server SPIFFE ID is not canonical or is outside the trust domain")
@@ -257,7 +277,7 @@ func run(configPath string) error {
 		clientTLSConfig.Certificates = []tls.Certificate{certificate}
 		clientTLSConfig.ClientCAs = clientRoots
 		if config.RequirePeerCRL {
-			clientTLSConfig.VerifyConnection = newPeerCRLVerifyConnection(config.PeerCRLFile, config.PeerCRLStateFile)
+			clientTLSConfig.VerifyConnection = newPeerCRLVerifyConnection(peerCRLProvider, config.PeerCRLStateFile)
 		}
 		return clientTLSConfig, nil
 	}
@@ -416,12 +436,27 @@ func validateConfig(config proxyConfig) error {
 		return errors.New("policy_max_lifetime_seconds must be between 1 and 2592000 when set")
 	}
 	if config.RequirePeerCRL {
-		if !filepath.IsAbs(config.PeerCRLFile) || !filepath.IsAbs(config.PeerCRLStateFile) {
-			return errors.New("required peer CRL bundle and high-water state paths must be absolute")
+		if !filepath.IsAbs(config.PeerCRLStateFile) {
+			return errors.New("required peer CRL high-water state path must be absolute")
+		}
+		switch config.PeerCRLSource {
+		case "file":
+			if !filepath.IsAbs(config.PeerCRLFile) {
+				return errors.New("file peer CRL source requires an absolute peer_crl_file")
+			}
+		case "workload_api":
+			if config.PeerCRLFile != "" {
+				return errors.New("peer_crl_file must be empty when peer_crl_source is workload_api")
+			}
+			if !filepath.IsAbs(config.SPIFFEWorkloadAPISocket) {
+				return errors.New("workload_api peer CRL source requires an absolute Workload API socket")
+			}
+		default:
+			return errors.New("require_peer_crl requires peer_crl_source to be file or workload_api")
 		}
 	} else if (config.PeerCRLFile != "" && !filepath.IsAbs(config.PeerCRLFile)) ||
 		(config.PeerCRLStateFile != "" && !filepath.IsAbs(config.PeerCRLStateFile)) {
-		return errors.New("peer CRL bundle and high-water state paths must be absolute when configured")
+		return errors.New("peer CRL bundle and state paths must be absolute when configured")
 	}
 	if config.TrustDomain == "" || config.TenantID == "" {
 		return errors.New("trust_domain and tenant_id are required")

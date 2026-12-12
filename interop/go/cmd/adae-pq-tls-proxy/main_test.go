@@ -99,6 +99,7 @@ func TestProxyConfigRequiresAllTrustedInputsAndAbsolutePaths(t *testing.T) {
 func TestProxyConfigRequiresBothPeerCRLBundleAndDurableState(t *testing.T) {
 	config := validConfig()
 	config.RequirePeerCRL = true
+	config.PeerCRLSource = "file"
 	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "absolute") {
 		t.Fatalf("CRL enforcement without bundle/state paths was accepted: %v", err)
 	}
@@ -110,6 +111,17 @@ func TestProxyConfigRequiresBothPeerCRLBundleAndDurableState(t *testing.T) {
 	config.PeerCRLStateFile = "relative/high-water.json"
 	if err := validateConfig(config); err == nil {
 		t.Fatal("relative CRL state path was accepted")
+	}
+	config.PeerCRLStateFile = "/var/lib/adae/peer-crl-state/high-water.json"
+	config.PeerCRLSource = "workload_api"
+	config.PeerCRLFile = ""
+	config.SPIFFEWorkloadAPISocket = "/run/spire/sockets/agent.sock"
+	if err := validateConfig(config); err != nil {
+		t.Fatalf("native Workload API CRL source was rejected: %v", err)
+	}
+	config.PeerCRLFile = "/tmp/ignored.pem"
+	if err := validateConfig(config); err == nil {
+		t.Fatal("conflicting CRL file and Workload API source was accepted")
 	}
 }
 

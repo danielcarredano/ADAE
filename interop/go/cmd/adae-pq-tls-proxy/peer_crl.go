@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -13,12 +14,18 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 const (
@@ -214,16 +221,19 @@ func selectPeerCRL(issuer *x509.Certificate, crls []*x509.RevocationList, now ti
 // newPeerCRLVerifyConnection creates the TLS handshake callback. It rereads
 // the protected CRL bundle for every full handshake and atomically persists
 // issuer high-water marks before accepting or denying the presented peer.
-func newPeerCRLVerifyConnection(bundlePath, statePath string) func(tls.ConnectionState) error {
+func newPeerCRLVerifyConnection(provider peerCRLSnapshotProvider, statePath string) func(tls.ConnectionState) error {
 	return func(state tls.ConnectionState) error {
 		// VerifyConnection runs before crypto/tls marks HandshakeComplete, but
 		// only after the standard X.509 verifier has populated VerifiedChains.
 		if len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) < 2 {
 			return errors.New("peer CRL enforcement requires a verified leaf-to-issuer chain")
 		}
-		crls, err := loadPeerCRLs(bundlePath)
+		if provider == nil {
+			return errors.New("peer CRL snapshot provider is not configured")
+		}
+		crls, err := provider()
 		if err != nil {
-			return fmt.Errorf("refresh required peer CRL bundle during TLS handshake: %w", err)
+			return fmt.Errorf("refresh required peer CRL snapshot during TLS handshake: %w", err)
 		}
 		if err := verifyPeerCertificateCRLs(state.VerifiedChains[0], crls, time.Now().UTC(), statePath); err != nil {
 			return fmt.Errorf("peer certificate CRL verification failed: %w", err)
@@ -407,4 +417,183 @@ func commitPeerCRLUpdates(path string, updates []peerCRLUpdate) error {
 		return fmt.Errorf("sync peer CRL high-water directory: %w", err)
 	}
 	return nil
+}
+
+type peerCRLSnapshotProvider func() ([]*x509.RevocationList, error)
+
+type peerCRLCache struct {
+	mu      sync.RWMutex
+	crls    []*x509.RevocationList
+	lastErr error
+}
+
+func newPeerCRLCache() *peerCRLCache {
+	return &peerCRLCache{}
+}
+
+func (cache *peerCRLCache) replaceDER(encodedCRLs [][]byte) error {
+	if len(encodedCRLs) == 0 {
+		err := errors.New("SPIFFE Workload API published an empty CRL set")
+		cache.setUnavailable(err)
+		return err
+	}
+	if len(encodedCRLs) > maxPeerCRLCount {
+		err := errors.New("SPIFFE Workload API CRL set exceeds the 128-CRL limit")
+		cache.setUnavailable(err)
+		return err
+	}
+	parsed := make([]*x509.RevocationList, 0, len(encodedCRLs))
+	totalBytes := 0
+	for _, der := range encodedCRLs {
+		if len(der) == 0 || len(der) > maxPeerCRLBundleBytes-totalBytes {
+			err := errors.New("SPIFFE Workload API CRL set is empty or exceeds the 4 MiB aggregate limit")
+			cache.setUnavailable(err)
+			return err
+		}
+		totalBytes += len(der)
+		crl, err := x509.ParseRevocationList(der)
+		if err != nil {
+			wrapped := fmt.Errorf("parse SPIFFE Workload API CRL: %w", err)
+			cache.setUnavailable(wrapped)
+			return wrapped
+		}
+		parsed = append(parsed, crl)
+	}
+	cache.mu.Lock()
+	cache.crls = parsed
+	cache.lastErr = nil
+	cache.mu.Unlock()
+	return nil
+}
+
+func (cache *peerCRLCache) setUnavailable(err error) {
+	if err == nil {
+		err = errors.New("SPIFFE Workload API CRL stream is unavailable")
+	}
+	cache.mu.Lock()
+	cache.crls = nil
+	cache.lastErr = err
+	cache.mu.Unlock()
+}
+
+func (cache *peerCRLCache) snapshot() ([]*x509.RevocationList, error) {
+	cache.mu.RLock()
+	defer cache.mu.RUnlock()
+	if cache.lastErr != nil {
+		return nil, cache.lastErr
+	}
+	if len(cache.crls) == 0 {
+		return nil, errors.New("SPIFFE Workload API has not supplied a usable CRL set")
+	}
+	result := append([]*x509.RevocationList(nil), cache.crls...)
+	return result, nil
+}
+
+func filePeerCRLSnapshot(path string) peerCRLSnapshotProvider {
+	return func() ([]*x509.RevocationList, error) {
+		return loadPeerCRLs(path)
+	}
+}
+
+// startWorkloadAPICRLStream subscribes to the SPIFFE Workload API's X.509
+// bundle stream. It fails startup unless the first response contains a
+// non-empty parseable CRL set. Empty updates and stream failures clear the
+// cache immediately so no stale CRL snapshot can authorize a new handshake.
+func startWorkloadAPICRLStream(ctx context.Context, socketPath string, initialTimeout time.Duration) (*peerCRLCache, func(), error) {
+	if !filepath.IsAbs(socketPath) {
+		return nil, nil, errors.New("SPIFFE Workload API socket path for CRLs must be absolute")
+	}
+	if initialTimeout <= 0 || initialTimeout > 60*time.Second {
+		initialTimeout = 10 * time.Second
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	conn, err := grpc.NewClient(
+		"passthrough:///spire-workload-api-crls",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socketPath)
+		}),
+	)
+	if err != nil {
+		cancel()
+		return nil, nil, fmt.Errorf("create SPIFFE Workload API CRL client: %w", err)
+	}
+	cache := newPeerCRLCache()
+	ready := make(chan error, 1)
+	go func() {
+		firstResponse := false
+		backoff := 250 * time.Millisecond
+		client := workload.NewSpiffeWorkloadAPIClient(conn)
+		for streamCtx.Err() == nil {
+			stream, streamErr := client.FetchX509Bundles(streamCtx, &workload.X509BundlesRequest{})
+			if streamErr != nil {
+				cache.setUnavailable(fmt.Errorf("open SPIFFE Workload API CRL stream: %w", streamErr))
+				if !firstResponse {
+					ready <- cache.snapshotError()
+					firstResponse = true
+				}
+			} else {
+				backoff = 250 * time.Millisecond
+				for {
+					response, recvErr := stream.Recv()
+					if recvErr != nil {
+						cache.setUnavailable(fmt.Errorf("SPIFFE Workload API CRL stream ended: %w", recvErr))
+						if !firstResponse {
+							ready <- cache.snapshotError()
+							firstResponse = true
+						}
+						break
+					}
+					updateErr := cache.replaceDER(response.GetCrl())
+					if !firstResponse {
+						ready <- updateErr
+						firstResponse = true
+					}
+				}
+			}
+			timer := time.NewTimer(backoff)
+			select {
+			case <-streamCtx.Done():
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				return
+			case <-timer.C:
+			}
+			if backoff < 10*time.Second {
+				backoff *= 2
+			}
+		}
+	}()
+	timer := time.NewTimer(initialTimeout)
+	defer timer.Stop()
+	select {
+	case initialErr := <-ready:
+		if initialErr != nil {
+			cancel()
+			_ = conn.Close()
+			return nil, nil, fmt.Errorf("SPIFFE Workload API did not provide required CRLs: %w", initialErr)
+		}
+	case <-timer.C:
+		cancel()
+		_ = conn.Close()
+		return nil, nil, errors.New("timed out waiting for the first SPIFFE Workload API CRL response")
+	case <-ctx.Done():
+		cancel()
+		_ = conn.Close()
+		return nil, nil, ctx.Err()
+	}
+	stop := func() {
+		cancel()
+		_ = conn.Close()
+	}
+	return cache, stop, nil
+}
+
+func (cache *peerCRLCache) snapshotError() error {
+	_, err := cache.snapshot()
+	return err
 }

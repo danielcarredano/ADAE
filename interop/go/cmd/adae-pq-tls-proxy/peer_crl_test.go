@@ -232,7 +232,7 @@ func TestTLSHandshakeCRLCallbackRejectsRevokedPeerAndRollback(t *testing.T) {
 				ClientAuth:             tls.RequireAndVerifyClientCert,
 				ClientCAs:              roots,
 				SessionTicketsDisabled: true,
-				VerifyConnection:       newPeerCRLVerifyConnection(crlPath, statePath),
+				VerifyConnection:       newPeerCRLVerifyConnection(filePeerCRLSnapshot(crlPath), statePath),
 			})
 			handshakeErr := conn.Handshake()
 			_ = conn.Close()
