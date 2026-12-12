@@ -32,6 +32,26 @@ if [ "$tag_commit" != "$main_commit" ]; then
   exit 1
 fi
 
+# gitsign v0.18.1 uses go-git v5.19.x. Compile it with the sha256 build tag
+# (32-byte object IDs), then temporarily hide the objectformat extension from
+# go-git's v5 extension validator. Restore the exact local config value on exit.
+object_format="$(git config --local --get extensions.objectformat || true)"
+if [ "$object_format" != "sha256" ]; then
+  echo "ERROR: release verification requires a SHA-256 Git repository" >&2
+  exit 1
+fi
+restore_object_format() {
+  status=$?
+  trap - EXIT
+  if ! git config --local extensions.objectformat "$object_format"; then
+    echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
+    exit 1
+  fi
+  exit "$status"
+}
+trap restore_object_format EXIT
+git config --local --unset extensions.objectformat
+
 # gitsign validates the signature, Fulcio chain, transparency proof, identity,
 # and OIDC issuer. Git's generic verify-tag command does not enforce these claims.
 gitsign verify-tag \

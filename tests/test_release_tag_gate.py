@@ -92,7 +92,7 @@ def test_release_tag_gate_rejects_unsigned_unapproved_and_mismatched_tags(tmp_pa
     repo.mkdir()
     base_env = os.environ.copy()
     base_env["GNUPGHOME"] = str(approved_home)
-    _git(repo, "init", env=base_env)
+    _git(repo, "init", "--object-format=sha256", env=base_env)
     _git(repo, "config", "user.name", "ADAE Release Test", env=base_env)
     _git(repo, "config", "user.email", IDENTITY, env=base_env)
     (repo / "payload.txt").write_text("release commit one\n", encoding="utf-8")
@@ -122,6 +122,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$identity" = "$EXPECTED_IDENTITY" ] || exit 65
 [ "$issuer" = "$EXPECTED_ISSUER" ] || exit 66
+git config --local extensions.objectformat sha256
 exec git -c gpg.format=openpgp -c gpg.openpgp.program=gpg verify-tag "$tag"
 """,
         encoding="utf-8",
@@ -158,11 +159,13 @@ exec git -c gpg.format=openpgp -c gpg.openpgp.program=gpg verify-tag "$tag"
     )
     approved = _run("sh", str(SCRIPT), "v-approved", cwd=repo, env=verify_env)
     assert approved.returncode == 0, approved.stderr
+    assert _git(repo, "config", "--local", "--get", "extensions.objectformat", env=verify_env) == "sha256"
 
     # Unsigned annotated tags must not pass the verifier.
     _git(repo, "tag", "-a", "v-unsigned", "-m", "unsigned", env=base_env)
     unsigned = _run("sh", str(SCRIPT), "v-unsigned", cwd=repo, env=verify_env)
     assert unsigned.returncode != 0
+    assert _git(repo, "config", "--local", "--get", "extensions.objectformat", env=verify_env) == "sha256"
 
     # A signature from a key absent from the allow-listed verifier keyring fails.
     unapproved_env = base_env | {"GNUPGHOME": str(unapproved_home)}
@@ -213,3 +216,10 @@ exec git -c gpg.format=openpgp -c gpg.openpgp.program=gpg verify-tag "$tag"
     )
     mismatch = _run("sh", str(SCRIPT), "v-mismatch", cwd=repo, env=verify_env)
     assert mismatch.returncode != 0
+
+
+def test_release_guide_signing_command_has_one_line_continuation() -> None:
+    guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    lines = [line for line in guide.splitlines() if line.startswith("   GITSIGN_CONNECTOR_ID=")]
+    assert len(lines) == 1
+    assert len(lines[0]) - len(lines[0].rstrip("\\")) == 1

@@ -40,7 +40,7 @@ jobs:
           go-version: "1.27.5"
 
       - name: Install pinned gitsign verifier
-        run: go install github.com/sigstore/gitsign@v0.18.1
+        run: go install -tags sha256 github.com/sigstore/gitsign@v0.18.1
 
       - name: Verify the release tag signature and identity
         env:
