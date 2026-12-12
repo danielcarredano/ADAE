@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -79,6 +80,93 @@ func TestProxyConfigRequiresAllTrustedInputsAndAbsolutePaths(t *testing.T) {
 	config.UpstreamUnixSocket = "asgi.sock"
 	if err := validateConfig(config); err == nil {
 		t.Fatal("relative UDS path was accepted")
+	}
+}
+
+func TestValidateSecretInputRequiresExactlyOneSource(t *testing.T) {
+	if err := validateSecretInput("bridge secret", "", 0); err == nil {
+		t.Fatal("missing secret source was accepted")
+	}
+	if err := validateSecretInput("bridge secret", "relative.secret", 0); err == nil {
+		t.Fatal("relative secret path was accepted")
+	}
+	if err := validateSecretInput("bridge secret", "/etc/adae/bridge.secret", 3); err == nil {
+		t.Fatal("simultaneous file and descriptor sources were accepted")
+	}
+	if err := validateSecretInput("bridge secret", "", 2); err == nil {
+		t.Fatal("standard error descriptor was accepted as a secret source")
+	}
+	if err := validateSecretInput("bridge secret", "/etc/adae/bridge.secret", 0); err != nil {
+		t.Fatalf("protected file source rejected: %v", err)
+	}
+	if err := validateSecretInput("bridge secret", "", 3); err != nil {
+		t.Fatalf("inherited descriptor source rejected: %v", err)
+	}
+}
+
+func TestReadSecretInputAcceptsServiceOwnedMode0400AnonymousPipe(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := syscall.Fchown(int(reader.Fd()), os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Fchmod(int(reader.Fd()), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := syscall.Dup(int(reader.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("ephemeral-observer-secret")
+	if _, err := writer.Write(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closeDescriptor := true
+	defer func() {
+		if closeDescriptor {
+			_ = syscall.Close(descriptor)
+		}
+	}()
+	got, err := readSecretInput("", descriptor, 64)
+	closeDescriptor = false // readSecretInput owns and closes the inherited descriptor.
+	if err != nil {
+		t.Fatalf("valid inherited secret pipe was rejected: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("inherited secret mismatch: got %q want %q", got, want)
+	}
+}
+
+func TestReadSecretInputRejectsWorldReadableAnonymousPipe(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := syscall.Fchown(int(reader.Fd()), os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Fchmod(int(reader.Fd()), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := syscall.Dup(int(reader.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write([]byte("not-accepted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSecretInput("", descriptor, 64); err == nil || !strings.Contains(err.Error(), "0400") {
+		t.Fatalf("world-readable inherited secret pipe was accepted: %v", err)
 	}
 }
 

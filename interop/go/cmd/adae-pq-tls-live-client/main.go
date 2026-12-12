@@ -29,15 +29,17 @@ type successReport struct {
 	CurveID         uint16 `json:"curve_id"`
 	ServerName      string `json:"server_name"`
 	Response        struct {
-		Status                string `json:"status"`
-		PeerSPIFFEID          string `json:"peer_spiffe_id"`
-		ProxySPIFFEID         string `json:"proxy_spiffe_id"`
-		PolicyDigest          string `json:"policy_digest"`
-		ObserverKID           string `json:"observer_kid"`
-		ObserverTLSVersion    string `json:"observer_tls_version"`
-		ObserverNegotiated    string `json:"observer_negotiated_group"`
-		RequestDigest         string `json:"request_digest"`
-		EdgeAuthorizationSeen bool   `json:"edge_authorization_verified"`
+		Status                   string `json:"status"`
+		PeerSPIFFEID             string `json:"peer_spiffe_id"`
+		ProxySPIFFEID            string `json:"proxy_spiffe_id"`
+		PolicyDigest             string `json:"policy_digest"`
+		ObserverKID              string `json:"observer_kid"`
+		ObserverTLSVersion       string `json:"observer_tls_version"`
+		ObserverNegotiated       string `json:"observer_negotiated_group"`
+		RequestDigest            string `json:"request_digest"`
+		EdgeAuthorizationSeen    bool   `json:"edge_authorization_verified"`
+		DurableNonceStore        string `json:"durable_nonce_store"`
+		DurableNonceReplayDenied bool   `json:"durable_nonce_replay_denied"`
 	} `json:"asgi_verification"`
 	ClassicalFallbackDenied bool   `json:"classical_fallback_denied"`
 	ClassicalFallbackError  string `json:"classical_fallback_error"`
@@ -141,7 +143,8 @@ func main() {
 	report.ServerName = response.TLS.ServerName
 	if report.Response.Status != "passed" || report.Response.PeerSPIFFEID != clientSPIFFEID ||
 		report.Response.ObserverKID == "" || report.Response.ObserverNegotiated != "X25519MLKEM768" ||
-		!report.Response.EdgeAuthorizationSeen {
+		!report.Response.EdgeAuthorizationSeen || report.Response.DurableNonceStore != "postgresql" ||
+		!report.Response.DurableNonceReplayDenied {
 		fatal("ASGI did not independently verify the signed observer evidence: %s", responseBody)
 	}
 

@@ -50,10 +50,13 @@ type proxyConfig struct {
 	MinimumPolicyEpoch          int64  `json:"minimum_policy_epoch"`
 	ParentPolicyDigest          string `json:"parent_policy_digest"`
 	BridgeSecretFile            string `json:"bridge_secret_file"`
+	BridgeSecretFD              int    `json:"bridge_secret_fd"`
 	ObserverKeyID               string `json:"observer_key_id"`
 	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
 	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
+	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
+	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
 	PolicyMaxLifetimeSeconds    int64  `json:"policy_max_lifetime_seconds"`
 }
 
@@ -81,11 +84,11 @@ func run(configPath string) error {
 	if err := validateConfig(config); err != nil {
 		return err
 	}
-	secret, err := readSecureFile(config.BridgeSecretFile, 4096, true)
+	secret, err := readSecretInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096)
 	if err != nil {
 		return fmt.Errorf("read process-boundary secret: %w", err)
 	}
-	edgeSecret, err := readSecureFile(config.EdgeAuthorizationSecretFile, 4096, true)
+	edgeSecret, err := readSecretInput(config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD, 4096)
 	if err != nil {
 		return fmt.Errorf("read ASGI edge-authorization secret: %w", err)
 	}
@@ -150,7 +153,7 @@ func run(configPath string) error {
 	if verifiedPolicy.PolicySnapshot().TargetSPIFFEID != config.PeerSPIFFEID {
 		return errors.New("verified policy target does not match the configured TLS peer")
 	}
-	observerSeed, err := readSecureFile(config.ObserverPrivateKeyFile, mldsa.PrivateKeySize, true)
+	observerSeed, err := readSecretInput(config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD, mldsa.PrivateKeySize)
 	if err != nil {
 		return fmt.Errorf("read protected ML-DSA observer key seed: %w", err)
 	}
@@ -346,26 +349,23 @@ func containsPolicyAlgorithm(values []string, expected string) bool {
 
 func validateConfig(config proxyConfig) error {
 	for name, value := range map[string]string{
-		"listen_address":                 config.ListenAddress,
-		"upstream_unix_socket":           config.UpstreamUnixSocket,
-		"spiffe_workload_api_socket":     config.SPIFFEWorkloadAPISocket,
-		"server_spiffe_id":               config.ServerSPIFFEID,
-		"server_name":                    config.ServerName,
-		"trust_domain":                   config.TrustDomain,
-		"policy_jws_file":                config.PolicyJWSFile,
-		"policy_public_key_file":         config.PolicyPublicKeyFile,
-		"policy_key_id":                  config.PolicyKeyID,
-		"policy_key_algorithm":           config.PolicyKeyAlgorithm,
-		"policy_key_issuer":              config.PolicyKeyIssuer,
-		"policy_key_not_before":          config.PolicyKeyNotBefore,
-		"policy_key_not_after":           config.PolicyKeyNotAfter,
-		"tenant_id":                      config.TenantID,
-		"peer_spiffe_id":                 config.PeerSPIFFEID,
-		"bridge_secret_file":             config.BridgeSecretFile,
-		"observer_key_id":                config.ObserverKeyID,
-		"observer_key_algorithm":         config.ObserverKeyAlgorithm,
-		"observer_private_key_file":      config.ObserverPrivateKeyFile,
-		"edge_authorization_secret_file": config.EdgeAuthorizationSecretFile,
+		"listen_address":             config.ListenAddress,
+		"upstream_unix_socket":       config.UpstreamUnixSocket,
+		"spiffe_workload_api_socket": config.SPIFFEWorkloadAPISocket,
+		"server_spiffe_id":           config.ServerSPIFFEID,
+		"server_name":                config.ServerName,
+		"trust_domain":               config.TrustDomain,
+		"policy_jws_file":            config.PolicyJWSFile,
+		"policy_public_key_file":     config.PolicyPublicKeyFile,
+		"policy_key_id":              config.PolicyKeyID,
+		"policy_key_algorithm":       config.PolicyKeyAlgorithm,
+		"policy_key_issuer":          config.PolicyKeyIssuer,
+		"policy_key_not_before":      config.PolicyKeyNotBefore,
+		"policy_key_not_after":       config.PolicyKeyNotAfter,
+		"tenant_id":                  config.TenantID,
+		"peer_spiffe_id":             config.PeerSPIFFEID,
+		"observer_key_id":            config.ObserverKeyID,
+		"observer_key_algorithm":     config.ObserverKeyAlgorithm,
 	} {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("proxy config %s is required", name)
@@ -375,14 +375,24 @@ func validateConfig(config proxyConfig) error {
 		return errors.New("upstream and Workload API socket paths must be absolute")
 	}
 	for label, value := range map[string]string{
-		"policy_jws_file":                config.PolicyJWSFile,
-		"policy_public_key_file":         config.PolicyPublicKeyFile,
-		"bridge_secret_file":             config.BridgeSecretFile,
-		"observer_private_key_file":      config.ObserverPrivateKeyFile,
-		"edge_authorization_secret_file": config.EdgeAuthorizationSecretFile,
+		"policy_jws_file":        config.PolicyJWSFile,
+		"policy_public_key_file": config.PolicyPublicKeyFile,
 	} {
 		if !filepath.IsAbs(value) {
 			return fmt.Errorf("%s must be an absolute path", label)
+		}
+	}
+	for _, source := range []struct {
+		label string
+		path  string
+		fd    int
+	}{
+		{"bridge secret", config.BridgeSecretFile, config.BridgeSecretFD},
+		{"observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD},
+		{"edge authorization secret", config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD},
+	} {
+		if err := validateSecretInput(source.label, source.path, source.fd); err != nil {
+			return err
 		}
 	}
 	if !validObserverKID(config.ObserverKeyID) {
@@ -483,6 +493,62 @@ func readSecureFile(path string, maximum int64, secret bool) ([]byte, error) {
 	}
 	if int64(len(data)) != info.Size() || int64(len(data)) > maximum {
 		return nil, errors.New("file changed during read or exceeded its size limit")
+	}
+	return data, nil
+}
+
+// validateSecretInput requires exactly one protected file path or inherited
+// descriptor. The descriptor form is intended for short-lived test harnesses
+// that pass private material through anonymous pipes instead of named files.
+func validateSecretInput(label, path string, fd int) error {
+	if fd != 0 && fd < 3 {
+		return fmt.Errorf("%s descriptor must be at least 3", label)
+	}
+	if path == "" && fd < 3 {
+		return fmt.Errorf("%s is required: provide a protected file or inherited descriptor", label)
+	}
+	if path != "" && fd >= 3 {
+		return fmt.Errorf("%s must use either a protected file or inherited descriptor, not both", label)
+	}
+	if path != "" && !filepath.IsAbs(path) {
+		return fmt.Errorf("%s file path must be absolute", label)
+	}
+	return nil
+}
+
+func readSecretInput(path string, fd int, maximum int64) ([]byte, error) {
+	if path != "" {
+		return readSecureFile(path, maximum, true)
+	}
+	if fd < 3 {
+		return nil, errors.New("secret descriptor must be at least 3")
+	}
+	file := os.NewFile(uintptr(fd), fmt.Sprintf("inherited-secret-fd-%d", fd))
+	if file == nil {
+		return nil, errors.New("secret descriptor is invalid")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	isPipe := info.Mode()&os.ModeNamedPipe != 0
+	if (!info.Mode().IsRegular() && !isPipe) || info.Mode().Perm() != 0o400 {
+		return nil, errors.New("inherited secret descriptor must be a 0400 regular file or anonymous pipe")
+	}
+	if info.Mode().IsRegular() && (info.Size() < 1 || info.Size() > maximum) {
+		return nil, errors.New("inherited secret descriptor has an invalid size")
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(owner.Uid) != os.Getuid() || int(owner.Gid) != os.Getgid() {
+		return nil, errors.New("inherited secret descriptor must be owned by the proxy service user and group")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maximum+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < 1 || int64(len(data)) > maximum {
+		return nil, errors.New("inherited secret descriptor returned an invalid amount of data")
 	}
 	return data, nil
 }

@@ -31,7 +31,6 @@ CLIENT_SPIFFE_ID = "spiffe://example.org/ns/production/sa/adae-outbound-client"
 POLICY_KID = "adae-live-pq-proxy-policy"
 OBSERVER_KID = "adae-live-pq-proxy-observer"
 POLICY_ISSUER = "urn:adae:crypto-policy-authority:live-spire-test"
-TENANT_ID = "adae-live-spire-transport-test"
 
 
 def _b64u(value: bytes) -> str:
@@ -46,6 +45,42 @@ def _atomic_write(path: Path, value: bytes, mode: int, owner: int = SERVER_UID) 
     path.write_bytes(value)
     os.chmod(path, mode)
     os.chown(path, owner, owner)
+
+
+def _create_secret_pipe(label: str, value: bytes) -> int:
+    """Pass private test material through an anonymous, service-owned pipe."""
+    read_fd, write_fd = os.pipe()
+    try:
+        os.fchown(read_fd, SERVER_UID, SERVER_UID)
+        os.fchmod(read_fd, 0o400)
+        written = 0
+        while written < len(value):
+            written += os.write(write_fd, value[written:])
+        os.set_inheritable(read_fd, True)
+        return read_fd
+    except Exception:
+        os.close(read_fd)
+        raise
+    finally:
+        os.close(write_fd)
+
+
+def _read_inherited_secret(fd: int, label: str, maximum: int = 4096) -> bytes:
+    if isinstance(fd, bool) or not isinstance(fd, int) or fd < 3:
+        raise ValueError(f"{label} descriptor is invalid")
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISFIFO(info.st_mode)
+        or stat.S_IMODE(info.st_mode) != 0o400
+        or info.st_uid != SERVER_UID
+        or info.st_gid != SERVER_UID
+    ):
+        raise ValueError(f"{label} descriptor must be a service-owned mode-0400 anonymous pipe")
+    value = os.read(fd, maximum + 1)
+    if not 1 <= len(value) <= maximum:
+        raise ValueError(f"{label} pipe returned an invalid amount of data")
+    os.close(fd)
+    return value
 
 
 def _reserve_port() -> int:
@@ -79,7 +114,7 @@ def _wait_tcp(port: int, process: subprocess.Popen[bytes], log: Path) -> None:
 
 
 def _backend(config_path: Path) -> int:
-    """Run a small Unix-socket ASGI request verifier as the proxy service UID."""
+    """Run a Unix-socket ASGI verifier with PostgreSQL-backed one-time replay protection."""
     import hashlib
 
     from ada_ledger.crypto_policy import (
@@ -87,10 +122,15 @@ def _backend(config_path: Path) -> int:
         TrustedCryptoPolicyKey,
         TrustedTransportObserverKey,
     )
-    from ada_ledger.pq_tls_observation import PQTLSObservationVerifier
+    from ada_ledger.postgres import PostgresLedger
+    from ada_ledger.pq_tls_observation import (
+        PQTLSObservationError,
+        PQTLSObservationVerifier,
+    )
     from ada_ledger.x509_svid import SpiffeX509SvidVerifier
 
     config = json.loads(config_path.read_text(encoding="utf-8"))
+    tenant_id = config["tenant_id"]
     policy_pub = base64.urlsafe_b64decode(config["policy_public_key_b64u"] + "=" * ((4 - len(config["policy_public_key_b64u"]) % 4) % 4))
     observer_pub = base64.urlsafe_b64decode(config["observer_public_key_b64u"] + "=" * ((4 - len(config["observer_public_key_b64u"]) % 4) % 4))
     policy_not_before = datetime.fromisoformat(config["policy_key_not_before"])
@@ -105,18 +145,19 @@ def _backend(config_path: Path) -> int:
         not_before=policy_not_before,
         not_after=policy_not_after,
     )
-    verified_policy = CryptoPolicyVerifier({POLICY_KID: policy_key}).verify(
-        Path(config["policy_jws_file"]).read_text(encoding="ascii").strip(),
-        expected_tenant_id=TENANT_ID,
+    compact_policy = Path(config["policy_jws_file"]).read_text(encoding="ascii").strip()
+    locally_verified_policy = CryptoPolicyVerifier({POLICY_KID: policy_key}).verify(
+        compact_policy,
+        expected_tenant_id=tenant_id,
         expected_target_spiffe_id=CLIENT_SPIFFE_ID,
         minimum_epoch=1,
         now=datetime.now(UTC),
     )
-    if verified_policy.policy_digest != config["expected_policy_digest"]:
+    if locally_verified_policy.policy_digest != config["expected_policy_digest"]:
         raise ValueError("ASGI verifier policy digest differs from the proxy bootstrap policy")
     observer_key = TrustedTransportObserverKey(
         kid=OBSERVER_KID,
-        tenant_id=TENANT_ID,
+        tenant_id=tenant_id,
         algorithm="ML-DSA-65",
         public_key_bytes=observer_pub,
         not_before=observer_not_before,
@@ -129,31 +170,16 @@ def _backend(config_path: Path) -> int:
         allowed_spiffe_ids=(CLIENT_SPIFFE_ID,),
         require_crl=False,
     )
-    shared_secret = Path(config["bridge_secret_file"]).read_bytes()
-    edge_secret = Path(config["edge_secret_file"]).read_bytes()
-    verifier = PQTLSObservationVerifier(
-        shared_secret=shared_secret,
-        expected_proxy_spiffe_id=SERVER_SPIFFE_ID,
-        expected_peer_spiffe_id=CLIENT_SPIFFE_ID,
-        expected_policy_digest=verified_policy.policy_digest,
-        allowed_groups=("X25519MLKEM768",),
-        max_age_ms=5_000,
-        peer_chain_verifier=peer_verifier,
-        require_peer_chain_verification=True,
-        verified_crypto_policy=verified_policy,
-        policy_signer_key_id=POLICY_KID,
-        policy_signer_algorithm="ML-DSA-65",
-        policy_signer_public_key_bytes=policy_pub,
-        trusted_observer_keys={OBSERVER_KID: observer_key},
-        require_signed_attestation=True,
-        # This local process-boundary smoke test uses the verifier's bounded
-        # in-memory nonce cache. PostgreSQL atomic replay consumption is covered
-        # by the dedicated durable nonce migration/integration tests.
-        require_persistent_replay=False,
-    )
+    shared_secret = _read_inherited_secret(config["bridge_secret_fd"], "bridge secret")
+    edge_secret = _read_inherited_secret(config["edge_secret_fd"], "edge authorization secret")
+    dsn = os.environ.get("ADA_TEST_DATABASE_URL", "")
+    if not dsn:
+        raise RuntimeError("ADA_TEST_DATABASE_URL is required for durable observer nonce verification")
+    ledger = PostgresLedger(dsn, min_size=1, max_size=3)
+    verifier_holder: dict[str, PQTLSObservationVerifier] = {}
     socket_path = Path(config["upstream_unix_socket"])
     report_path = Path(config["backend_report_file"])
-    report: dict[str, Any] = {"status": "waiting", "requests": 0}
+    report: dict[str, Any] = {"status": "waiting", "requests": 0, "durable_nonce_store": "postgresql"}
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         status = 403
@@ -188,19 +214,35 @@ def _backend(config_path: Path) -> int:
                 "query_string": parsed.query.encode("ascii"),
                 "headers": headers,
             }
-            delivered = False
 
-            async def receive() -> dict[str, Any]:
-                nonlocal delivered
-                if delivered:
-                    return {"type": "http.disconnect"}
-                delivered = True
+            async def receive_body() -> dict[str, Any]:
                 return {"type": "http.request", "body": body, "more_body": False}
 
-            verified, replay_receive = await verifier.verify_asgi_request(scope, receive)
+            verifier = verifier_holder["verifier"]
+            verified, replay_receive = await verifier.verify_asgi_request(
+                scope,
+                receive_body,
+                nonce_consumer=ledger.consume_transport_observer_nonce,
+            )
             replayed = await replay_receive()
             if replayed.get("body") != body or verified.observer_attestation is None:
                 raise ValueError("verified request body or signed observer attestation is missing")
+
+            # Re-admit the identical signed proof. PostgreSQL must reject its
+            # already-consumed nonce even though the request is otherwise valid.
+            try:
+                await verifier.verify_asgi_request(
+                    scope,
+                    receive_body,
+                    nonce_consumer=ledger.consume_transport_observer_nonce,
+                )
+            except PQTLSObservationError as replay_error:
+                if "nonce has already been consumed" not in str(replay_error):
+                    raise
+                replay_denied = True
+            else:
+                raise ValueError("PostgreSQL admitted the same signed observer proof twice")
+
             attestation = verified.observer_attestation
             response = {
                 "status": "passed",
@@ -212,10 +254,13 @@ def _backend(config_path: Path) -> int:
                 "observer_negotiated_group": attestation.negotiated_group,
                 "request_digest": attestation.request_digest,
                 "edge_authorization_verified": True,
+                "durable_nonce_store": "postgresql",
+                "durable_nonce_replay_denied": replay_denied,
                 "request_body_sha256": "sha256:" + hashlib.sha256(body).hexdigest(),
             }
             status = 200
             report["requests"] += 1
+            report["durable_nonce_replay_denied"] = replay_denied
             report["last_verified_request"] = response
             report["status"] = "passed"
             report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -238,21 +283,55 @@ def _backend(config_path: Path) -> int:
             await writer.wait_closed()
 
     async def serve() -> None:
-        old_umask = os.umask(0o177)
+        await ledger.open()
         try:
-            server = await asyncio.start_unix_server(handle, path=str(socket_path), limit=64 * 1024)
+            await ledger.register_crypto_policy_trust_key(tenant_id=tenant_id, trusted_key=policy_key)
+            await ledger.register_transport_observer_key(tenant_id=tenant_id, trusted_key=observer_key)
+            await ledger.publish_crypto_policy(
+                tenant_id=tenant_id,
+                target_spiffe_id=CLIENT_SPIFFE_ID,
+                compact_jws=compact_policy,
+            )
+            persisted_policy = await ledger.load_crypto_policy_for_execution(
+                tenant_id=tenant_id,
+                target_spiffe_id=CLIENT_SPIFFE_ID,
+            )
+            if persisted_policy.policy_digest != config["expected_policy_digest"]:
+                raise ValueError("PostgreSQL-reloaded policy digest differs from the proxy policy")
+            verifier_holder["verifier"] = PQTLSObservationVerifier(
+                shared_secret=shared_secret,
+                expected_proxy_spiffe_id=SERVER_SPIFFE_ID,
+                expected_peer_spiffe_id=CLIENT_SPIFFE_ID,
+                expected_policy_digest=persisted_policy.policy_digest,
+                allowed_groups=("X25519MLKEM768",),
+                max_age_ms=5_000,
+                peer_chain_verifier=peer_verifier,
+                require_peer_chain_verification=True,
+                verified_crypto_policy=persisted_policy,
+                policy_signer_key_id=POLICY_KID,
+                policy_signer_algorithm="ML-DSA-65",
+                policy_signer_public_key_bytes=policy_pub,
+                trusted_observer_keys={OBSERVER_KID: observer_key},
+                require_signed_attestation=True,
+                require_persistent_replay=True,
+            )
+            old_umask = os.umask(0o177)
+            try:
+                server = await asyncio.start_unix_server(handle, path=str(socket_path), limit=64 * 1024)
+            finally:
+                os.umask(old_umask)
+            os.chmod(socket_path, 0o600)
+            report["status"] = "ready"
+            report["policy_loaded_from_postgresql"] = True
+            report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print("ASGI_TEST_BACKEND_READY", flush=True)
+            async with server:
+                await server.serve_forever()
         finally:
-            os.umask(old_umask)
-        os.chmod(socket_path, 0o600)
-        report["status"] = "ready"
-        report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-        print("ASGI_TEST_BACKEND_READY", flush=True)
-        async with server:
-            await server.serve_forever()
+            await ledger.close()
 
     asyncio.run(serve())
     return 0
-
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -280,14 +359,21 @@ def main() -> int:
 
     test_root = lab_dir / "pq-tls-proxy-live"
     run_dir = test_root / "run"
-    test_root.mkdir(mode=0o711, parents=True, exist_ok=True)
-    os.chmod(test_root, 0o711)
+    test_root.mkdir(mode=0o710, parents=True, exist_ok=True)
+    os.chown(test_root, 0, SERVER_UID)
+    os.chmod(test_root, 0o710)
     run_dir.mkdir(mode=0o700, exist_ok=True)
     os.chown(run_dir, SERVER_UID, SERVER_UID)
     os.chmod(run_dir, 0o700)
-    owner_uid = os.stat(test_root).st_uid
-    if owner_uid != 0:
-        os.chown(test_root, 0, 0)
+    # Create a fresh tenant in the disposable database. Policy and observer
+    # trust are persisted before the live proxy is allowed to send requests.
+    database_url = os.environ.get("ADA_TEST_DATABASE_URL", "")
+    if not database_url:
+        raise RuntimeError("ADA_TEST_DATABASE_URL is required for durable proxy nonce admission")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    from adae_testkit import new_tenant
+
+    tenant_id = new_tenant(database_url)
 
     # Generate independent, ephemeral policy-authority and observer keys.
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
@@ -321,7 +407,7 @@ def main() -> int:
         "schema_version": "adae-crypto-policy/1",
         "policy_id": "adae-live-spire-pq-proxy-policy",
         "issuer": POLICY_ISSUER,
-        "tenant_id": TENANT_ID,
+        "tenant_id": tenant_id,
         "target_spiffe_id": CLIENT_SPIFFE_ID,
         "epoch": 1,
         "issued_at": _stamp(issued),
@@ -353,7 +439,7 @@ def main() -> int:
     )
     verified_policy = CryptoPolicyVerifier({POLICY_KID: policy_key}).verify(
         policy_jws,
-        expected_tenant_id=TENANT_ID,
+        expected_tenant_id=tenant_id,
         expected_target_spiffe_id=CLIENT_SPIFFE_ID,
         minimum_epoch=1,
         now=now,
@@ -363,10 +449,7 @@ def main() -> int:
 
     policy_file = test_root / "crypto-policy.jws"
     policy_public_file = test_root / "crypto-policy.pub"
-    observer_seed_file = test_root / "observer-mldsa65.seed"
     observer_public_file = test_root / "observer-mldsa65.pub"
-    bridge_secret_file = test_root / "pq-bridge.secret"
-    edge_secret_file = test_root / "edge-authorization.secret"
     config_file = test_root / "proxy.json"
     backend_config_file = test_root / "backend.json"
     bundle_file = test_root / "peer-trust-bundle.pem"
@@ -377,12 +460,18 @@ def main() -> int:
 
     bridge_secret = secrets.token_bytes(32)
     edge_secret = secrets.token_urlsafe(48).encode("ascii")
+    proxy_bridge_fd = _create_secret_pipe("adae-pq-bridge", bridge_secret)
+    proxy_edge_fd = _create_secret_pipe("adae-edge-auth", edge_secret)
+    proxy_observer_fd = _create_secret_pipe("adae-observer-mldsa65", observer_seed)
+    backend_bridge_fd = _create_secret_pipe("adae-pq-bridge-asgi", bridge_secret)
+    backend_edge_fd = _create_secret_pipe("adae-edge-auth-asgi", edge_secret)
+    secret_fds = [
+        proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd,
+        backend_bridge_fd, backend_edge_fd,
+    ]
     _atomic_write(policy_file, (policy_jws + "\n").encode("ascii"), 0o600)
     _atomic_write(policy_public_file, (_b64u(policy_public) + "\n").encode("ascii"), 0o600)
-    _atomic_write(observer_seed_file, observer_seed, 0o400)
     _atomic_write(observer_public_file, (_b64u(observer_public) + "\n").encode("ascii"), 0o600)
-    _atomic_write(bridge_secret_file, bridge_secret, 0o400)
-    _atomic_write(edge_secret_file, edge_secret, 0o400)
     _atomic_write(bundle_file, trust_bundle_source.read_bytes(), 0o600)
 
     port = _reserve_port()
@@ -401,20 +490,21 @@ def main() -> int:
         "policy_key_not_before": _stamp(key_not_before),
         "policy_key_not_after": _stamp(expires),
         "policy_key_revoked": False,
-        "tenant_id": TENANT_ID,
+        "tenant_id": tenant_id,
         "peer_spiffe_id": CLIENT_SPIFFE_ID,
         "minimum_policy_epoch": 1,
         "parent_policy_digest": "",
-        "bridge_secret_file": str(bridge_secret_file),
+        "bridge_secret_fd": proxy_bridge_fd,
         "observer_key_id": OBSERVER_KID,
         "observer_key_algorithm": "ML-DSA-65",
-        "observer_private_key_file": str(observer_seed_file),
-        "edge_authorization_secret_file": str(edge_secret_file),
+        "observer_private_key_fd": proxy_observer_fd,
+        "edge_authorization_secret_fd": proxy_edge_fd,
         "policy_max_lifetime_seconds": 3600,
     }
     backend_config = {
         "policy_jws_file": str(policy_file),
         "expected_policy_digest": verified_policy.policy_digest,
+        "tenant_id": tenant_id,
         "policy_public_key_b64u": _b64u(policy_public),
         "policy_key_not_before": _stamp(key_not_before),
         "policy_key_not_after": _stamp(expires),
@@ -422,8 +512,8 @@ def main() -> int:
         "observer_key_not_before": _stamp(key_not_before),
         "observer_key_not_after": _stamp(expires),
         "trust_bundle_file": str(bundle_file),
-        "bridge_secret_file": str(bridge_secret_file),
-        "edge_secret_file": str(edge_secret_file),
+        "bridge_secret_fd": backend_bridge_fd,
+        "edge_secret_fd": backend_edge_fd,
         "upstream_unix_socket": str(upstream_socket),
         "backend_report_file": str(backend_report_file),
     }
@@ -431,7 +521,7 @@ def main() -> int:
     _atomic_write(backend_config_file, (json.dumps(backend_config, sort_keys=True) + "\n").encode(), 0o600)
 
     proxy_binary = test_root / "adae-pq-tls-proxy"
-    client_binary = test_root / "adae-pq-tls-live-client"
+    client_binary = lab_dir / "adae-pq-tls-live-client"
     subprocess.run(["go", "build", "-trimpath", "-o", str(proxy_binary), "./cmd/adae-pq-tls-proxy"], cwd=module, check=True)
     subprocess.run(["go", "build", "-trimpath", "-o", str(client_binary), "./cmd/adae-pq-tls-live-client"], cwd=module, check=True)
 
@@ -446,6 +536,7 @@ def main() -> int:
          "--trust-bundle", str(bundle_file), "--lab-dir", str(lab_dir),
          "--go-module", str(module), "--json-out", str(output), "--backend-config", str(backend_config_file)],
         cwd=str(module.parent.parent), env=child_env, stdout=backend_stream, stderr=subprocess.STDOUT,
+        pass_fds=(backend_bridge_fd, backend_edge_fd),
     )
     proxy_stream = proxy_log.open("wb")
     proxy: subprocess.Popen[bytes] | None = None
@@ -455,6 +546,7 @@ def main() -> int:
             ["setpriv", "--reuid", str(SERVER_UID), "--regid", str(SERVER_UID), "--clear-groups",
              str(proxy_binary), "--config", str(config_file)],
             cwd=str(test_root), env=child_env, stdout=proxy_stream, stderr=subprocess.STDOUT,
+            pass_fds=(proxy_bridge_fd, proxy_edge_fd, proxy_observer_fd),
         )
         _wait_tcp(port, proxy, proxy_log)
         client_log = test_root / "client.log"
@@ -462,7 +554,7 @@ def main() -> int:
             completed = subprocess.run(
                 ["setpriv", "--reuid", str(CLIENT_UID), "--regid", str(CLIENT_UID), "--clear-groups",
                  str(client_binary), str(socket_path), str(port)],
-                check=False, cwd=str(test_root), env=child_env, stdout=stream, stderr=subprocess.STDOUT, timeout=30,
+                check=False, cwd=str(lab_dir), env=child_env, stdout=stream, stderr=subprocess.STDOUT, timeout=30,
             )
         if completed.returncode != 0:
             raise RuntimeError(f"live proxy client failed: {client_log.read_text(errors='replace')[-6000:]}\nProxy: {proxy_log.read_text(errors='replace')[-3000:]}\nBackend: {backend_log.read_text(errors='replace')[-3000:]}")
@@ -490,6 +582,12 @@ def main() -> int:
             raise RuntimeError("ASGI verifier did not independently validate the exact client SPIFFE ID")
         if client_report["asgi_verification"].get("proxy_spiffe_id") != SERVER_SPIFFE_ID:
             raise RuntimeError("ASGI verifier did not validate the configured proxy SPIFFE ID")
+        if client_report["asgi_verification"].get("durable_nonce_store") != "postgresql":
+            raise RuntimeError("ASGI verifier did not consume the observer nonce through PostgreSQL")
+        if client_report["asgi_verification"].get("durable_nonce_replay_denied") is not True:
+            raise RuntimeError("PostgreSQL did not reject replay of the identical signed observer proof")
+        if backend_report.get("policy_loaded_from_postgresql") is not True:
+            raise RuntimeError("ASGI verifier did not reload the current crypto policy from PostgreSQL")
 
         evidence = {
             "schema_version": "adae.live-spire-pq-tls-proxy.evidence.v1",
@@ -508,12 +606,14 @@ def main() -> int:
             "peer_svid_chain_verified_independently": True,
             "signed_request_binding_verified": True,
             "edge_authorization_verified": True,
+            "durable_nonce_store": "postgresql",
+            "durable_nonce_replay_denied": True,
             "classical_only_fallback_denied": True,
             "classical_fallback_error": client_report["classical_fallback_error"],
             "backend": backend_report,
             "client": client_report,
             "limitations": [
-                "The ASGI smoke backend uses the bounded in-memory nonce cache; durable PostgreSQL nonce admission is tested separately.",
+                "The direct ASGI path uses the PostgreSQL atomic consume RPC and rejects replay of the identical signed proof.",
                 "Temporary ML-DSA test keys are not customer or release keys and are not held in KMS/HSM.",
                 "This test proves the proxy path in a disposable local SPIRE lab, not FIPS validation or CNSA 2.0 compliance.",
                 "SPIRE 1.16.0 Workload API CRLs are empty in this lab; native CRL publication and handshake revocation remain untested.",
@@ -541,6 +641,11 @@ def main() -> int:
                 backend.wait(timeout=5)
         proxy_stream.close()
         backend_stream.close()
+        for descriptor in secret_fds:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

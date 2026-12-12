@@ -7,6 +7,10 @@ if [[ "$EUID" -ne 0 ]]; then
   echo "Run as root; the workload processes are dropped to UIDs 2201 and 2202." >&2
   exit 2
 fi
+if [[ -z "${ADA_TEST_DATABASE_URL:-}" ]]; then
+  echo "ADA_TEST_DATABASE_URL is required for live PQ TLS observer durable nonce verification." >&2
+  exit 2
+fi
 for bin in curl sha256sum tar openssl setpriv awk sed python; do
   command -v "$bin" >/dev/null 2>&1 || { echo "Missing command: $bin" >&2; exit 2; }
 done
@@ -336,6 +340,8 @@ if pq_tls_proxy.get("status") != "passed" or pq_tls_proxy.get("negotiated_group"
     raise SystemExit(f"live SPIRE PQ TLS proxy observer check did not pass: {pq_tls_proxy}")
 if pq_tls_proxy.get("observer_attestation_verified_independently") is not True or pq_tls_proxy.get("classical_only_fallback_denied") is not True:
     raise SystemExit("live SPIRE PQ TLS proxy did not independently verify the observer or block classical fallback")
+if pq_tls_proxy.get("durable_nonce_store") != "postgresql" or pq_tls_proxy.get("durable_nonce_replay_denied") is not True:
+    raise SystemExit("live SPIRE PQ TLS proxy did not prove durable PostgreSQL nonce consumption and replay denial")
 evidence = {
     "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
     "generated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
