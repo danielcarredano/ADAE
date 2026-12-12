@@ -247,7 +247,7 @@ func TestCryptoPolicySnapshotCannotMutateVerifiedEnforcementState(t *testing.T) 
 	snapshot.Purposes.TLSKeyEstablishment.AllowedGroups[0] = "secp256r1"
 	snapshot.Purposes.DelegationSignature.RequiredAlgorithms[0] = "EdDSA"
 	snapshot.PolicyID = "attacker-mutated-copy"
-	if err := CheckCryptoPolicyTLS(verified, "TLSv1.3", "X25519MLKEM768"); err != nil {
+	if err := CheckCryptoPolicyTLSAt(verified, "TLSv1.3", "X25519MLKEM768", verified.NotBefore()); err != nil {
 		t.Fatalf("external snapshot mutation changed verified TLS policy: %v", err)
 	}
 	if err := CheckCryptoPolicySignatureAlgorithms(verified, "delegation_signature", []string{"ML-DSA-65"}, verified.NotBefore()); err != nil {
