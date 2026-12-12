@@ -59,6 +59,9 @@ type proxyConfig struct {
 	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
 	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
+	PeerCRLFile                 string `json:"peer_crl_file"`
+	PeerCRLStateFile            string `json:"peer_crl_state_file"`
+	RequirePeerCRL              bool   `json:"require_peer_crl"`
 	PolicyMaxLifetimeSeconds    int64  `json:"policy_max_lifetime_seconds"`
 }
 
@@ -85,6 +88,11 @@ func run(configPath string) error {
 	}
 	if err := validateConfig(config); err != nil {
 		return err
+	}
+	if config.RequirePeerCRL {
+		if _, err := loadPeerCRLs(config.PeerCRLFile); err != nil {
+			return fmt.Errorf("required peer CRL bundle is unavailable or invalid: %w", err)
+		}
 	}
 	secret, err := readConfiguredInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096, true)
 	if err != nil {
@@ -248,6 +256,9 @@ func run(configPath string) error {
 		clientTLSConfig := newPQTLSConfig(curvePreferences)
 		clientTLSConfig.Certificates = []tls.Certificate{certificate}
 		clientTLSConfig.ClientCAs = clientRoots
+		if config.RequirePeerCRL {
+			clientTLSConfig.VerifyConnection = newPeerCRLVerifyConnection(config.PeerCRLFile, config.PeerCRLStateFile)
+		}
 		return clientTLSConfig, nil
 	}
 	if err := validateUpstreamSocket(config.UpstreamUnixSocket); err != nil {
@@ -403,6 +414,14 @@ func validateConfig(config proxyConfig) error {
 	}
 	if config.PolicyMaxLifetimeSeconds < 0 || config.PolicyMaxLifetimeSeconds > int64((30*24*time.Hour)/time.Second) {
 		return errors.New("policy_max_lifetime_seconds must be between 1 and 2592000 when set")
+	}
+	if config.RequirePeerCRL {
+		if !filepath.IsAbs(config.PeerCRLFile) || !filepath.IsAbs(config.PeerCRLStateFile) {
+			return errors.New("required peer CRL bundle and high-water state paths must be absolute")
+		}
+	} else if (config.PeerCRLFile != "" && !filepath.IsAbs(config.PeerCRLFile)) ||
+		(config.PeerCRLStateFile != "" && !filepath.IsAbs(config.PeerCRLStateFile)) {
+		return errors.New("peer CRL bundle and high-water state paths must be absolute when configured")
 	}
 	if config.TrustDomain == "" || config.TenantID == "" {
 		return errors.New("trust_domain and tenant_id are required")

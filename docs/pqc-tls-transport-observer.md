@@ -190,6 +190,9 @@ group/other. Unknown JSON properties are rejected.
   "observer_key_algorithm": "ML-DSA-65",
   "observer_private_key_file": "/etc/adae/observer-mldsa65.seed",
   "edge_authorization_secret_file": "/etc/adae/edge-authorization.secret",
+  "peer_crl_file": "/etc/adae/spiffe-current.crl.pem",
+  "peer_crl_state_file": "/var/lib/adae/peer-crl-state/high-water.json",
+  "require_peer_crl": true,
   "policy_max_lifetime_seconds": 2592000
 }
 ```
@@ -208,11 +211,35 @@ rotation must update those inputs through an independently protected control
 plane and must not lower the stored minimum epoch.
 
 The proxy refreshes its server X.509-SVID and the SPIFFE trust bundle for each
-new TLS handshake. It rejects WebSocket upgrades and CONNECT tunnels; only
-HTTP action requests are forwarded through this proof path. It negotiates
-HTTP/1.1 only and disables TLS session tickets so each connection performs a
-fresh client-certificate handshake. Use the patched Go 1.27.5 toolchain to
-build this executable; CI pins that version. The Uvicorn h11
+new TLS handshake. When require_peer_crl is enabled, its Go VerifyConnection
+callback re-reads the protected PEM CRL bundle after standard certificate-chain
+verification and before the handshake is accepted. Every non-root certificate
+in the verified peer chain must have a current, issuer/AKI-matching CRL signed
+by a CA with cRLSign; full CRLs must carry a CRL number and valid nextUpdate.
+Delta, indirect and scoped CRLs are rejected. A revoked certificate,
+missing/expired CRL, invalid signature, rollback or same-number equivocation
+fails the TLS handshake before any HTTP request is forwarded. The bundle is
+re-read for each new connection, so deployment automation must replace it
+atomically. Session tickets remain disabled so resumption cannot skip a new
+CRL check.
+
+The proxy's CRL high-water file is a per-host local persistence boundary. Its
+parent directory must be a real service-owned directory with no group/world
+write access; the state and lock files are mode 0600. The ASGI verifier still
+performs its independent CRL verification with the durable PostgreSQL
+high-water backend, which is the cross-host control. This Go-side file does
+not replace the ASGI PostgreSQL store.
+
+The current Go proxy consumes an operator-provisioned CRL PEM file; it does
+not yet consume the CRL stream directly from the SPIFFE Workload API. The
+disposable SPIRE 1.16.0 lab returned zero Workload API CRLs, so native SPIRE
+CRL publication and refresh have not been demonstrated. Provision the Go CRL
+file from a trusted CA publication path and keep it synchronized with the
+ASGI-side ADAE_PQ_TLS_PEER_CRL_FILE; absence or staleness fails closed when
+require_peer_crl is enabled.
+
+Use the patched Go 1.27.5 toolchain to build this executable; CI pins that
+version. The Uvicorn h11
 incomplete-event limit and Go HTTP header limit are both 64 KiB to accommodate
 the bounded certificate-chain proof, SPIFFE JWT-SVID and ordinary request
 headers. Go's current TLS implementation exposed to this adapter implements
@@ -249,4 +276,4 @@ The opt-in `scripts/run_live_spire_independent_workloads.sh` workflow now also l
 
 The ASGI verifier independently validates the proxy-to-ASGI proof, the peer SVID chain against the post-rotation SPIRE trust bundle, the ML-DSA-65 observer JWS, its request digest, and the edge-authorization secret. The Go test client confirms TLS 1.3 with `X25519MLKEM768`. A second client offering only classical X25519 must fail during the TLS handshake; it must not reach the ASGI application. Machine-readable, sanitized evidence is recorded in `docs/benchmark-evidence/2026-12-12/live-spire-pq-tls-proxy-v1.json`.
 
-This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by KMS/HSM. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. SPIRE 1.16.0's Workload API returned no CRLs in this lab, so native CRL publication and TLS-handshake CRL rejection remain separate, unverified gates.
+This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by KMS/HSM. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. Go TLS handshake rejection is tested against synthetic, CA-signed CRLs and a generated X.509 chain. SPIRE 1.16.0's Workload API returned no CRLs in this lab, so native CRL publication/stream refresh and its live integration remain unverified.

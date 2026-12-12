@@ -67,6 +67,19 @@ func TestProxyConfigRequiresAllTrustedInputsAndAbsolutePaths(t *testing.T) {
 		t.Fatalf("missing edge secret path was accepted: %v", err)
 	}
 	config = validConfig()
+	config.PolicyJWSFile = ""
+	config.PolicyJWSFD = 3
+	config.PolicyPublicKeyFile = ""
+	config.PolicyPublicKeyFD = 4
+	if err := validateConfig(config); err != nil {
+		t.Fatalf("valid inherited policy input descriptors rejected: %v", err)
+	}
+	config.PolicyJWSFD = 0
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "crypto policy JWS is required") {
+		t.Fatalf("missing policy JWS file/descriptor source was accepted: %v", err)
+	}
+
+	config = validConfig()
 	config.PolicyKeyRevoked = nil
 	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "explicitly set") {
 		t.Fatalf("missing signing-key revocation state was accepted: %v", err)
@@ -80,6 +93,23 @@ func TestProxyConfigRequiresAllTrustedInputsAndAbsolutePaths(t *testing.T) {
 	config.UpstreamUnixSocket = "asgi.sock"
 	if err := validateConfig(config); err == nil {
 		t.Fatal("relative UDS path was accepted")
+	}
+}
+
+func TestProxyConfigRequiresBothPeerCRLBundleAndDurableState(t *testing.T) {
+	config := validConfig()
+	config.RequirePeerCRL = true
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("CRL enforcement without bundle/state paths was accepted: %v", err)
+	}
+	config.PeerCRLFile = "/var/lib/adae/peer-crls.pem"
+	config.PeerCRLStateFile = "/var/lib/adae/peer-crl-state/high-water.json"
+	if err := validateConfig(config); err != nil {
+		t.Fatalf("complete required CRL configuration rejected: %v", err)
+	}
+	config.PeerCRLStateFile = "relative/high-water.json"
+	if err := validateConfig(config); err == nil {
+		t.Fatal("relative CRL state path was accepted")
 	}
 }
 
