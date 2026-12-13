@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "verify_release_tag.sh"
 IDENTITY = "release-approver@example.test"
-ISSUER = "https://oauth2.sigstore.dev/auth"
+ISSUER = "https://github.com/login/oauth"
 
 
 def _run(
@@ -258,7 +258,7 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
         "[ \"$2\" = \"--certificate-identity-regexp\" ] || exit 62\n"
         "[ \"$3\" = \".*\" ] || exit 63\n"
         "[ \"$4\" = \"--certificate-oidc-issuer\" ] || exit 64\n"
-        "[ \"$5\" = \"https://oauth2.sigstore.dev/auth\" ] || exit 65\n"
+        "[ \"$5\" = \"https://github.com/login/oauth\" ] || exit 65\n"
         "[ \"$6\" = \"v-inspection\" ] || exit 66\n"
         "git config --local --get extensions.objectformat >/dev/null 2>&1 && exit 67\n"
         "pwd > \"$INSPECTOR_CLONE_CAPTURE\"\n"
@@ -280,21 +280,28 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
     assert inspected_repo != source
     assert not inspected_repo.exists(), "temporary inspection clone should be removed"
     assert _git(source, "config", "--local", "--get", "extensions.objectformat", env=env) == "sha256"
-    assert "https://oauth2.sigstore.dev/auth" in capture.read_text(encoding="utf-8")
+    assert "https://github.com/login/oauth" in capture.read_text(encoding="utf-8")
 
 
-def test_release_guide_rechecks_main_after_identity_configuration_and_before_push() -> None:
+def test_release_guide_rechecks_main_and_aborts_if_either_fetch_fails() -> None:
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
     identity_setup = guide.index("ADAE_RELEASE_SIGNING_IDENTITY")
-    refetch = guide.index("git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main")
+    fetch = "git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main"
+    assert guide.count(f"if ! {fetch}; then") == 2
+    first_fetch = guide.index(f"if ! {fetch}; then")
+    local_tag = guide.index("git tag -s v0.21.2a1")
+    second_fetch = guide.rindex(f"if ! {fetch}; then")
     tag_compare = guide.index("refs/tags/v0.21.2a1^{commit}")
     push = guide.index("git push origin refs/tags/v0.21.2a1")
-    assert identity_setup < refetch < tag_compare < push
+    assert first_fetch < local_tag < identity_setup < second_fetch < tag_compare < push
+    assert guide.count("Could not refresh origin/main; aborting") == 2
+    assert guide.count("exit 1") >= 2
 
 
-def test_release_guide_distinguishes_oidc_issuer_from_login_connector() -> None:
+def test_release_guide_uses_github_certificate_issuer_not_dex_token_issuer() -> None:
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
     assert "GITSIGN_CONNECTOR_ID=https://github.com/login/oauth" in guide
     assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER" in guide
-    assert "https://oauth2.sigstore.dev/auth" in guide
-    assert "it is a connector selector, not the certificate issuer" in guide
+    assert "default OIDC token issuer is `https://oauth2.sigstore.dev/auth`" in guide
+    assert "certificate issuer `https://github.com/login/oauth`" in guide
+    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER` to `https://github.com/login/oauth`" in guide
