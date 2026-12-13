@@ -197,6 +197,8 @@ service user and must not be group/world writable.
   "observer_signer_type": "cloudflare_worker",
   "observer_cloudflare_worker_url": "https://adae-observer-signer.<your-subdomain>.workers.dev",
   "observer_cloudflare_token_file": "/etc/adae/cloudflare-observer.token",
+  "observer_cloudflare_access_client_id_file": "/etc/adae/cloudflare-access-client-id",
+  "observer_cloudflare_access_client_secret_file": "/etc/adae/cloudflare-access-client-secret",
   "observer_public_key_file": "/etc/adae/observer.pub",
   "edge_authorization_secret_file": "/etc/adae/edge-authorization.secret",
   "peer_crl_source": "file",
@@ -210,11 +212,20 @@ service user and must not be group/world writable.
 The policy public-key file contains unpadded base64url-encoded ML-DSA public-key
 bytes. `observer_key_id` is the JOSE `kid` registered with the ASGI verifier and is pinned independently of the Cloudflare Worker URL. In production, use
 `observer_signer_type="cloudflare_worker"`. The Go proxy requires an HTTPS
-Worker origin, a protected bearer-token file or inherited descriptor, and a
-separately pinned base64url-encoded raw ML-DSA public-key file. At startup it
-fetches `GET /v1/public-key`, checks the returned `kid` and algorithm, and
-compares the returned public-key bytes against the local pinned key before
-accepting requests. Each signing request is bounded, sent as raw bytes to
+Worker origin, a protected bearer-token file or inherited descriptor, separate
+protected Cloudflare Access client-ID and client-secret files or inherited
+descriptors, and a separately pinned base64url-encoded raw ML-DSA public-key
+file. Both Access credential inputs must be non-empty printable ASCII without
+whitespace; the client secret must contain at least 32 bytes. They are read
+with the same service-user ownership and 0400/0600 permissions as other proxy
+secrets. The Go proxy sends `CF-Access-Client-Id` and
+`CF-Access-Client-Secret` on the public-key bootstrap and signing requests;
+the independent bearer token remains as defense in depth. Use a dedicated
+Access service token restricted by a deny-by-default policy to this Worker;
+do not reuse an existing AEGIS API token. At startup the proxy fetches
+`GET /v1/public-key`, checks the returned `kid` and algorithm, and compares
+the returned public-key bytes against the local pinned key before accepting
+requests. Each signing request is bounded, sent as raw bytes to
 `POST /v1/sign`, and the returned signature is verified locally with the
 pinned ML-DSA public key before use. Redirects and non-HTTPS production
 endpoints are rejected.
