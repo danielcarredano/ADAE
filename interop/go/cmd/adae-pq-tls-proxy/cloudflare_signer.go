@@ -43,8 +43,10 @@ type cloudflareWorkerObserverSigner struct {
 	ctx       context.Context
 	client    *http.Client
 	baseURL   *url.URL
-	token     string
-	keyID     string
+	token              string
+	accessClientID     string
+	accessClientSecret string
+	keyID              string
 	algorithm string
 	publicKey *mldsa.PublicKey
 }
@@ -79,6 +81,28 @@ func newDefaultCloudflareWorkerObserverSigner(ctx context.Context, config proxyC
 	token := string(tokenBytes)
 	zeroBytes(tokenBytes)
 
+	accessClientIDBytes, err := readConfiguredInput(config.ObserverCloudflareAccessClientIDFile, config.ObserverCloudflareAccessClientIDFD, 4096, true)
+	if err != nil {
+		return nil, fmt.Errorf("read protected Cloudflare Access client ID: %w", err)
+	}
+	if !validCloudflareAccessHeaderValue(string(accessClientIDBytes), 1) {
+		zeroBytes(accessClientIDBytes)
+		return nil, errors.New("Cloudflare Access client ID must be non-empty printable ASCII without whitespace")
+	}
+	accessClientID := string(accessClientIDBytes)
+	zeroBytes(accessClientIDBytes)
+
+	accessClientSecretBytes, err := readConfiguredInput(config.ObserverCloudflareAccessClientSecretFile, config.ObserverCloudflareAccessClientSecretFD, 4096, true)
+	if err != nil {
+		return nil, fmt.Errorf("read protected Cloudflare Access client secret: %w", err)
+	}
+	if !validCloudflareAccessHeaderValue(string(accessClientSecretBytes), 32) {
+		zeroBytes(accessClientSecretBytes)
+		return nil, errors.New("Cloudflare Access client secret must be at least 32 printable ASCII bytes without whitespace")
+	}
+	accessClientSecret := string(accessClientSecretBytes)
+	zeroBytes(accessClientSecretBytes)
+
 	publicKeyText, err := readConfiguredInput(config.ObserverPublicKeyFile, config.ObserverPublicKeyFD, 16*1024, false)
 	if err != nil {
 		return nil, fmt.Errorf("read pinned Cloudflare observer public key: %w", err)
@@ -108,6 +132,7 @@ func newDefaultCloudflareWorkerObserverSigner(ctx context.Context, config proxyC
 	}
 	signer, err := newCloudflareWorkerObserverSigner(
 		startupCtx, client, config.ObserverCloudflareWorkerURL, token,
+		accessClientID, accessClientSecret,
 		config.ObserverKeyID, config.ObserverKeyAlgorithm, publicKey,
 	)
 	if err != nil {
@@ -116,6 +141,18 @@ func newDefaultCloudflareWorkerObserverSigner(ctx context.Context, config proxyC
 	// The proxy lifetime context, not the bounded startup context, owns later signs.
 	signer.ctx = ctx
 	return signer, nil
+}
+
+func validCloudflareAccessHeaderValue(value string, minimumLength int) bool {
+	if len(value) < minimumLength || !isASCII([]byte(value)) {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		if value[index] < 0x21 || value[index] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 func observerMLDSAParameters(algorithm string) (mldsa.Parameters, bool) {
@@ -134,7 +171,7 @@ func observerMLDSAParameters(algorithm string) (mldsa.Parameters, bool) {
 func newCloudflareWorkerObserverSigner(
 	ctx context.Context,
 	client *http.Client,
-	endpoint, token, keyID, algorithm string,
+	endpoint, token, accessClientID, accessClientSecret, keyID, algorithm string,
 	publicKey *mldsa.PublicKey,
 ) (*cloudflareWorkerObserverSigner, error) {
 	if ctx == nil || client == nil || publicKey == nil {
@@ -142,6 +179,10 @@ func newCloudflareWorkerObserverSigner(
 	}
 	if len(token) < 32 || strings.ContainsAny(token, " \r\n\t") || !validObserverKID(keyID) {
 		return nil, errors.New("Cloudflare Worker observer signer requires a high-entropy token and valid observer key ID")
+	}
+	if !validCloudflareAccessHeaderValue(accessClientID, 1) ||
+		!validCloudflareAccessHeaderValue(accessClientSecret, 32) {
+		return nil, errors.New("Cloudflare Worker observer signer requires a valid Access service-token client ID and high-entropy client secret")
 	}
 	parameters, ok := observerMLDSAParameters(algorithm)
 	if !ok || publicKey.Parameters() != parameters {
@@ -162,6 +203,7 @@ func newCloudflareWorkerObserverSigner(
 	}
 	signer := &cloudflareWorkerObserverSigner{
 		ctx: ctx, client: client, baseURL: parsed, token: token,
+		accessClientID: accessClientID, accessClientSecret: accessClientSecret,
 		keyID: keyID, algorithm: algorithm, publicKey: publicKey,
 	}
 	if err := signer.verifyPinnedPublicKey(ctx); err != nil {
@@ -182,6 +224,8 @@ func (signer *cloudflareWorkerObserverSigner) newRequest(ctx context.Context, me
 		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+signer.token)
+	request.Header.Set("CF-Access-Client-Id", signer.accessClientID)
+	request.Header.Set("CF-Access-Client-Secret", signer.accessClientSecret)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Cache-Control", "no-store")
 	request.Header.Set("X-ADAE-Observer-KID", signer.keyID)
