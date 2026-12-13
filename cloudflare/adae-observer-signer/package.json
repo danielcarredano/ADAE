@@ -5,7 +5,8 @@
   "scripts": {
     "test:node": "node --test test/worker.test.mjs",
     "test:runtime": "vitest run",
-    "test": "npm run test:node && npm run test:runtime"
+    "test": "npm run test:node && npm run test:runtime && npm run test:interop:go",
+    "test:interop:go": "node scripts/run-go-interop.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
