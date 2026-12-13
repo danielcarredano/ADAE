@@ -567,6 +567,20 @@ def test_enforcement_helpers_reject_unverified_policy_objects():
         )
 
 
+def test_dataclasses_replace_cannot_forge_a_verified_policy(authority):
+    private_key, trusted_key = authority
+    verified = _verify(_jws(_policy(), private_key), trusted_key)
+    forged_purposes = {
+        **dict(verified.purposes),
+        "tls_key_establishment": {
+            "allowed_groups": ["secp256r1"],
+            "allow_classical_fallback": True,
+        },
+    }
+    with pytest.raises(ValueError, match="_verification_token"):
+        dataclasses.replace(verified, purposes=forged_purposes)
+
+
 def _transport_attestation_payload(policy, *, observed_at=None, expires_at=None, **overrides):
     payload = {
         "profile": "adae-transport-observer-attestation/1",
@@ -852,15 +866,3 @@ def test_transport_observer_attestation_rejects_boolean_epoch_and_out_of_range_t
         token = _signed_transport_attestation(payload, observer_private)
         with pytest.raises((CryptoPolicyDenied, CryptoPolicyValidationError)):
             verify_transport_observer_attestation(token, **common)
-def test_dataclasses_replace_cannot_forge_a_verified_policy(authority):
-    private_key, trusted_key = authority
-    verified = _verify(_jws(_policy(), private_key), trusted_key)
-    forged_purposes = {
-        **dict(verified.purposes),
-        "tls_key_establishment": {
-            "allowed_groups": ["secp256r1"],
-            "allow_classical_fallback": True,
-        },
-    }
-    with pytest.raises(ValueError, match="_verification_token"):
-        dataclasses.replace(verified, purposes=forged_purposes)
