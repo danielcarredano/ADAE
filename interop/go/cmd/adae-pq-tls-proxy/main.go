@@ -58,9 +58,13 @@ type proxyConfig struct {
 	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
 	ObserverSignerType          string `json:"observer_signer_type"`
 	ObserverCloudflareWorkerURL string `json:"observer_cloudflare_worker_url"`
-	ObserverCloudflareTokenFile string `json:"observer_cloudflare_token_file"`
-	ObserverCloudflareTokenFD   int    `json:"observer_cloudflare_token_fd"`
-	ObserverPublicKeyFile       string `json:"observer_public_key_file"`
+	ObserverCloudflareTokenFile              string `json:"observer_cloudflare_token_file"`
+	ObserverCloudflareTokenFD                int    `json:"observer_cloudflare_token_fd"`
+	ObserverCloudflareAccessClientIDFile     string `json:"observer_cloudflare_access_client_id_file"`
+	ObserverCloudflareAccessClientIDFD       int    `json:"observer_cloudflare_access_client_id_fd"`
+	ObserverCloudflareAccessClientSecretFile string `json:"observer_cloudflare_access_client_secret_file"`
+	ObserverCloudflareAccessClientSecretFD   int    `json:"observer_cloudflare_access_client_secret_fd"`
+	ObserverPublicKeyFile                    string `json:"observer_public_key_file"`
 	ObserverPublicKeyFD         int    `json:"observer_public_key_fd"`
 	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
 	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
@@ -514,7 +518,10 @@ func validateObserverSignerConfig(config proxyConfig) error {
 	switch config.ObserverSignerType {
 	case fileSeedObserverSignerType:
 		if config.ObserverCloudflareWorkerURL != "" || config.ObserverCloudflareTokenFile != "" ||
-			config.ObserverCloudflareTokenFD != 0 || config.ObserverPublicKeyFile != "" || config.ObserverPublicKeyFD != 0 {
+			config.ObserverCloudflareTokenFD != 0 ||
+			config.ObserverCloudflareAccessClientIDFile != "" || config.ObserverCloudflareAccessClientIDFD != 0 ||
+			config.ObserverCloudflareAccessClientSecretFile != "" || config.ObserverCloudflareAccessClientSecretFD != 0 ||
+			config.ObserverPublicKeyFile != "" || config.ObserverPublicKeyFD != 0 {
 			return errors.New("Cloudflare signer settings must be empty when observer_signer_type is file_seed")
 		}
 		return validateSecretInput("observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD)
@@ -526,6 +533,12 @@ func validateObserverSignerConfig(config proxyConfig) error {
 			return err
 		}
 		if err := validateSecretInput("Cloudflare observer proxy token", config.ObserverCloudflareTokenFile, config.ObserverCloudflareTokenFD); err != nil {
+			return err
+		}
+		if err := validateSecretInput("Cloudflare Access client ID", config.ObserverCloudflareAccessClientIDFile, config.ObserverCloudflareAccessClientIDFD); err != nil {
+			return err
+		}
+		if err := validateSecretInput("Cloudflare Access client secret", config.ObserverCloudflareAccessClientSecretFile, config.ObserverCloudflareAccessClientSecretFD); err != nil {
 			return err
 		}
 		return validateSecretInput("pinned observer public key", config.ObserverPublicKeyFile, config.ObserverPublicKeyFD)
