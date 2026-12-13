@@ -591,7 +591,7 @@ class ManagedRuntimeASGI:
                             )
                         try:
                             nonce_rpc_ready = await nonce_rpc_probe()
-                        except Exception as exc:  # noqa: BLE001 - protected requests require an operational replay store
+                        except Exception as exc:
                             raise HostStartupError(
                                 "signed PQ TLS observer nonce RPC readiness check failed"
                             ) from exc
