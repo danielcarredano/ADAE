@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import dataclasses
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -554,7 +555,7 @@ def test_verified_policy_cannot_be_forged_by_direct_construction():
             signing_kid=KID,
             signing_algorithm="ML-DSA-65",
             purposes={},
-            _verification_seal=object(),
+            _verification_token=object(),
         )
 
 def test_enforcement_helpers_reject_unverified_policy_objects():
@@ -564,3 +565,17 @@ def test_enforcement_helpers_reject_unverified_policy_objects():
         check_signature_algorithms(
             None, purpose="delegation_signature", observed_algorithms=["ML-DSA-65"], now=NOW
         )
+
+
+def test_dataclasses_replace_cannot_forge_a_verified_policy(authority):
+    private_key, trusted_key = authority
+    verified = _verify(_jws(_policy(), private_key), trusted_key)
+    forged_purposes = {
+        **dict(verified.purposes),
+        "tls_key_establishment": {
+            "allowed_groups": ["secp256r1"],
+            "allow_classical_fallback": True,
+        },
+    }
+    with pytest.raises(ValueError, match="_verification_token"):
+        dataclasses.replace(verified, purposes=forged_purposes)
