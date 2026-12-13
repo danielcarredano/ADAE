@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -390,7 +390,6 @@ func TestValidateUpstreamSocketRejectsSymlinkedParent(t *testing.T) {
 		t.Fatal("symlinked UDS parent directory was accepted")
 	}
 }
-
 
 func TestProtectedFilesRejectWritableParentDirectories(t *testing.T) {
 	for _, mode := range []os.FileMode{0o770, 0o777} {
