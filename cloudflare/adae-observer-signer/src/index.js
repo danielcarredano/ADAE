@@ -70,6 +70,18 @@ async function authenticated(request, env) {
   return difference === 0;
 }
 
+async function consumeRateLimit(env) {
+  const limiter = env.OBSERVER_RATE_LIMITER;
+  if (!limiter || typeof limiter.limit !== "function") {
+    throw new Error("the Cloudflare rate-limit binding is missing");
+  }
+  const result = await limiter.limit({ key: "adae-observer-signer" });
+  if (!result || typeof result.success !== "boolean") {
+    throw new Error("the Cloudflare rate-limit binding returned an invalid result");
+  }
+  return result.success;
+}
+
 async function readBoundedBody(request) {
   if (!request.body) {
     throw new Error("missing signing message");
@@ -136,6 +148,15 @@ export default {
     }
     if (!(await authenticated(request, env))) {
       return response(401, { error: "unauthorized" });
+    }
+    let withinRateLimit;
+    try {
+      withinRateLimit = await consumeRateLimit(env);
+    } catch {
+      return response(503, { error: "rate_limiter_unavailable" });
+    }
+    if (!withinRateLimit) {
+      return response(429, { error: "rate_limited" });
     }
     try {
       const key = getSigningKey(env);
