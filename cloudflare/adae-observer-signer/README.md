@@ -15,6 +15,9 @@ or deploy the Worker.
   format, with the matching ML-DSA algorithm and `usages: ["sign"]` only.
 - A `secret_text` binding named `OBSERVER_PROXY_TOKEN` containing a
   randomly generated high-entropy bearer token of at least 32 bytes.
+- A dedicated Cloudflare Access service token scoped to this Worker; the Go
+  proxy sends its `CF-Access-Client-Id` and `CF-Access-Client-Secret`
+  headers on both endpoint requests.
 - Non-secret variables `OBSERVER_KEY_ID` and `OBSERVER_ALGORITHM`.
 - Worker version metadata must include `compatibility_flags: ["webcrypto_modern_algorithms"]`; do not omit this opt-in.
 
@@ -52,7 +55,10 @@ with the empty ML-DSA context required by RFC 9964.
 
 ## HTTP API
 
-Both endpoints require `Authorization: Bearer <OBSERVER_PROXY_TOKEN>`.
+Both endpoints require Cloudflare Access service-token authentication via
+`CF-Access-Client-Id` and `CF-Access-Client-Secret`, plus the independent
+`Authorization: Bearer <OBSERVER_PROXY_TOKEN>` check. The Access token pair
+must be dedicated to this Worker; do not reuse the AEGIS API's service token.
 
 - `GET /v1/public-key` returns `{kid, algorithm, public_key}`, where
   `public_key` is the base64url-encoded raw ML-DSA public key.
@@ -75,9 +81,9 @@ against a dedicated staging Worker:
    The Worker fails closed if these runtime properties differ.
 2. ML-DSA signatures from the deployed Worker verify in ADAE's Go
    `filippo.io/mldsa` verifier for each algorithm that will be enabled.
-3. Cloudflare Access service authentication and edge rate limiting are
-   configured for the Worker; retain the high-entropy bearer token as
-   defense in depth.
+3. A dedicated Cloudflare Access service token and a deny-by-default
+   service-token policy are configured for this Worker, with edge rate
+   limiting; retain the high-entropy bearer token as defense in depth.
 4. Public-key bootstrapping and rotation are tested: register and validate
    the new observer public key in PostgreSQL first, update the Worker key,
    update the proxy's pinned key and `kid`, then revoke the old key only
