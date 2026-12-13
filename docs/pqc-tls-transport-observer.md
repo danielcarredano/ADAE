@@ -49,7 +49,7 @@ workload.
 
 The current observer private key is loaded by the Go proxy from a protected
 seed file. This is a distinct signing identity from the crypto-policy issuer,
-but it is not protected by a KMS/HSM or remote attestation boundary in this
+but it is not protected by a hardware-backed key custody or remote attestation boundary in this
 milestone. A compromised proxy process or observer seed can therefore forge
 observer statements. Treat this as a cryptographically signed, host-measured
 transport record—not as a hardware-backed measurement or a workload signature.
@@ -194,8 +194,10 @@ service user and must not be group/world writable.
   "bridge_secret_file": "/etc/adae/pq-bridge.secret",
   "observer_key_id": "adae-observer-2026",
   "observer_key_algorithm": "ML-DSA-65",
-  "observer_signer_type": "aws_kms",
-  "observer_kms_key_arn": "arn:aws:kms:us-west-2:123456789012:key/00000000-0000-0000-0000-000000000000",
+  "observer_signer_type": "cloudflare_worker",
+  "observer_cloudflare_worker_url": "https://adae-observer-signer.<your-subdomain>.workers.dev",
+  "observer_cloudflare_token_file": "/etc/adae/cloudflare-observer.token",
+  "observer_public_key_file": "/etc/adae/observer.pub",
   "edge_authorization_secret_file": "/etc/adae/edge-authorization.secret",
   "peer_crl_source": "file",
   "peer_crl_file": "/etc/adae/spiffe-current.crl.pem",
@@ -206,39 +208,56 @@ service user and must not be group/world writable.
 ```
 
 The policy public-key file contains unpadded base64url-encoded ML-DSA public-key
-bytes. `observer_key_id` is the JOSE `kid` registered with the ASGI verifier;
-it is distinct from the AWS KMS key ARN. In production, use
-`observer_signer_type="aws_kms"` with a full, immutable key ARN (not an alias).
-The key must use the matching `ML_DSA_44`, `ML_DSA_65` or `ML_DSA_87` key spec,
-`SIGN_VERIFY` usage, and advertise `ML_DSA_SHAKE_256`. The proxy fetches the
-public key at startup, verifies its key spec/usage/algorithm and ARN, and uses
-KMS `Sign` with `MessageType=RAW`. It locally verifies every returned signature
-before forwarding the request. The private key never enters the proxy process.
+bytes. `observer_key_id` is the JOSE `kid` registered with the ASGI verifier and is pinned independently of the Cloudflare Worker URL. In production, use
+`observer_signer_type="cloudflare_worker"`. The Go proxy requires an HTTPS
+Worker origin, a protected bearer-token file or inherited descriptor, and a
+separately pinned base64url-encoded raw ML-DSA public-key file. At startup it
+fetches `GET /v1/public-key`, checks the returned `kid` and algorithm, and
+compares the returned public-key bytes against the local pinned key before
+accepting requests. Each signing request is bounded, sent as raw bytes to
+`POST /v1/sign`, and the returned signature is verified locally with the
+pinned ML-DSA public key before use. Redirects and non-HTTPS production
+endpoints are rejected.
 
-Grant the proxy's workload IAM role only `kms:GetPublicKey` and `kms:Sign` on
-the exact key ARN. Use the AWS SDK default credential chain with an instance,
-container or workload role; do not put static AWS access keys in the proxy JSON
-or command line. The selected public key must also be independently registered
-with the ADAE ASGI observer-key trust store before switching the proxy to that
-KMS key. Rotate by registering and validating the new public key first, then
-switching the pinned ARN and JOSE `kid`; revoke the old observer key after the
-transition window. Alias-based automatic key switching is deliberately
-rejected.
+The dedicated Worker source is in
+`cloudflare/adae-observer-signer/`. Configure its
+`OBSERVER_SIGNING_KEY` as a Cloudflare `secret_key` binding using the
+RFC 9964 `AKP` JWK format, the matching `ML-DSA-44`, `ML-DSA-65` or
+`ML-DSA-87` algorithm, and `usages=["sign"]` only. Configure
+`OBSERVER_PROXY_TOKEN` as a Worker secret, and set the non-secret
+`OBSERVER_KEY_ID` and `OBSERVER_ALGORITHM` values independently. The Worker
+checks that its bound key is a non-extractable private key with only signing
+usage, derives and publishes its public key, rejects key/algorithm mismatches,
+and exposes no private-key export route. Keep the Worker endpoint restricted
+to the proxy using a high-entropy bearer secret; add Cloudflare Access service
+authentication and rate limiting at the edge before production exposure.
+
+This Cloudflare binding is a provider-managed signing capability, **not a
+claim of HSM-backed key custody, hardware attestation, FIPS validation, or
+CNSA 2.0 compliance**. The private JWK is supplied to Cloudflare when the
+signing binding is provisioned; it is not stored in the ADAE repository and
+does not enter the Go proxy. The runtime key's non-extractability and signing
+capability are checked by the Worker at request time, but the end-to-end
+properties still require a live Cloudflare staging test before production use.
+The repository does not provision a signing key or deploy the Worker.
 
 `observer_signer_type="file_seed"` is retained only for isolated development
 and test environments. In that mode, `observer_private_key_file` or an
 inherited protected descriptor supplies the raw ML-DSA seed and the file must
-have mode 0400 or 0600, owned by the proxy service user. Never use this mode for
-production or copy a seed to the ASGI host. The selected observer public key is
-still configured independently on the ASGI host. The policy JWS file contains
-the compact JWS on one line.
+have mode 0400 or 0600, owned by the proxy service user. Never use this mode
+for production or copy a seed to the ASGI host. The selected observer public
+key is still configured independently on the ASGI host. The policy JWS file
+contains the compact JWS on one line.
 
-The AWS KMS adapter has offline fake-client conformance tests for key metadata,
-request parameters, returned signature verification and failure behavior. A
-live deployment must still validate the actual account's KMS key, IAM policy,
-region, KMS request latency/quotas and key-rotation procedure before production
-use; the repository's disposable SPIRE CI lab does not create or access a real
-customer KMS key.
+The Cloudflare signer adapter has offline HTTP conformance tests for pinned
+public-key bootstrapping, request authentication, raw-message signing,
+response metadata and local signature verification. A live deployment must
+still validate the account's actual `secret_key` binding semantics,
+non-extractability, Worker compatibility flag/runtime, Cloudflare Access
+policy, request latency/quotas and key-rotation procedure before production
+use. The disposable SPIRE CI lab continues to use ephemeral `file_seed`
+keys; it does not access a live Cloudflare key or endpoint.
+
 The selected trusted
 key must match the protected JWS `kid`, `alg` and issuer, and its validity
 window and explicit non-revoked state are checked on startup. Epoch and parent
@@ -317,7 +336,7 @@ independently tests them.
   policy-epoch store, synchronized root rotation and policy-key revocation
   propagation still require a host-owned control-plane integration.
 - No live customer SPIRE deployment, production certificate rotation,
-  distributed proxy deployment, KMS/HSM, or FIPS validation is demonstrated by
+  distributed proxy deployment, hardware-backed key custody, or FIPS validation is demonstrated by
   these repository tests. Do not describe this milestone as certification or
   as proof that every agent or application is quantum-safe.
 
@@ -327,4 +346,4 @@ The opt-in `scripts/run_live_spire_independent_workloads.sh` workflow now also l
 
 The ASGI verifier independently validates the proxy-to-ASGI proof, the peer SVID chain against the post-rotation SPIRE trust bundle, the ML-DSA-65 observer JWS, its request digest, and the edge-authorization secret. The Go test client confirms TLS 1.3 with `X25519MLKEM768`. A second client offering only classical X25519 must fail during the TLS handshake; it must not reach the ASGI application. Machine-readable, sanitized evidence is recorded in `docs/benchmark-evidence/2026-12-12/live-spire-pq-tls-proxy-v1.json`.
 
-This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by KMS/HSM. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. Go TLS handshake rejection is tested against synthetic, CA-signed CRLs and a generated X.509 chain. Native Workload API CRL streaming, updates, empty-set invalidation and startup failure are covered by local gRPC service tests. SPIRE 1.16.0's live Workload API returned no CRLs in this lab, so native CRL publication and refresh against a real SPIRE server remain unverified.
+This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by hardware-backed key custody. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. Go TLS handshake rejection is tested against synthetic, CA-signed CRLs and a generated X.509 chain. Native Workload API CRL streaming, updates, empty-set invalidation and startup failure are covered by local gRPC service tests. SPIRE 1.16.0's live Workload API returned no CRLs in this lab, so native CRL publication and refresh against a real SPIRE server remain unverified.

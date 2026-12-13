@@ -449,7 +449,7 @@ func TestSecretFilesMustBeOwnedByTheProxyServiceUser(t *testing.T) {
 	}
 }
 
-func TestProxyConfigRequiresExplicitObserverSignerAndPinsKMSKey(t *testing.T) {
+func TestProxyConfigRequiresExplicitObserverSignerAndPinsCloudflareWorkerKey(t *testing.T) {
 	config := validConfig()
 	config.ObserverSignerType = ""
 	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "observer_signer_type") {
@@ -457,27 +457,38 @@ func TestProxyConfigRequiresExplicitObserverSignerAndPinsKMSKey(t *testing.T) {
 	}
 
 	config = validConfig()
-	config.ObserverSignerType = awsKMSObserverSignerType
+	config.ObserverSignerType = cloudflareWorkerObserverSignerType
 	config.ObserverPrivateKeyFile = ""
-	config.ObserverKMSKeyARN = testObserverKMSARN
+	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
+	config.ObserverCloudflareTokenFile = "/etc/adae/cloudflare-observer.token"
+	config.ObserverPublicKeyFile = "/etc/adae/observer.pub"
 	if err := validateConfig(config); err != nil {
-		t.Fatalf("valid AWS KMS signer configuration rejected: %v", err)
+		t.Fatalf("valid Cloudflare Worker signer configuration rejected: %v", err)
 	}
 
 	config.ObserverPrivateKeyFile = "/etc/adae/observer.seed"
 	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "must not configure") {
-		t.Fatalf("AWS KMS configuration with a local private seed was accepted: %v", err)
+		t.Fatalf("Cloudflare Worker mode with a local private seed was accepted: %v", err)
 	}
 
 	config.ObserverPrivateKeyFile = ""
-	config.ObserverKMSKeyARN = "arn:aws:kms:us-west-2:123456789012:alias/adae-observer"
-	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "full AWS KMS key ARN") {
-		t.Fatalf("KMS alias was accepted instead of a pinned key ARN: %v", err)
+	config.ObserverCloudflareWorkerURL = "http://adae-observer-signer.example.workers.dev"
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "HTTPS") {
+		t.Fatalf("non-HTTPS Cloudflare Worker endpoint was accepted: %v", err)
 	}
 
 	config = validConfig()
-	config.ObserverKMSKeyARN = testObserverKMSARN
-	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "must be empty") {
-		t.Fatalf("file-seed mode with a KMS ARN was accepted: %v", err)
+	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "Cloudflare signer settings must be empty") {
+		t.Fatalf("file-seed mode with Cloudflare settings was accepted: %v", err)
+	}
+
+	config = validConfig()
+	config.ObserverSignerType = cloudflareWorkerObserverSignerType
+	config.ObserverPrivateKeyFile = ""
+	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
+	config.ObserverCloudflareTokenFile = "/etc/adae/cloudflare-observer.token"
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "pinned observer public key is required") {
+		t.Fatalf("Cloudflare Worker mode without a pinned public key was accepted: %v", err)
 	}
 }

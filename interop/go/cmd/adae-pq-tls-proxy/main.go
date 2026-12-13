@@ -57,9 +57,13 @@ type proxyConfig struct {
 	ObserverKeyID               string `json:"observer_key_id"`
 	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
 	ObserverSignerType          string `json:"observer_signer_type"`
-	ObserverKMSKeyARN           string `json:"observer_kms_key_arn"`
-	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
-	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
+	ObserverCloudflareWorkerURL string `json:"observer_cloudflare_worker_url"`
+	ObserverCloudflareTokenFile  string `json:"observer_cloudflare_token_file"`
+	ObserverCloudflareTokenFD    int    `json:"observer_cloudflare_token_fd"`
+	ObserverPublicKeyFile        string `json:"observer_public_key_file"`
+	ObserverPublicKeyFD          int    `json:"observer_public_key_fd"`
+	ObserverPrivateKeyFile       string `json:"observer_private_key_file"`
+	ObserverPrivateKeyFD         int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
 	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
 	PeerCRLSource               string `json:"peer_crl_source"`
@@ -509,20 +513,24 @@ func validateConfig(config proxyConfig) error {
 func validateObserverSignerConfig(config proxyConfig) error {
 	switch config.ObserverSignerType {
 	case fileSeedObserverSignerType:
-		if config.ObserverKMSKeyARN != "" {
-			return errors.New("observer_kms_key_arn must be empty when observer_signer_type is file_seed")
+		if config.ObserverCloudflareWorkerURL != "" || config.ObserverCloudflareTokenFile != "" ||
+			config.ObserverCloudflareTokenFD != 0 || config.ObserverPublicKeyFile != "" || config.ObserverPublicKeyFD != 0 {
+			return errors.New("Cloudflare signer settings must be empty when observer_signer_type is file_seed")
 		}
 		return validateSecretInput("observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD)
-	case awsKMSObserverSignerType:
+	case cloudflareWorkerObserverSignerType:
 		if config.ObserverPrivateKeyFile != "" || config.ObserverPrivateKeyFD != 0 {
-			return errors.New("AWS KMS observer signing must not configure or load a local private-key seed")
+			return errors.New("Cloudflare Worker observer signing must not configure or load a local private-key seed")
 		}
-		if _, err := validateObserverKMSKeyARN(config.ObserverKMSKeyARN); err != nil {
+		if err := validateCloudflareWorkerURL(config.ObserverCloudflareWorkerURL); err != nil {
 			return err
 		}
-		return nil
+		if err := validateSecretInput("Cloudflare observer proxy token", config.ObserverCloudflareTokenFile, config.ObserverCloudflareTokenFD); err != nil {
+			return err
+		}
+		return validateSecretInput("pinned observer public key", config.ObserverPublicKeyFile, config.ObserverPublicKeyFD)
 	default:
-		return errors.New("observer_signer_type must be explicitly set to file_seed or aws_kms")
+		return errors.New("observer_signer_type must be explicitly set to file_seed or cloudflare_worker")
 	}
 }
 
@@ -552,8 +560,8 @@ func loadObserverSigner(ctx context.Context, config proxyConfig) (crypto.Signer,
 			return nil, fmt.Errorf("decode ML-DSA observer key seed: %w", keyErr)
 		}
 		return key, nil
-	case awsKMSObserverSignerType:
-		return newDefaultAWSKMSObserverSigner(ctx, config.ObserverKMSKeyARN, config.ObserverKeyAlgorithm)
+	case cloudflareWorkerObserverSignerType:
+		return newDefaultCloudflareWorkerObserverSigner(ctx, config)
 	default:
 		return nil, errors.New("unsupported observer signer type")
 	}
