@@ -710,3 +710,38 @@ def test_crypto_policy_gate_requires_host_attestation_at_gateway_construction():
             adapters=list(demo.gateway.adapters.values()),
             crypto_policy_gate=AllowCryptoPolicyGate(),
         )
+
+
+@pytest.mark.asyncio
+async def test_crypto_policy_gate_rechecks_grant_after_identity_revalidation_awaits():
+    demo = EnterpriseDemo()
+    start = demo.gateway.clock()
+    clock = [start]
+    demo.gateway.clock = lambda: clock[0]
+
+    class ExpiringAllowGate:
+        async def authorize_execution(self, **kwargs):
+            return _crypto_policy_allow_grant(kwargs, overrides={"expires_after_seconds": 2})
+
+    _install_required_crypto_policy_gate(demo, ExpiringAllowGate())
+    original_peer = demo.gateway.attestation.peer
+    peer_calls = []
+
+    async def delayed_peer(principal):
+        peer_calls.append(principal.subject)
+        peer = await original_peer(principal)
+        # The first peer read is the receipt check. Advance time on the second
+        # peer read, which is the awaited dispatch-authority revalidation.
+        if len(peer_calls) == 2:
+            clock[0] = start + timedelta(seconds=3)
+        return peer
+
+    demo.gateway.attestation.peer = delayed_peer
+    outcome = await demo.execute(demo.payment_jti)
+
+    assert peer_calls == [demo.principal.subject, demo.principal.subject]
+    assert clock[0] == start + timedelta(seconds=3)
+    assert outcome["status"] == "failed"
+    assert outcome["result"]["reason_code"] == "crypto_policy_authorization_invalid"
+    assert demo.ledger.payment_executor.operation_count == 0
+    assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
