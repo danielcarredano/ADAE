@@ -230,5 +230,71 @@ def test_release_guide_configures_identity_before_pushing_tag() -> None:
     local_tag = guide.index("git tag -s v0.21.2a1")
     identity_setup = guide.index("ADAE_RELEASE_SIGNING_IDENTITY")
     tag_push = guide.index("git push origin refs/tags/v0.21.2a1")
-    inspection = guide.index("gitsign verify-tag --certificate-identity-regexp")
+    inspection = guide.index("scripts/inspect_release_tag_identity.sh v0.21.2a1")
     assert local_tag < inspection < identity_setup < tag_push
+
+
+def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None:
+    source = tmp_path / "source-repo"
+    source.mkdir()
+    env = os.environ.copy()
+    _git(source, "init", "--object-format=sha256", env=env)
+    _git(source, "config", "user.name", "ADAE Inspector Test", env=env)
+    _git(source, "config", "user.email", "inspector@example.test", env=env)
+    (source / "payload.txt").write_text("tag inspection\n", encoding="utf-8")
+    _git(source, "add", "payload.txt", env=env)
+    _git(source, "commit", "-m", "inspection fixture", env=env)
+    _git(source, "tag", "-a", "v-inspection", "-m", "inspection fixture", env=env)
+
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    capture = tmp_path / "gitsign-arguments.txt"
+    clone_path = tmp_path / "clone-path.txt"
+    stub = stub_bin / "gitsign"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        "[ \"$1\" = \"verify-tag\" ] || exit 61\n"
+        "[ \"$2\" = \"--certificate-identity-regexp\" ] || exit 62\n"
+        "[ \"$3\" = \".*\" ] || exit 63\n"
+        "[ \"$4\" = \"--certificate-oidc-issuer\" ] || exit 64\n"
+        "[ \"$5\" = \"https://oauth2.sigstore.dev/auth\" ] || exit 65\n"
+        "[ \"$6\" = \"v-inspection\" ] || exit 66\n"
+        "git config --local --get extensions.objectformat >/dev/null 2>&1 && exit 67\n"
+        "pwd > \"$INSPECTOR_CLONE_CAPTURE\"\n"
+        "printf '%s\\n' \"$@\" > \"$INSPECTOR_ARGS_CAPTURE\"\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+    inspector = ROOT / "scripts" / "inspect_release_tag_identity.sh"
+    run_env = env | {
+        "PATH": f"{stub_bin}{os.pathsep}{env['PATH']}",
+        "INSPECTOR_CLONE_CAPTURE": str(clone_path),
+        "INSPECTOR_ARGS_CAPTURE": str(capture),
+    }
+    result = _run("bash", str(inspector), "v-inspection", cwd=source, env=run_env)
+    assert result.returncode == 0, result.stderr
+    inspected_repo = Path(clone_path.read_text(encoding="utf-8").strip())
+    assert inspected_repo != source
+    assert not inspected_repo.exists(), "temporary inspection clone should be removed"
+    assert _git(source, "config", "--local", "--get", "extensions.objectformat", env=env) == "sha256"
+    assert "https://oauth2.sigstore.dev/auth" in capture.read_text(encoding="utf-8")
+
+
+def test_release_guide_rechecks_main_after_identity_configuration_and_before_push() -> None:
+    guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    identity_setup = guide.index("ADAE_RELEASE_SIGNING_IDENTITY")
+    refetch = guide.index("git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main")
+    tag_compare = guide.index("refs/tags/v0.21.2a1^{commit}")
+    push = guide.index("git push origin refs/tags/v0.21.2a1")
+    assert identity_setup < refetch < tag_compare < push
+
+
+def test_release_guide_distinguishes_oidc_issuer_from_login_connector() -> None:
+    guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    assert "GITSIGN_CONNECTOR_ID=https://github.com/login/oauth" in guide
+    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER" in guide
+    assert "https://oauth2.sigstore.dev/auth" in guide
+    assert "it is a connector selector, not the certificate issuer" in guide
