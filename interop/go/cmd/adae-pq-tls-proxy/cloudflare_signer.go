@@ -40,15 +40,15 @@ type cloudflareSignatureResponse struct {
 }
 
 type cloudflareWorkerObserverSigner struct {
-	ctx       context.Context
-	client    *http.Client
-	baseURL   *url.URL
+	ctx                context.Context
+	client             *http.Client
+	baseURL            *url.URL
 	token              string
 	accessClientID     string
 	accessClientSecret string
 	keyID              string
-	algorithm string
-	publicKey *mldsa.PublicKey
+	algorithm          string
+	publicKey          *mldsa.PublicKey
 }
 
 func validateCloudflareWorkerURL(value string) error {
