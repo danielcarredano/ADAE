@@ -1,27 +1,79 @@
 # Releasing ADAE
 
-<!-- coderabbit-ai-generated:v1 -->
+Pushing an approved, signed version tag starts the [verified GitHub Release workflow](.github/workflows/release-hardened.yml). It verifies the keyless Sigstore tag identity, checks that the tag is the current `main` commit, builds the wheel and source distribution, generates a CycloneDX SBOM, attests build provenance, signs the artifacts with Sigstore, and publishes them to [GitHub Releases](https://github.com/danielcarredano/ADAE/releases). PyPI publishing is disabled.
 
-<!-- coderabbit-ai-generated-section:v1:a145fda9021cf97b38c067a302d2330ae40cd6b0ce6228dbb48801ff4b25e581 -->
+## One-time repository controls
 
-Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases). PyPI publishing is disabled.
+After the governance hardening pull request is merged, run `scripts/apply_github_governance.sh` from a clean, up-to-date `main` checkout while authenticated with GitHub CLI as a repository administrator. The script first verifies that `release-hardened.yml` is active, then disables the historical `release.yml` workflow ID globally before applying the version-tag protections. It also verifies that no non-owner collaborator has write, maintain, or admin permission (those roles can publish a GitHub Release directly against an existing tag). The script then configures the main-branch ruleset, independent review and CI requirements, DCO enforcement, an owner-only `v*` tag-creation rule, separate immutable tag update/deletion rules, and GitHub immutable releases. It performs read-after-write checks and exits non-zero if any requested setting is not active.
+
+The activation lock is local to the Git common directory: it serializes runs sharing the same checkout, but it is not a repository-wide lock. Perform this one-time migration from one administrator-controlled checkout and coordinate with other repository administrators so only one activation runs at a time. To inspect a retained lock and locate its journal, run `git_common_dir="$(git rev-parse --git-common-dir)"`, then read `"$git_common_dir/adae-governance-activation.lock/owner"` and `"$git_common_dir/adae-governance-activation.lock/recovery_dir"`; inspect the referenced `activation-journal.txt`, saved rulesets, and repository settings. Only after confirming the previous process is gone and reconciling GitHub state, remove `"$git_common_dir/adae-governance-activation.lock"` to permit a retry. Keep the recovery directory as incident evidence. The lock lives at `.git/adae-governance-activation.lock`; each run writes its recovery directory under `.git/adae-governance-recovery/` and records that path in the lock. If a process is killed or the host stops before its exit handler runs, the lock and journal remain. A new invocation reports the prior owner and recovery directory and fails closed. Confirm the prior process is gone, inspect `activation-journal.txt`, the saved rulesets, and `repository-settings.json`, then reconcile live GitHub settings manually before clearing the stale lock. Do not clear it just because the process appears old. GitHub applies settings through separate API writes, not one transaction. On failure, the script does no automatic remote rollback: a read-then-restore sequence could overwrite a concurrent administrator change. It retains the pre-change snapshots and write-ahead journal. After a partial remote write, the lock is deliberately retained to block an unsafe retry. Web commit sign-off and immutable-release protections are never disabled automatically during recovery.
+
+
+If the process is interrupted after the lock directory is created but before its `owner` and `recovery_dir` files are written, the next run will find a lock with missing metadata. Do not delete it based on age. First confirm that no governance activation process is still running. Inspect every candidate under `.git/adae-governance-recovery/` and compare its `repository`, `main-commit`, and `started-at` files with this repository and the interrupted run. The candidate `owner` file names its directory token. Inspect any snapshots and `activation-journal.txt`. If the journal is absent, the script had not reached its first remote-write step (it writes `preflight snapshots complete` before any GitHub mutation); nevertheless, verify live rulesets and repository settings before retrying. If a journal exists, reconcile every attempted write with live GitHub state. Preserve the recovery directory as evidence. Only after the process is stopped and live state is reconciled, remove the stale `.git/adae-governance-activation.lock` directory; do not delete recovery evidence. If multiple recovery candidates or ambiguous live state remain, stop and have an administrator reconcile them manually.
+
+The resulting branch ruleset requires one approval by someone other than the pull-request author, approval of the most recent push by someone else, resolved review threads, strict required checks, CodeQL results, and DCO sign-off trailers. It has no integration or user bypass actors. Add a second maintainer/team to `.github/CODEOWNERS` once formally designated; until then the independent-approval rule still applies without requiring the sole owner to approve their own changes.
+
+GitHub immutable-release mode applies to releases created after it is enabled; it does not retroactively make existing releases immutable. See [GitHub's immutable release documentation](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes).
+
+GitHub also allows a repository writer to draft or publish a release using an existing tag without creating the tag. The activation script therefore refuses to proceed while any non-owner collaborator retains write, maintain, or admin permission. Keep other collaborators at read/triage access. A release created manually by the trusted owner is still technically possible; it is not an official ADAE release unless every downloaded asset passes the published Sigstore and GitHub attestation verification steps below. Immutable-release mode protects a release after publication; it does not authenticate the person or workflow that created it.
+
+## Tag-policy scope and failed-release recovery
+
+The tag rules are deliberately split. `ADAE Release Tag Creation` restricts creation of `v*` refs to the repository owner (the only bypass actor on that creation-only ruleset). `ADAE Release Tags` has no bypass actors and prevents updates, non-fast-forward changes, and deletion. The owner cannot use the creation bypass to rewrite or delete an existing release tag. The verified `release-hardened.yml` workflow separately verifies the cryptographic tag signature, exact certificate identity and OIDC issuer, package version, checked-out commit, and the refreshed `origin/main` tip immediately after signature verification. The publishing job checks `main` again after signing/attestation and immediately before creating the GitHub Release; a moved branch makes the run fail rather than publish a stale release. The governance activation disables the legacy `release.yml` workflow globally; older tags therefore cannot execute the publisher definition stored in their historical commit. New release tags must be created only after `release-hardened.yml` is present on protected `main`. The repository owner remains the trusted release operator; a compromised owner account can still sign and publish a malicious release.
+
+Because the version-tag ruleset prevents deleting or rewriting a created `v*` ref, a tag whose workflow fails is **consumed** even when no GitHub Release was published. Do not attempt to repair or delete that tag and do not bypass the ruleset. Correct the cause on `main`, increment the package version, and use a new signed version tag. Record the failed tag and workflow run in the release notes or incident log.
 
 ## Cut a release
 
-1. Verify that the target commit is on `main` and that CI, including `pip-audit`, passed.
-2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate, run:
+1. Verify the target is the current `main` tip and all required CI checks, including `pip-audit`, `govulncheck`, and CodeQL, passed.
+2. Configure keyless Git signing on the machine used to create release tags:
 
    ```bash
-   git fetch origin main
-   git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+   go install -tags sha256 github.com/sigstore/gitsign@v0.18.1
+   git config --local gpg.x509.program gitsign
+   git config --local gpg.format x509
+   ```
+
+   No long-lived private key or public-key file is generated or stored. Gitsign uses an OIDC browser sign-in, an ephemeral key, and a short-lived Sigstore certificate. The OIDC token issuer is `https://oauth2.sigstore.dev/auth`; `GITSIGN_CONNECTOR_ID=https://github.com/login/oauth` selects GitHub sign-in, and Fulcio records that connector claim as the certificate issuer.
+
+   ADAE uses Git SHA-256 object IDs. The release verifier builds gitsign with the `sha256` build tag and temporarily hides `extensions.objectformat` only while go-git v5 reads the repository; an exit trap restores the setting. Verification rejects a repository that is not configured for SHA-256.
+
+3. Confirm that the tag matches the version in `pyproject.toml`. For the 0.21.2 alpha candidate, create the signed tag locally but do not push it yet:
+
+   ```bash
+   if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
+     echo "Could not refresh origin/main; aborting tag creation" >&2
+     exit 1
+   fi
+   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth \
+     git tag -s v0.21.2a1 refs/remotes/origin/main -m "ADAE 0.21.2 alpha 1"
+   ```
+
+4. Discover the signing-certificate identity locally before the tag is pushed. Run the inspection helper, which clones the repository into a disposable SHA-256 copy and changes only that copy while gitsign verifies:
+
+   ```bash
+   scripts/inspect_release_tag_identity.sh v0.21.2a1
+   ```
+
+   The helper verifies the certificate issuer `https://github.com/login/oauth` and uses a broad certificate-identity expression for this one-time inspection only. Gitsign obtains its OIDC token from the Sigstore Dex issuer `https://oauth2.sigstore.dev/auth`, while Fulcio records the selected GitHub connector (`https://github.com/login/oauth`) as the certificate issuer. Set the repository Actions variable `ADAE_RELEASE_SIGNING_IDENTITY` to the exact identity printed by gitsign and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to `https://github.com/login/oauth`. The certificate and signature evidence are recorded in the public transparency log and may expose your signing identity.
+
+5. Immediately before pushing, fetch `main` again and confirm that the already-created local tag still points to its current tip. Do not push if this comparison fails:
+
+   ```bash
+   if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
+     echo "Could not refresh origin/main; aborting tag push" >&2
+     exit 1
+   fi
+   tag_commit="$(git rev-parse --verify "refs/tags/v0.21.2a1^{commit}")"
+   main_commit="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"
+   if [ "$tag_commit" != "$main_commit" ]; then
+     echo "main advanced; do not push this release tag" >&2
+     exit 1
+   fi
    git push origin refs/tags/v0.21.2a1
    ```
 
-   Configure a trusted Git signing key before tagging. Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
-
-3. The repository administrator should enable immutable releases and protect version tags against unauthorized creation, updates and deletion. Confirm that the release remains bound to the intended tag and commit.
-4. Check the Release workflow and confirm that the wheel, sdist, SBOM, and Sigstore bundles are attached to the GitHub release. Add release notes for security fixes and breaking changes.
-5. Run the artifact checks below before announcing the release.
+   The verifier fetches `origin/main` only after Gitsign validates the signature, then compares the tag with that freshly fetched tip. The publication job fetches and compares `main` again immediately before release creation, so merges during build, attestation, or signing cause publication to stop. As with any remote ref check, the comparison defines a freshness cutoff; a later merge does not retroactively change the check that passed. The `ADAE Release Tag Creation` ruleset restricts version-tag creation to the repository owner; the separate `ADAE Release Tags` ruleset has no bypass actors and prevents updates, non-fast-forward changes, and deletion. Enable immutable releases before publishing. GitHub does not display gitsign X.509 tag signatures as its native GPG/SSH “Verified” badge; use `gitsign verify-tag`. Prereleases do not replace the latest stable release. Never rewrite a published tag; use a new version for corrections.
 
 ## Verify a release
 
@@ -29,21 +81,25 @@ With GitHub CLI and the Python Sigstore CLI installed, download the assets into 
 
 ```bash
 set -e
-repo=shshhsdans-alt/ADAE
+repo=danielcarredano/ADAE
 tag=v0.21.1
+# v0.21.0 and v0.21.1 were signed under the former repository identity.
+signer_repo=shshhsdans-alt/ADAE
 gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz' \
   --pattern sbom.cdx.json --pattern '*.sigstore.json'
 
 for file in *.whl *.tar.gz sbom.cdx.json; do
-  gh attestation verify "$file" --repo "$repo" \
-    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+  gh attestation verify "$file" --repo "$signer_repo" \
+    --signer-workflow "$signer_repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
   python -m sigstore verify github "$file" --bundle "$file.sigstore.json" \
-    --repository "$repo" --ref "refs/tags/$tag" \
-    --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag"
+    --repository "$signer_repo" --ref "refs/tags/$tag" \
+    --cert-identity "https://github.com/$signer_repo/.github/workflows/release.yml@refs/tags/$tag"
 done
 ```
 
-On Python 3.11 or later, install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
+For future releases, set `signer_repo="$repo"` to the current repository identity and use `.github/workflows/release-hardened.yml` as the signer workflow in both attestation and Sigstore certificate-identity checks.
+
+Install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
 
 ## Future PyPI Trusted Publishing
 
@@ -54,9 +110,7 @@ Before adding PyPI publishing back to the workflow, configure the GitHub environ
 | Project name | `agent-delegation-attestation-ledger` |
 | Owner | `shshhsdans-alt` |
 | Repository name | `ADAE` |
-| Workflow filename | `release.yml` |
+| Workflow filename | `release-hardened.yml` |
 | Environment name | `pypi` |
 
-Use short-lived OIDC credentials when restoring the publishing job. Protect version tags from unintended creation, updates, and deletion using a tag ruleset.
-
-<!-- /coderabbit-ai-generated:v1 -->
+Use short-lived OIDC credentials when restoring the publishing job. Protect version tags from unintended updates and deletion using the repository tag ruleset.

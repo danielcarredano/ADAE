@@ -20,6 +20,14 @@ A rollback-only smoke test against the replayed schema verified atomic action ac
 
 ## Clean-install path
 
-The snapshot predates migrations 002–006 and `20261130180033` (it has 17 tables; the full schema has 32). The verified clean-install order for a **new, empty** database is: platform prerequisites, then this snapshot, then every file in `../../migrations/` in filename order. `docker/postgres/migrate.sh` (used by `make quickstart`) does exactly that, records each file's SHA-256, and applies each file once; it was replayed on PostgreSQL 17.12 with `pgcrypto` in the `extensions` schema. Known issue: on that layout `ada_complete_action_execution_v1` / `ada_claim_action_execution_v1` (migration 006) call an unqualified `digest()` and fail at call time; a fix is in progress.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:13ebfd7befc96f6b41ef9f0df5d45238c1173af7f909f7302e7c7b31336b4868 -->
+
+The snapshot predates migrations 002–006 and `20261130180033`. On a new, empty database, apply the platform prerequisites, then this snapshot, then each file in `../../migrations/` in filename order. `docker/postgres/migrate.sh` (used by `make quickstart`) records each file's original SHA-256 and commits each migration together with its tracking row.
+
+If an older Quickstart installation reports an existing v4 receipt trigger while `20261203044000_v4_attested_receipts.sql` is missing from the tracking table, the old runner may have applied the SQL before recording it. For a disposable Quickstart database, export any data you need and recreate the volume. For any database you must preserve, restore from a verified backup or reconcile its schema and migration records with a database administrator before rerunning. Do not edit the old migration file or insert a tracking row without verifying the schema.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 For a new Supabase project, review this snapshot, the migrations and the platform prerequisites before using them as the initial schema. Do not apply the snapshot to an existing project that already has ADAE objects.
