@@ -4,7 +4,7 @@ import base64
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
@@ -166,11 +166,15 @@ class VerifiedCryptoPolicy:
     signing_kid: str
     signing_algorithm: str
     purposes: Mapping[str, Mapping[str, Any]]
-    _verification_seal: object = dataclass_field(repr=False, compare=False)
+    _verification_token: InitVar[object]
+    _verified_seal: object = dataclass_field(init=False, repr=False, compare=False, default=None)
 
-    def __post_init__(self) -> None:
-        if self._verification_seal is not _VERIFIED_POLICY_SEAL:
+    def __post_init__(self, _verification_token: object) -> None:
+        if _verification_token is not _VERIFIED_POLICY_SEAL:
             raise TypeError("VerifiedCryptoPolicy objects must be created by CryptoPolicyVerifier")
+        # Keep the seal out of init fields: dataclasses.replace() must not copy
+        # successful-verification state onto modified policy contents.
+        object.__setattr__(self, "_verified_seal", _VERIFIED_POLICY_SEAL)
 
 
 class CryptoPolicyVerifier:
@@ -300,7 +304,7 @@ class CryptoPolicyVerifier:
             signing_kid=kid,
             signing_algorithm=algorithm,
             purposes=frozen_purposes,
-            _verification_seal=_VERIFIED_POLICY_SEAL,
+            _verification_token=_VERIFIED_POLICY_SEAL,
         )
 
     def _decode_jws(self, token: str) -> tuple[dict[str, Any], bytes, bytes, bytes]:
@@ -659,7 +663,7 @@ def check_signature_algorithms(
 def _require_verified_policy(policy: VerifiedCryptoPolicy) -> None:
     if (
         type(policy) is not VerifiedCryptoPolicy
-        or policy._verification_seal is not _VERIFIED_POLICY_SEAL
+        or policy._verified_seal is not _VERIFIED_POLICY_SEAL
     ):
         raise CryptoPolicyDenied("a policy produced by successful cryptographic verification is required")
 
