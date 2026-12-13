@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:test";
 import worker from "../src/index.js";
 
 const encoder = new TextEncoder();
@@ -130,4 +131,42 @@ describe("ADAE observer signer in the Cloudflare Workers runtime", () => {
     const publicKey = await crypto.subtle.getPublicKey(imported, ["verify"]);
     expect(await crypto.subtle.verify(ALGORITHM, publicKey, signature, encoder.encode("import check"))).toBe(true);
   });
+});
+
+it("emits a verifier-compatible public-only ML-DSA interop vector", async () => {
+  const pair = await crypto.subtle.generateKey(ALGORITHM, false, ["sign", "verify"]);
+  const publicKey = await crypto.subtle.getPublicKey(pair.privateKey, ["verify"]);
+  const publicJwk = await crypto.subtle.exportKey("jwk", publicKey);
+  const message = encoder.encode("ADAE_WORKER_TO_GO_MLDSA65_INTEROP_V1");
+  const response = await worker.fetch(
+    new Request("https://signer.test/v1/sign", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        "Content-Type": "application/octet-stream",
+        "X-ADAE-Observer-KID": KEY_ID,
+        "X-ADAE-Algorithm": ALGORITHM,
+      },
+      body: message,
+    }),
+    makeEnvironment(pair.privateKey),
+  );
+
+  expect(response.status).toBe(200);
+  const payload = await response.json();
+  expect(payload.algorithm).toBe(ALGORITHM);
+  const signature = decodeBase64Url(payload.signature);
+  expect(await crypto.subtle.verify(ALGORITHM, publicKey, signature, message)).toBe(true);
+
+  let messageBinary = "";
+  for (const byte of message) messageBinary += String.fromCharCode(byte);
+  const messageEncoded = btoa(messageBinary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  if (env.ADAE_EMIT_WORKER_INTEROP_VECTOR === "1") {
+    console.log("ADAE_WORKER_INTEROP_VECTOR:" + JSON.stringify({
+      algorithm: ALGORITHM,
+      public_key: publicJwk.pub,
+      signature: payload.signature,
+      message: messageEncoded,
+    }));
+  }
 });
