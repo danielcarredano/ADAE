@@ -21,16 +21,19 @@ Pushing an approved, signed version tag starts the [GitHub Release workflow](.gi
    git config --local gpg.format x509
    ```
 
-   No long-lived private key or public-key file is generated or stored. Gitsign uses an OIDC browser sign-in, an ephemeral key, and a short-lived Sigstore certificate. The default issuer is `https://oauth2.sigstore.dev/auth`; `GITSIGN_CONNECTOR_ID=https://github.com/login/oauth` selects GitHub sign-in.
+   No long-lived private key or public-key file is generated or stored. Gitsign uses an OIDC browser sign-in, an ephemeral key, and a short-lived Sigstore certificate. The default OIDC token issuer is `https://oauth2.sigstore.dev/auth`; `GITSIGN_CONNECTOR_ID=https://github.com/login/oauth` selects GitHub sign-in, and Fulcio records that GitHub connector as the certificate issuer.
 
    ADAE uses Git's SHA-256 object format. The release verifier installs gitsign with the `sha256` build tag and temporarily hides `extensions.objectformat` only while go-git v5 reads the repository; an exit trap restores the setting. Verification rejects a repository that is not configured for SHA-256.
 
 3. Confirm that the tag matches the version in `pyproject.toml`. For the 0.21.2 alpha candidate, create the signed tag locally but do not push it yet:
 
    ```bash
-   git fetch origin main
+   if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
+     echo "Could not refresh origin/main; aborting tag creation" >&2
+     exit 1
+   fi
    GITSIGN_CONNECTOR_ID=https://github.com/login/oauth \
-     git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+     git tag -s v0.21.2a1 refs/remotes/origin/main -m "ADAE 0.21.2 alpha 1"
    ```
 
 4. Discover the signing-certificate identity locally before the tag is pushed. Run the inspection helper, which clones the repository into a disposable SHA-256 copy and changes only that copy while gitsign verifies:
@@ -39,12 +42,15 @@ Pushing an approved, signed version tag starts the [GitHub Release workflow](.gi
    scripts/inspect_release_tag_identity.sh v0.21.2a1
    ```
 
-   The helper uses the default Sigstore OIDC issuer `https://oauth2.sigstore.dev/auth` and a broad certificate-identity expression for this one-time inspection only. `GITSIGN_CONNECTOR_ID=https://github.com/login/oauth` selects GitHub inside the Sigstore Dex login flow; it is a connector selector, not the certificate issuer. Set the repository Actions variable `ADAE_RELEASE_SIGNING_IDENTITY` to the exact identity printed by gitsign and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to `https://oauth2.sigstore.dev/auth`. The certificate and signature evidence are recorded in the public transparency log and may expose your signing identity.
+   The helper verifies the certificate issuer `https://github.com/login/oauth` and uses a broad certificate-identity expression for this one-time inspection only. Gitsign obtains its OIDC token from the Sigstore Dex issuer `https://oauth2.sigstore.dev/auth`, while Fulcio records the selected GitHub connector (`https://github.com/login/oauth`) as the certificate issuer. Set the repository Actions variable `ADAE_RELEASE_SIGNING_IDENTITY` to the exact identity printed by gitsign and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to `https://github.com/login/oauth`. The certificate and signature evidence are recorded in the public transparency log and may expose your signing identity.
 
 5. Immediately before pushing, fetch `main` again and confirm that the already-created local tag still points to its current tip. Do not push if this comparison fails:
 
    ```bash
-   git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+   if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
+     echo "Could not refresh origin/main; aborting tag push" >&2
+     exit 1
+   fi
    tag_commit="$(git rev-parse --verify "refs/tags/v0.21.2a1^{commit}")"
    main_commit="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"
    if [ "$tag_commit" != "$main_commit" ]; then
