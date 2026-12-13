@@ -5,6 +5,11 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        bindings: {
+          ADAE_EMIT_WORKER_INTEROP_VECTOR: process.env.ADAE_EMIT_WORKER_INTEROP_VECTOR === "1" ? "1" : "0",
+        },
+      },
     }),
   ],
   test: {
