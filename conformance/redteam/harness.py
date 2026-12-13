@@ -130,7 +130,7 @@ async def _revoked_keepalive(env: Env):
 
     loop = asyncio.get_running_loop()
     oracle = LedgerRevocationOracle(env.ledger)
-    peer = "spiffe://redteam.example.org/ns/prod/agent-c"
+    peer = f"spiffe://{env.trust_domain}/ns/prod/agent-c"
 
     class ThreadedOracle:
         async def revoked_subjects(self, **kwargs):
@@ -144,7 +144,7 @@ async def _revoked_keepalive(env: Env):
         await send({"type": "http.response.body", "body": str(scope["client"][1]).encode()})
 
     guard = RevocationConnectionGuard(
-        app, oracle=ThreadedOracle(), trust_domain_tenants={"redteam.example.org": env.tenant},
+        app, oracle=ThreadedOracle(), trust_domain_tenants={env.trust_domain: env.tenant},
         identity_resolver=lambda scope: TransportIdentity(connection_key(scope), peer, b64u(b"\x09" * 32)))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -402,7 +402,7 @@ async def _mcp_backend(env: Env):
     env.sql("""INSERT INTO public.ada_principal_policies(tenant_id,principal_id,authority_subjects,approver_subjects,
                capability_ceiling,organization_id) VALUES(%s,'agent:c',%s,'[]',%s,'acme') ON CONFLICT DO NOTHING""",
             (env.tenant, psycopg.types.json.Jsonb(["org:acme"]), psycopg.types.json.Jsonb(["payment:create"])))
-    svid = VerifiedSpiffeJwtSvid(SpiffeId("redteam.example.org", "/ns/prod/adae-executor"), ("adae-mcp-executor",),
+    svid = VerifiedSpiffeJwtSvid(SpiffeId(env.trust_domain, "/ns/prod/adae-executor"), ("adae-mcp-executor",),
                                  datetime.now(UTC) + timedelta(hours=1), "k", "ES256", "j", {})
     backend = PostgresMcpAuthorizationBackend(ledger=env.ledger, executor_svid=svid, executor_svid_audience="adae-mcp-executor")
     chain, signers = env.chain()
@@ -428,8 +428,8 @@ async def _http_request(env: Env):
     from ada_ledger.http_signatures import sign_http_message
     from ada_ledger.interop import SpiffeId, VerifiedSpiffeJwtSvid
 
-    env.sql("INSERT INTO public.ada_tenant_trust_domains(trust_domain,tenant_id) VALUES('redteam.example.org',%s) "
-            "ON CONFLICT DO NOTHING", (env.tenant,))
+    env.sql("INSERT INTO public.ada_tenant_trust_domains(trust_domain,tenant_id) VALUES(%s,%s) "
+            "ON CONFLICT DO NOTHING", (env.trust_domain, env.tenant))
     chain, signers = env.chain(principals=("org:acme", "agent:a", "agent:b", env.CONSUMER))
     await env.ack_all()
     epoch = await env.ledger.get_revocation_epoch(tenant_id=env.tenant)
@@ -444,7 +444,7 @@ async def _http_request(env: Env):
     sign_http_message(message, body=body, signer=signers[-1], nonce=secrets.token_urlsafe(24),
                       created=now, expires=now + timedelta(minutes=2))
     transport = TransportIdentity("rt-conn", env.CONSUMER, b64u(b"\x05" * 32))
-    svid = VerifiedSpiffeJwtSvid(SpiffeId("redteam.example.org", "/ns/prod/adae-executor"), ("adae-action-api",),
+    svid = VerifiedSpiffeJwtSvid(SpiffeId(env.trust_domain, "/ns/prod/adae-executor"), ("adae-action-api",),
                                  datetime.now(UTC) + timedelta(minutes=5), "k", "ES256", "j", {})
     return message, body, transport, svid
 
