@@ -1,6 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { timingSafeEqual } from "node:crypto";
 import worker from "../src/index.js";
+
+// Node 22 does not expose Cloudflare's SubtleCrypto.timingSafeEqual extension.
+// Keep the Worker tests on the same API surface using Node's constant-time primitive.
+let digestCalls = 0;
+let comparisonCalls = 0;
+const nodeSubtle = globalThis.crypto.subtle;
+Object.defineProperty(globalThis, "crypto", {
+  configurable: true,
+  writable: true,
+  value: {
+    subtle: {
+      digest(algorithm, data) {
+        digestCalls += 1;
+        return nodeSubtle.digest(algorithm, data);
+      },
+      timingSafeEqual(left, right) {
+        comparisonCalls += 1;
+        return timingSafeEqual(Buffer.from(left), Buffer.from(right));
+      },
+    },
+  },
+});
 
 const token = "t".repeat(48);
 
@@ -73,4 +96,17 @@ test("malformed limiter responses fail closed", async () => {
   const response = await worker.fetch(request(), environment({}, calls));
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "rate_limiter_unavailable" });
+});
+
+test("wrong bearer-token lengths still use a fixed-size constant-time comparison", async () => {
+  const digestStart = digestCalls;
+  const comparisonStart = comparisonCalls;
+  const response = await worker.fetch(
+    request("/v1/public-key", "Bearer short"),
+    environment({ success: true }, []),
+  );
+
+  assert.equal(response.status, 401);
+  assert.equal(digestCalls - digestStart, 2);
+  assert.equal(comparisonCalls - comparisonStart, 1);
 });
