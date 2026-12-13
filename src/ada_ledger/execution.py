@@ -695,8 +695,12 @@ class ExecutionGateway:
                     parameters=copy.deepcopy(parameters),
                     now=self.clock(),
                 )
+                # Snapshot untrusted gate output once. Re-verify this immutable
+                # snapshot after every awaited identity check, immediately before
+                # adapter dispatch, so expiry/evidence-age cannot cross that wait.
+                grant_snapshot = copy.deepcopy(gate_result)
                 crypto_policy_authorization = self._verify_crypto_policy_grant(
-                    gate_result,
+                    grant_snapshot,
                     principal=principal,
                     action_jti=action_jti,
                     action_digest=action_digest,
@@ -709,6 +713,18 @@ class ExecutionGateway:
                     action=action,
                     target_workload_spiffe_id=target_workload_spiffe_id,
                     cross_layer_identity=cross_layer_identity,
+                )
+                # There are no further awaits between this final freshness check
+                # and adapter.execute(). A grant that expired during revalidation
+                # or whose runtime evidence aged out fails closed here.
+                crypto_policy_authorization = self._verify_crypto_policy_grant(
+                    grant_snapshot,
+                    principal=principal,
+                    action_jti=action_jti,
+                    action_digest=action_digest,
+                    target_workload_spiffe_id=target_workload_spiffe_id,
+                    action=action,
+                    parameters=parameters,
                 )
             except asyncio.CancelledError:
                 await self._complete_cancelled_pre_dispatch(
