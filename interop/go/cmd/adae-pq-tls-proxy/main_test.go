@@ -461,6 +461,8 @@ func TestProxyConfigRequiresExplicitObserverSignerAndPinsCloudflareWorkerKey(t *
 	config.ObserverPrivateKeyFile = ""
 	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
 	config.ObserverCloudflareTokenFile = "/etc/adae/cloudflare-observer.token"
+	config.ObserverCloudflareAccessClientIDFile = "/etc/adae/cloudflare-access-client-id"
+	config.ObserverCloudflareAccessClientSecretFile = "/etc/adae/cloudflare-access-client-secret"
 	config.ObserverPublicKeyFile = "/etc/adae/observer.pub"
 	if err := validateConfig(config); err != nil {
 		t.Fatalf("valid Cloudflare Worker signer configuration rejected: %v", err)
@@ -488,7 +490,30 @@ func TestProxyConfigRequiresExplicitObserverSignerAndPinsCloudflareWorkerKey(t *
 	config.ObserverPrivateKeyFile = ""
 	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
 	config.ObserverCloudflareTokenFile = "/etc/adae/cloudflare-observer.token"
+	config.ObserverCloudflareAccessClientIDFile = "/etc/adae/cloudflare-access-client-id"
+	config.ObserverCloudflareAccessClientSecretFile = "/etc/adae/cloudflare-access-client-secret"
 	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "pinned observer public key is required") {
 		t.Fatalf("Cloudflare Worker mode without a pinned public key was accepted: %v", err)
+	}
+}
+
+func TestProxyConfigRequiresBothCloudflareAccessCredentials(t *testing.T) {
+	config := validConfig()
+	config.ObserverSignerType = cloudflareWorkerObserverSignerType
+	config.ObserverPrivateKeyFile = ""
+	config.ObserverCloudflareWorkerURL = "https://adae-observer-signer.example.workers.dev"
+	config.ObserverCloudflareTokenFile = "/etc/adae/cloudflare-observer.token"
+	config.ObserverCloudflareAccessClientIDFile = "/etc/adae/cloudflare-access-client-id"
+	config.ObserverCloudflareAccessClientSecretFile = "/etc/adae/cloudflare-access-client-secret"
+	config.ObserverPublicKeyFile = "/etc/adae/observer.pub"
+
+	config.ObserverCloudflareAccessClientIDFile = ""
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "Cloudflare Access client ID is required") {
+		t.Fatalf("Cloudflare Worker mode without an Access client ID was accepted: %v", err)
+	}
+	config.ObserverCloudflareAccessClientIDFile = "/etc/adae/cloudflare-access-client-id"
+	config.ObserverCloudflareAccessClientSecretFile = ""
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "Cloudflare Access client secret is required") {
+		t.Fatalf("Cloudflare Worker mode without an Access client secret was accepted: %v", err)
 	}
 }
