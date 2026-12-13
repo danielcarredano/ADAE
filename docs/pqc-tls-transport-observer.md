@@ -163,7 +163,13 @@ new material.
 Run `adae-pq-tls-proxy --config /etc/adae/pq-tls-proxy.json` with this shape;
 all paths must be absolute and all referenced files must be provisioned by the
 deployment operator. The config file must be a regular file not writable by
-group/other. Unknown JSON properties are rejected.
+group/other. Unknown JSON properties are rejected. Every referenced file must
+be reached through real, non-symlink directories owned by root or the proxy
+service user; no directory in the path may be group/world writable, except a
+root-owned sticky ancestor such as `/tmp` (which cannot be the file's immediate
+parent). Secret files must be owned by the proxy service user and have mode
+`0400` or `0600`. Public policy/config files must be owned by root or the proxy
+service user and must not be group/world writable.
 
 ```json
 {

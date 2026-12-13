@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"crypto/tls"
 	"net"
 	"os"
@@ -212,7 +213,6 @@ func TestReadSecretInputRejectsWorldReadableAnonymousPipe(t *testing.T) {
 	}
 }
 
-
 func TestProxyConfigReadsOwnerOnlyAnonymousPipe(t *testing.T) {
 	var fds [2]int
 	if err := syscall.Pipe(fds[:]); err != nil {
@@ -388,5 +388,63 @@ func TestValidateUpstreamSocketRejectsSymlinkedParent(t *testing.T) {
 	}
 	if err := validateUpstreamSocket(filepath.Join(linkedDirectory, "asgi.sock")); err == nil {
 		t.Fatal("symlinked UDS parent directory was accepted")
+	}
+}
+
+
+func TestProtectedFilesRejectWritableParentDirectories(t *testing.T) {
+	for _, mode := range []os.FileMode{0o770, 0o777} {
+		t.Run(fmt.Sprintf("mode-%04o", mode), func(t *testing.T) {
+			directory := filepath.Join(t.TempDir(), "writable-parent")
+			if err := os.Mkdir(directory, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(directory, "policy.jws")
+			if err := os.WriteFile(path, []byte("signed-policy"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(directory, mode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readSecureFile(path, 4096, false); err == nil || !strings.Contains(err.Error(), "parent directory") {
+				t.Fatalf("file in writable parent directory was accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestProtectedFilesRejectSymlinkedParentDirectories(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "protected")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(target, "policy.jws")
+	if err := os.WriteFile(path, []byte("signed-policy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "redirect")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if _, err := readSecureFile(filepath.Join(link, "policy.jws"), 4096, false); err == nil || !strings.Contains(err.Error(), "parent directory") {
+		t.Fatalf("file reached through a parent-directory symlink was accepted: %v", err)
+	}
+}
+
+func TestSecretFilesMustBeOwnedByTheProxyServiceUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("changing file ownership requires root")
+	}
+	directory := t.TempDir()
+	path := filepath.Join(directory, "observer.seed")
+	if err := os.WriteFile(path, bytes.Repeat([]byte{0x41}, 32), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(path, 65534, 65534); err != nil {
+		t.Skipf("cannot create a foreign-owned test file: %v", err)
+	}
+	if _, err := readSecureFile(path, 4096, true); err == nil || !strings.Contains(err.Error(), "owned by the proxy service user") {
+		t.Fatalf("foreign-owned secret file was accepted: %v", err)
 	}
 }

@@ -549,6 +549,10 @@ func readSecureFile(path string, maximum int64, secret bool) ([]byte, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("file path must be absolute")
 	}
+	path = filepath.Clean(path)
+	if err := validateSecureFileParent(path); err != nil {
+		return nil, err
+	}
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
@@ -560,6 +564,16 @@ func readSecureFile(path string, maximum int64, secret bool) ([]byte, error) {
 	}
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maximum {
 		return nil, errors.New("file has an invalid type or size")
+	}
+	fileStat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil, errors.New("file ownership metadata is unavailable")
+	}
+	if secret && uint32(fileStat.Uid) != uint32(os.Geteuid()) {
+		return nil, errors.New("secret file must be owned by the proxy service user")
+	}
+	if !secret && fileStat.Uid != 0 && uint32(fileStat.Uid) != uint32(os.Geteuid()) {
+		return nil, errors.New("policy/config file must be owned by root or the proxy service user")
 	}
 	if secret && info.Mode().Perm() != 0o400 && info.Mode().Perm() != 0o600 {
 		return nil, errors.New("secret file must have mode 0400 or 0600")
@@ -575,6 +589,42 @@ func readSecureFile(path string, maximum int64, secret bool) ([]byte, error) {
 		return nil, errors.New("file changed during read or exceeded its size limit")
 	}
 	return data, nil
+}
+
+// validateSecureFileParent prevents an attacker who can write a parent
+// directory, or redirect a path through a directory symlink, from replacing
+// trusted policy material between deployments. Root-owned sticky ancestors
+// such as /tmp are allowed only when they are not the immediate file parent;
+// the immediate parent must never be group/world writable.
+func validateSecureFileParent(path string) error {
+	parent := filepath.Dir(path)
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil || resolved != parent {
+		return errors.New("protected file parent directory is unavailable or contains a symlink")
+	}
+	for directory := parent; ; directory = filepath.Dir(directory) {
+		info, err := os.Lstat(directory)
+		if err != nil {
+			return fmt.Errorf("inspect protected file parent directory: %w", err)
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !ok {
+			return errors.New("protected file path must use real directories")
+		}
+		if stat.Uid != 0 && uint32(stat.Uid) != uint32(os.Geteuid()) {
+			return errors.New("protected file parent directories must be owned by root or the proxy service user")
+		}
+		writable := info.Mode().Perm()&0o022 != 0
+		immediateParent := directory == parent
+		rootStickyAncestor := !immediateParent && stat.Uid == 0 && info.Mode()&os.ModeSticky != 0
+		if writable && !rootStickyAncestor {
+			return errors.New("protected file parent directory must not be group/world writable")
+		}
+		if directory == string(filepath.Separator) {
+			break
+		}
+	}
+	return nil
 }
 
 // validateSecretInput requires exactly one protected file path or inherited
