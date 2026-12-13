@@ -8,7 +8,7 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
 fi
 
 tag="$1"
-issuer="${2:-https://oauth2.sigstore.dev/auth}"
+issuer="${2:-https://github.com/login/oauth}"
 repo_root="$(git rev-parse --show-toplevel)"
 source_format="$(git -C "$repo_root" rev-parse --show-object-format)"
 if [[ "$source_format" != "sha256" ]]; then
