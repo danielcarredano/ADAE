@@ -32,32 +32,32 @@ import (
 const maxConfigBytes = 64 * 1024
 
 type proxyConfig struct {
-	ListenAddress               string `json:"listen_address"`
-	UpstreamUnixSocket          string `json:"upstream_unix_socket"`
-	SPIFFEWorkloadAPISocket     string `json:"spiffe_workload_api_socket"`
-	ServerSPIFFEID              string `json:"server_spiffe_id"`
-	ServerName                  string `json:"server_name"`
-	TrustDomain                 string `json:"trust_domain"`
-	PolicyJWSFile               string `json:"policy_jws_file"`
-	PolicyJWSFD                 int    `json:"policy_jws_fd"`
-	PolicyPublicKeyFile         string `json:"policy_public_key_file"`
-	PolicyPublicKeyFD           int    `json:"policy_public_key_fd"`
-	PolicyKeyID                 string `json:"policy_key_id"`
-	PolicyKeyAlgorithm          string `json:"policy_key_algorithm"`
-	PolicyKeyIssuer             string `json:"policy_key_issuer"`
-	PolicyKeyNotBefore          string `json:"policy_key_not_before"`
-	PolicyKeyNotAfter           string `json:"policy_key_not_after"`
-	PolicyKeyRevoked            *bool  `json:"policy_key_revoked"`
-	TenantID                    string `json:"tenant_id"`
-	PeerSPIFFEID                string `json:"peer_spiffe_id"`
-	MinimumPolicyEpoch          int64  `json:"minimum_policy_epoch"`
-	ParentPolicyDigest          string `json:"parent_policy_digest"`
-	BridgeSecretFile            string `json:"bridge_secret_file"`
-	BridgeSecretFD              int    `json:"bridge_secret_fd"`
-	ObserverKeyID               string `json:"observer_key_id"`
-	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
-	ObserverSignerType          string `json:"observer_signer_type"`
-	ObserverCloudflareWorkerURL string `json:"observer_cloudflare_worker_url"`
+	ListenAddress                            string `json:"listen_address"`
+	UpstreamUnixSocket                       string `json:"upstream_unix_socket"`
+	SPIFFEWorkloadAPISocket                  string `json:"spiffe_workload_api_socket"`
+	ServerSPIFFEID                           string `json:"server_spiffe_id"`
+	ServerName                               string `json:"server_name"`
+	TrustDomain                              string `json:"trust_domain"`
+	PolicyJWSFile                            string `json:"policy_jws_file"`
+	PolicyJWSFD                              int    `json:"policy_jws_fd"`
+	PolicyPublicKeyFile                      string `json:"policy_public_key_file"`
+	PolicyPublicKeyFD                        int    `json:"policy_public_key_fd"`
+	PolicyKeyID                              string `json:"policy_key_id"`
+	PolicyKeyAlgorithm                       string `json:"policy_key_algorithm"`
+	PolicyKeyIssuer                          string `json:"policy_key_issuer"`
+	PolicyKeyNotBefore                       string `json:"policy_key_not_before"`
+	PolicyKeyNotAfter                        string `json:"policy_key_not_after"`
+	PolicyKeyRevoked                         *bool  `json:"policy_key_revoked"`
+	TenantID                                 string `json:"tenant_id"`
+	PeerSPIFFEID                             string `json:"peer_spiffe_id"`
+	MinimumPolicyEpoch                       int64  `json:"minimum_policy_epoch"`
+	ParentPolicyDigest                       string `json:"parent_policy_digest"`
+	BridgeSecretFile                         string `json:"bridge_secret_file"`
+	BridgeSecretFD                           int    `json:"bridge_secret_fd"`
+	ObserverKeyID                            string `json:"observer_key_id"`
+	ObserverKeyAlgorithm                     string `json:"observer_key_algorithm"`
+	ObserverSignerType                       string `json:"observer_signer_type"`
+	ObserverCloudflareWorkerURL              string `json:"observer_cloudflare_worker_url"`
 	ObserverCloudflareTokenFile              string `json:"observer_cloudflare_token_file"`
 	ObserverCloudflareTokenFD                int    `json:"observer_cloudflare_token_fd"`
 	ObserverCloudflareAccessClientIDFile     string `json:"observer_cloudflare_access_client_id_file"`
@@ -65,16 +65,16 @@ type proxyConfig struct {
 	ObserverCloudflareAccessClientSecretFile string `json:"observer_cloudflare_access_client_secret_file"`
 	ObserverCloudflareAccessClientSecretFD   int    `json:"observer_cloudflare_access_client_secret_fd"`
 	ObserverPublicKeyFile                    string `json:"observer_public_key_file"`
-	ObserverPublicKeyFD         int    `json:"observer_public_key_fd"`
-	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
-	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
-	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
-	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
-	PeerCRLSource               string `json:"peer_crl_source"`
-	PeerCRLFile                 string `json:"peer_crl_file"`
-	PeerCRLStateFile            string `json:"peer_crl_state_file"`
-	RequirePeerCRL              bool   `json:"require_peer_crl"`
-	PolicyMaxLifetimeSeconds    int64  `json:"policy_max_lifetime_seconds"`
+	ObserverPublicKeyFD                      int    `json:"observer_public_key_fd"`
+	ObserverPrivateKeyFile                   string `json:"observer_private_key_file"`
+	ObserverPrivateKeyFD                     int    `json:"observer_private_key_fd"`
+	EdgeAuthorizationSecretFile              string `json:"edge_authorization_secret_file"`
+	EdgeAuthorizationSecretFD                int    `json:"edge_authorization_secret_fd"`
+	PeerCRLSource                            string `json:"peer_crl_source"`
+	PeerCRLFile                              string `json:"peer_crl_file"`
+	PeerCRLStateFile                         string `json:"peer_crl_state_file"`
+	RequirePeerCRL                           bool   `json:"require_peer_crl"`
+	PolicyMaxLifetimeSeconds                 int64  `json:"policy_max_lifetime_seconds"`
 }
 
 func main() {
