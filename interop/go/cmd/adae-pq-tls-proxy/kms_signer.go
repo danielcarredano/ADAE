@@ -93,14 +93,21 @@ func newAWSKMSObserverSigner(ctx context.Context, client kmsObserverAPI, keyARN,
 // workload IAM role/web identity, shared config, or another configured source.
 // Static access keys are not accepted through ADAE's proxy configuration.
 func newDefaultAWSKMSObserverSigner(ctx context.Context, keyARN, algorithm string) (*awsKMSObserverSigner, error) {
+	if ctx == nil {
+		return nil, errors.New("AWS KMS observer signer requires a startup context")
+	}
 	region, err := validateObserverKMSKeyARN(keyARN)
 	if err != nil {
 		return nil, err
 	}
-	config, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	startupCtx, cancel := context.WithTimeout(ctx, awsKMSObserverStartupTimeout)
+	defer cancel()
+	config, err := awsconfig.LoadDefaultConfig(startupCtx, awsconfig.WithRegion(region))
 	if err != nil {
 		return nil, fmt.Errorf("load AWS SDK credentials and region for observer KMS signer: %w", err)
 	}
+	// The signer retains the service lifetime context, not the bounded bootstrap
+	// context which is cancelled after GetPublicKey completes.
 	return newAWSKMSObserverSigner(ctx, kms.NewFromConfig(config), keyARN, algorithm)
 }
 
