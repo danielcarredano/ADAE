@@ -35,6 +35,7 @@ func validConfig() proxyConfig {
 		BridgeSecretFile:            "/etc/adae/bridge.secret",
 		ObserverKeyID:               "adae-observer-2026",
 		ObserverKeyAlgorithm:        "ML-DSA-65",
+		ObserverSignerType:          fileSeedObserverSignerType,
 		ObserverPrivateKeyFile:      "/etc/adae/observer.seed",
 		EdgeAuthorizationSecretFile: "/etc/adae/edge.secret",
 	}
@@ -445,5 +446,38 @@ func TestSecretFilesMustBeOwnedByTheProxyServiceUser(t *testing.T) {
 	}
 	if _, err := readSecureFile(path, 4096, true); err == nil || !strings.Contains(err.Error(), "owned by the proxy service user") {
 		t.Fatalf("foreign-owned secret file was accepted: %v", err)
+	}
+}
+
+func TestProxyConfigRequiresExplicitObserverSignerAndPinsKMSKey(t *testing.T) {
+	config := validConfig()
+	config.ObserverSignerType = ""
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "observer_signer_type") {
+		t.Fatalf("missing observer signer mode was accepted: %v", err)
+	}
+
+	config = validConfig()
+	config.ObserverSignerType = awsKMSObserverSignerType
+	config.ObserverPrivateKeyFile = ""
+	config.ObserverKMSKeyARN = testObserverKMSARN
+	if err := validateConfig(config); err != nil {
+		t.Fatalf("valid AWS KMS signer configuration rejected: %v", err)
+	}
+
+	config.ObserverPrivateKeyFile = "/etc/adae/observer.seed"
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "must not configure") {
+		t.Fatalf("AWS KMS configuration with a local private seed was accepted: %v", err)
+	}
+
+	config.ObserverPrivateKeyFile = ""
+	config.ObserverKMSKeyARN = "arn:aws:kms:us-west-2:123456789012:alias/adae-observer"
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "full AWS KMS key ARN") {
+		t.Fatalf("KMS alias was accepted instead of a pinned key ARN: %v", err)
+	}
+
+	config = validConfig()
+	config.ObserverKMSKeyARN = testObserverKMSARN
+	if err := validateConfig(config); err == nil || !strings.Contains(err.Error(), "must be empty") {
+		t.Fatalf("file-seed mode with a KMS ARN was accepted: %v", err)
 	}
 }

@@ -495,6 +495,7 @@ def main() -> int:
         "bridge_secret_fd": proxy_bridge_fd,
         "observer_key_id": OBSERVER_KID,
         "observer_key_algorithm": "ML-DSA-65",
+        "observer_signer_type": "file_seed",
         "observer_private_key_fd": proxy_observer_fd,
         "edge_authorization_secret_fd": proxy_edge_fd,
         "policy_max_lifetime_seconds": 3600,

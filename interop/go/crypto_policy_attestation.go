@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"time"
 
@@ -59,7 +61,7 @@ func SignCryptoPolicyTLSAttestation(
 	requestNonce string,
 	requestDigest string,
 	observerKID string,
-	observerKey *mldsa.PrivateKey,
+	observerKey crypto.Signer,
 	now time.Time,
 	expiresAt time.Time,
 ) (string, CryptoPolicyTLSAttestation, error) {
@@ -67,8 +69,12 @@ func SignCryptoPolicyTLSAttestation(
 	fail := func(reason string) (string, CryptoPolicyTLSAttestation, error) {
 		return "", empty, errors.New("crypto_policy_attestation_denied: " + reason)
 	}
-	if observerKey == nil || !cryptoPolicyKIDPattern.MatchString(observerKID) {
-		return fail("an observer ML-DSA key and valid key id are required")
+	if !cryptoPolicyKIDPattern.MatchString(observerKID) {
+		return fail("an observer ML-DSA signer and valid key id are required")
+	}
+	publicKey, err := observerMLDSAPublicKey(observerKey)
+	if err != nil {
+		return fail(err.Error())
 	}
 	if !transportConnectionIDPattern.MatchString(connectionID) {
 		return fail("server-generated transport connection id is invalid")
@@ -88,7 +94,7 @@ func SignCryptoPolicyTLSAttestation(
 		return fail("attestation expiry is invalid or exceeds its freshness bound or policy")
 	}
 	algorithm := ""
-	parameters := observerKey.PublicKey().Parameters()
+	parameters := publicKey.Parameters()
 	switch {
 	case parameters == mldsa.MLDSA44():
 		algorithm = "ML-DSA-44"
@@ -148,8 +154,31 @@ func SignCryptoPolicyTLSAttestation(
 	if err != nil {
 		return fail("ML-DSA signing failed")
 	}
+	if err := mldsa.Verify(publicKey, signingInput, signature, &mldsa.Options{}); err != nil {
+		return fail("observer signer returned a signature that does not verify against its public key")
+	}
 	token := protectedSegment + "." + payloadSegment + "." + encode(signature)
 	return token, attestation, nil
+}
+
+// observerMLDSAPublicKey rejects nil interfaces and typed-nil signer values
+// before invoking Public(), then requires the exact ML-DSA public-key type.
+func observerMLDSAPublicKey(signer crypto.Signer) (*mldsa.PublicKey, error) {
+	if signer == nil {
+		return nil, errors.New("observer ML-DSA signer is nil")
+	}
+	value := reflect.ValueOf(signer)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		if value.IsNil() {
+			return nil, errors.New("observer ML-DSA signer is a typed nil value")
+		}
+	}
+	publicKey, ok := signer.Public().(*mldsa.PublicKey)
+	if !ok || publicKey == nil {
+		return nil, errors.New("observer signer must expose an ML-DSA public key")
+	}
+	return publicKey, nil
 }
 
 // CryptoPolicyTLSAttestationDigest returns a stable digest for diagnostics and

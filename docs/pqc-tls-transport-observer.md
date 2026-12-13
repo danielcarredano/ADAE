@@ -194,7 +194,8 @@ service user and must not be group/world writable.
   "bridge_secret_file": "/etc/adae/pq-bridge.secret",
   "observer_key_id": "adae-observer-2026",
   "observer_key_algorithm": "ML-DSA-65",
-  "observer_private_key_file": "/etc/adae/observer-mldsa65.seed",
+  "observer_signer_type": "aws_kms",
+  "observer_kms_key_arn": "arn:aws:kms:us-west-2:123456789012:key/00000000-0000-0000-0000-000000000000",
   "edge_authorization_secret_file": "/etc/adae/edge-authorization.secret",
   "peer_crl_source": "file",
   "peer_crl_file": "/etc/adae/spiffe-current.crl.pem",
@@ -204,11 +205,40 @@ service user and must not be group/world writable.
 }
 ```
 
-The policy and observer public-key files contain unpadded base64url-encoded
-ML-DSA public-key bytes. The Go proxy's observer private-key file contains the
-raw 32-byte ML-DSA seed and must have mode 0400 or 0600; never copy it to the
-ASGI host. The selected observer public key is configured independently
-on the ASGI host. The policy JWS file contains the compact JWS on one line.
+The policy public-key file contains unpadded base64url-encoded ML-DSA public-key
+bytes. `observer_key_id` is the JOSE `kid` registered with the ASGI verifier;
+it is distinct from the AWS KMS key ARN. In production, use
+`observer_signer_type="aws_kms"` with a full, immutable key ARN (not an alias).
+The key must use the matching `ML_DSA_44`, `ML_DSA_65` or `ML_DSA_87` key spec,
+`SIGN_VERIFY` usage, and advertise `ML_DSA_SHAKE_256`. The proxy fetches the
+public key at startup, verifies its key spec/usage/algorithm and ARN, and uses
+KMS `Sign` with `MessageType=RAW`. It locally verifies every returned signature
+before forwarding the request. The private key never enters the proxy process.
+
+Grant the proxy's workload IAM role only `kms:GetPublicKey` and `kms:Sign` on
+the exact key ARN. Use the AWS SDK default credential chain with an instance,
+container or workload role; do not put static AWS access keys in the proxy JSON
+or command line. The selected public key must also be independently registered
+with the ADAE ASGI observer-key trust store before switching the proxy to that
+KMS key. Rotate by registering and validating the new public key first, then
+switching the pinned ARN and JOSE `kid`; revoke the old observer key after the
+transition window. Alias-based automatic key switching is deliberately
+rejected.
+
+`observer_signer_type="file_seed"` is retained only for isolated development
+and test environments. In that mode, `observer_private_key_file` or an
+inherited protected descriptor supplies the raw ML-DSA seed and the file must
+have mode 0400 or 0600, owned by the proxy service user. Never use this mode for
+production or copy a seed to the ASGI host. The selected observer public key is
+still configured independently on the ASGI host. The policy JWS file contains
+the compact JWS on one line.
+
+The AWS KMS adapter has offline fake-client conformance tests for key metadata,
+request parameters, returned signature verification and failure behavior. A
+live deployment must still validate the actual account's KMS key, IAM policy,
+region, KMS request latency/quotas and key-rotation procedure before production
+use; the repository's disposable SPIRE CI lab does not create or access a real
+customer KMS key.
 The selected trusted
 key must match the protected JWS `kid`, `alg` and issuer, and its validity
 window and explicit non-revoked state are checked on startup. Epoch and parent

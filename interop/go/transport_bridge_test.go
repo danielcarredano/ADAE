@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
@@ -528,5 +529,28 @@ func TestCryptoPolicyTLSRequestDigestMatchesPythonCanonicalVector(t *testing.T) 
 	const want = "sha256:fe96f3e1b1c3735712494fb239518a682da4886b09a950a297a15ae0064c4edf"
 	if got != want {
 		t.Fatalf("Go/Python transport request digest mismatch: got %s want %s", got, want)
+	}
+}
+
+func TestPQTLSObservationMiddlewareRejectsTypedNilObserverSigner(t *testing.T) {
+	vector := loadCryptoPolicyTestVector(t)
+	policy, err := VerifyCryptoPolicy(cryptoPolicyInputFromVector(t, vector))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var privateKey *mldsa.PrivateKey
+	var signer crypto.Signer = privateKey
+	_, err = PQTLSObservationMiddleware(
+		policy,
+		[]byte(strings.Repeat("w", 48)),
+		"spiffe://example.org/ns/prod/sa/adae-pq-proxy",
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		1024,
+		time.Second,
+		"observer-test-key",
+		signer,
+	)
+	if err == nil || !strings.Contains(err.Error(), "typed nil") {
+		t.Fatalf("typed-nil observer signer was not rejected at middleware setup: %v", err)
 	}
 }

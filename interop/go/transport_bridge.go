@@ -3,6 +3,7 @@ package verifier
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,7 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"filippo.io/mldsa"
 	"fmt"
 	"io"
 	"net"
@@ -84,7 +84,7 @@ func PQTLSObservationMiddleware(
 	maxBodyBytes int64,
 	proofAge time.Duration,
 	observerKID string,
-	observerKey *mldsa.PrivateKey,
+	observerKey crypto.Signer,
 ) (http.Handler, error) {
 	if policy.PolicyDigest() == "" || next == nil {
 		return nil, errors.New("PQ TLS bridge requires a verified policy and an upstream handler")
@@ -92,8 +92,11 @@ func PQTLSObservationMiddleware(
 	if len(secret) < 32 {
 		return nil, errors.New("PQ TLS bridge secret must be at least 32 bytes")
 	}
-	if observerKey == nil || !cryptoPolicyKIDPattern.MatchString(observerKID) {
-		return nil, errors.New("PQ TLS bridge requires an independently provisioned ML-DSA observer key and key id")
+	if !cryptoPolicyKIDPattern.MatchString(observerKID) {
+		return nil, errors.New("PQ TLS bridge requires an independently provisioned ML-DSA observer signer and key id")
+	}
+	if _, err := observerMLDSAPublicKey(observerKey); err != nil {
+		return nil, fmt.Errorf("PQ TLS bridge observer signer is invalid: %w", err)
 	}
 	proxyID, err := spiffeid.FromString(proxySPIFFEID)
 	if err != nil || proxyID.String() != proxySPIFFEID {
@@ -204,7 +207,7 @@ func SignPQTLSObservation(
 	contentType string,
 	secret []byte,
 	observerKID string,
-	observerKey *mldsa.PrivateKey,
+	observerKey crypto.Signer,
 	now time.Time,
 	lifetime time.Duration,
 ) (string, error) {

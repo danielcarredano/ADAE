@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -55,6 +56,8 @@ type proxyConfig struct {
 	BridgeSecretFD              int    `json:"bridge_secret_fd"`
 	ObserverKeyID               string `json:"observer_key_id"`
 	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
+	ObserverSignerType          string `json:"observer_signer_type"`
+	ObserverKMSKeyARN           string `json:"observer_kms_key_arn"`
 	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
 	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
@@ -103,6 +106,8 @@ func run(config proxyConfig) error {
 	if err := validateConfig(config); err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 	secret, err := readConfiguredInput(config.BridgeSecretFile, config.BridgeSecretFD, 4096, true)
 	if err != nil {
 		return fmt.Errorf("read process-boundary secret: %w", err)
@@ -172,32 +177,34 @@ func run(config proxyConfig) error {
 	if verifiedPolicy.PolicySnapshot().TargetSPIFFEID != config.PeerSPIFFEID {
 		return errors.New("verified policy target does not match the configured TLS peer")
 	}
-	observerSeed, err := readConfiguredInput(config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD, mldsa.PrivateKeySize, true)
+	observerKey, err := loadObserverSigner(ctx, config)
 	if err != nil {
-		return fmt.Errorf("read protected ML-DSA observer key seed: %w", err)
+		return fmt.Errorf("load configured ML-DSA observer signer: %w", err)
 	}
-	if len(observerSeed) != mldsa.PrivateKeySize {
-		return fmt.Errorf("ML-DSA observer key seed must be exactly %d bytes", mldsa.PrivateKeySize)
+	observerPublicKey, ok := observerKey.Public().(*mldsa.PublicKey)
+	if !ok || observerPublicKey == nil {
+		return errors.New("configured observer signer does not expose an ML-DSA public key")
 	}
-	observerParameters := map[string]mldsa.Parameters{
-		"ML-DSA-44": mldsa.MLDSA44(),
-		"ML-DSA-65": mldsa.MLDSA65(),
-		"ML-DSA-87": mldsa.MLDSA87(),
-	}[config.ObserverKeyAlgorithm]
-	observerKey, err := mldsa.NewPrivateKey(observerParameters, observerSeed)
-	for index := range observerSeed {
-		observerSeed[index] = 0
+	observerParameters := observerPublicKey.Parameters()
+	observerAlgorithm := ""
+	switch observerParameters {
+	case mldsa.MLDSA44():
+		observerAlgorithm = "ML-DSA-44"
+	case mldsa.MLDSA65():
+		observerAlgorithm = "ML-DSA-65"
+	case mldsa.MLDSA87():
+		observerAlgorithm = "ML-DSA-87"
+	default:
+		return errors.New("configured observer signer uses an unsupported ML-DSA parameter set")
 	}
-	if err != nil {
-		return fmt.Errorf("decode ML-DSA observer key seed: %w", err)
+	if observerAlgorithm != config.ObserverKeyAlgorithm {
+		return errors.New("observer signer public-key algorithm does not match observer_key_algorithm")
 	}
 	evidencePolicy := verifiedPolicy.PolicySnapshot().Purposes.EvidenceSignature
 	if len(evidencePolicy.RequiredAlgorithms) != 1 || evidencePolicy.RequiredAlgorithms[0] != config.ObserverKeyAlgorithm || !containsPolicyAlgorithm(evidencePolicy.AllowedAlgorithms, config.ObserverKeyAlgorithm) {
 		return errors.New("observer key algorithm does not satisfy the verified policy evidence-signature requirement")
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	if !filepath.IsAbs(config.SPIFFEWorkloadAPISocket) {
 		return errors.New("SPIFFE Workload API socket path must be absolute")
 	}
@@ -429,6 +436,7 @@ func validateConfig(config proxyConfig) error {
 		"peer_spiffe_id":             config.PeerSPIFFEID,
 		"observer_key_id":            config.ObserverKeyID,
 		"observer_key_algorithm":     config.ObserverKeyAlgorithm,
+		"observer_signer_type":       config.ObserverSignerType,
 	} {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("proxy config %s is required", name)
@@ -445,12 +453,14 @@ func validateConfig(config proxyConfig) error {
 		{"crypto policy JWS", config.PolicyJWSFile, config.PolicyJWSFD},
 		{"crypto policy public key", config.PolicyPublicKeyFile, config.PolicyPublicKeyFD},
 		{"bridge secret", config.BridgeSecretFile, config.BridgeSecretFD},
-		{"observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD},
 		{"edge authorization secret", config.EdgeAuthorizationSecretFile, config.EdgeAuthorizationSecretFD},
 	} {
 		if err := validateSecretInput(source.label, source.path, source.fd); err != nil {
 			return err
 		}
+	}
+	if err := validateObserverSignerConfig(config); err != nil {
+		return err
 	}
 	if !validObserverKID(config.ObserverKeyID) {
 		return errors.New("observer_key_id must be a valid bounded key identifier")
@@ -494,6 +504,59 @@ func validateConfig(config proxyConfig) error {
 		return errors.New("trust_domain and tenant_id are required")
 	}
 	return nil
+}
+
+func validateObserverSignerConfig(config proxyConfig) error {
+	switch config.ObserverSignerType {
+	case fileSeedObserverSignerType:
+		if config.ObserverKMSKeyARN != "" {
+			return errors.New("observer_kms_key_arn must be empty when observer_signer_type is file_seed")
+		}
+		return validateSecretInput("observer private key", config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD)
+	case awsKMSObserverSignerType:
+		if config.ObserverPrivateKeyFile != "" || config.ObserverPrivateKeyFD != 0 {
+			return errors.New("AWS KMS observer signing must not configure or load a local private-key seed")
+		}
+		if _, err := validateObserverKMSKeyARN(config.ObserverKMSKeyARN); err != nil {
+			return err
+		}
+		return nil
+	default:
+		return errors.New("observer_signer_type must be explicitly set to file_seed or aws_kms")
+	}
+}
+
+func loadObserverSigner(ctx context.Context, config proxyConfig) (crypto.Signer, error) {
+	switch config.ObserverSignerType {
+	case fileSeedObserverSignerType:
+		seed, err := readConfiguredInput(config.ObserverPrivateKeyFile, config.ObserverPrivateKeyFD, mldsa.PrivateKeySize, true)
+		if err != nil {
+			return nil, fmt.Errorf("read protected ML-DSA observer key seed: %w", err)
+		}
+		if len(seed) != mldsa.PrivateKeySize {
+			for index := range seed {
+				seed[index] = 0
+			}
+			return nil, fmt.Errorf("ML-DSA observer key seed must be exactly %d bytes", mldsa.PrivateKeySize)
+		}
+		parameters := map[string]mldsa.Parameters{
+			"ML-DSA-44": mldsa.MLDSA44(),
+			"ML-DSA-65": mldsa.MLDSA65(),
+			"ML-DSA-87": mldsa.MLDSA87(),
+		}[config.ObserverKeyAlgorithm]
+		key, keyErr := mldsa.NewPrivateKey(parameters, seed)
+		for index := range seed {
+			seed[index] = 0
+		}
+		if keyErr != nil {
+			return nil, fmt.Errorf("decode ML-DSA observer key seed: %w", keyErr)
+		}
+		return key, nil
+	case awsKMSObserverSignerType:
+		return newDefaultAWSKMSObserverSigner(ctx, config.ObserverKMSKeyARN, config.ObserverKeyAlgorithm)
+	default:
+		return nil, errors.New("unsupported observer signer type")
+	}
 }
 
 func parseTrustedKeyTime(value string) (time.Time, error) {
