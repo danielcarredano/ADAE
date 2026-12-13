@@ -18,6 +18,8 @@ or deploy the Worker.
 - A dedicated Cloudflare Access service token scoped to this Worker; the Go
   proxy sends its `CF-Access-Client-Id` and `CF-Access-Client-Secret`
   headers on both endpoint requests.
+- A native Worker rate-limit binding named `OBSERVER_RATE_LIMITER`, with
+  a 120-request / 60-second simple limit.
 - Non-secret variables `OBSERVER_KEY_ID` and `OBSERVER_ALGORITHM`.
 - Worker version metadata must include `compatibility_flags: ["webcrypto_modern_algorithms"]`; do not omit this opt-in.
 
@@ -27,7 +29,18 @@ matches the ML-DSA parameter set, `pub` is the base64url public key, and
 secret-key binding provisioning request. Never place it in the repository,
 a variables block, a CI log, or the Go proxy configuration.
 
-Example binding metadata (placeholders only; not a deployable key):
+Example native rate-limit binding metadata:
+
+```json
+{
+  "name": "OBSERVER_RATE_LIMITER",
+  "type": "ratelimit",
+  "namespace_id": "2026121301",
+  "simple": { "limit": 120, "period": 60 }
+}
+```
+
+Example signing-key binding metadata (placeholders only; not a deployable key):
 
 ```json
 {
@@ -60,6 +73,14 @@ Both endpoints require Cloudflare Access service-token authentication via
 `Authorization: Bearer <OBSERVER_PROXY_TOKEN>` check. The Access token pair
 must be dedicated to this Worker; do not reuse the AEGIS API's service token.
 
+After bearer authentication, the Worker consumes a native
+`OBSERVER_RATE_LIMITER` binding using one stable signer-wide key. The
+configured staging limit is 120 combined requests per 60-second period across
+the public-key and signing endpoints. A denied request receives HTTP 429; a
+missing or failed limiter fails closed with HTTP 503. This is an additional
+request-abuse control, not a substitute for Access or the signer's own
+authorization checks.
+
 - `GET /v1/public-key` returns `{kid, algorithm, public_key}`, where
   `public_key` is the base64url-encoded raw ML-DSA public key.
 - `POST /v1/sign` accepts `application/octet-stream`, plus
@@ -82,8 +103,9 @@ against a dedicated staging Worker:
 2. ML-DSA signatures from the deployed Worker verify in ADAE's Go
    `filippo.io/mldsa` verifier for each algorithm that will be enabled.
 3. A dedicated Cloudflare Access service token and a deny-by-default
-   service-token policy are configured for this Worker, with edge rate
-   limiting; retain the high-entropy bearer token as defense in depth.
+   service-token policy are configured for this Worker, and the native
+   rate-limit binding is present and tested; retain the high-entropy bearer
+   token as defense in depth.
 4. Public-key bootstrapping and rotation are tested: register and validate
    the new observer public key in PostgreSQL first, update the Worker key,
    update the proxy's pinned key and `kid`, then revoke the old key only
