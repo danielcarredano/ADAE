@@ -62,9 +62,12 @@ The Worker checks runtime support for the selected ML-DSA algorithm and the
 bound key's type, algorithm, non-extractability and sign-only usage before
 serving either endpoint. The public endpoint derives a
 verification key using `crypto.subtle.getPublicKey()`, exports only its public
-AKP JWK, and refuses a JWK containing `priv`. The signing endpoint accepts raw
-ML-DSA input bytes only, caps messages at 4096 bytes, and signs using Web Crypto
-with the empty ML-DSA context required by RFC 9964.
+AKP JWK, and refuses a JWK with a defined `priv` value. Cloudflare's JWK export
+may expose an own `priv` property whose value is `undefined` for public keys;
+that is not private key material and is omitted by JSON serialization. The
+signing endpoint accepts raw ML-DSA input bytes only, caps messages at 4096
+bytes, and signs using Web Crypto with the empty ML-DSA context required by
+RFC 9964.
 
 ## HTTP API
 
@@ -91,6 +94,28 @@ The Go proxy independently pins the public-key bytes in its protected
 `observer_public_key_file`, compares them with the Worker on startup, and
 locally verifies every signature before using it. A Worker URL, key ID or
 algorithm change cannot silently replace the pinned key.
+
+## Local validation
+
+Install the pinned development toolchain and run both suites:
+
+```sh
+npm ci
+npm test
+```
+
+`npm test` runs the Node.js unit tests and the Cloudflare Workers Vitest suite.
+The latter runs inside the local `workerd` runtime with
+`webcrypto_modern_algorithms` enabled. It exercises ML-DSA-65 support, signing
+and verification, tamper rejection, `timingSafeEqual`, non-extractable
+sign-only private keys, AKP JWK import/export, public-key bootstrap, and
+fail-closed rejection of extractable private keys.
+
+These local runtime tests use ephemeral test keys. They do not exercise a
+Cloudflare-deployed `secret_key` binding, Access service-token enforcement, or
+live Go-to-Worker interoperability. Those remain separate staging gates; a
+passing local workerd run must not be described as a live Cloudflare signing
+result.
 
 ## Deployment gates
 
