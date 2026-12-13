@@ -31,7 +31,15 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def _seed_policy(tenant_id: str, *, target: str, epoch: int, digest: str, parent: str | None) -> None:
+def _seed_policy(
+    tenant_id: str,
+    *,
+    target: str,
+    epoch: int,
+    digest: str,
+    parent: str | None,
+    signing_key_not_after: datetime | None = None,
+) -> None:
     now = datetime.now(UTC)
     with psycopg.connect(DSN) as conn:
         conn.execute(
@@ -46,7 +54,7 @@ def _seed_policy(tenant_id: str, *, target: str, epoch: int, digest: str, parent
                 "ML-DSA-65",
                 b"p" * 1952,
                 now - timedelta(days=1),
-                now + timedelta(days=1),
+                signing_key_not_after or now + timedelta(days=1),
             ),
         )
         conn.execute(
@@ -329,6 +337,63 @@ def test_observer_key_expiring_while_nonce_rpc_waits_for_policy_lock_is_rejected
                             policy_signer_algorithm="ML-DSA-65",
                             policy_signer_public_key_bytes=b"p" * 1952,
                             nonce="e" * 64,
+                            expires_at=expires_at,
+                        )
+                    )
+                    await asyncio.sleep(0.2)
+                    assert not pending.done(), "nonce RPC did not wait on the policy advisory lock"
+                    await asyncio.sleep(1.2)
+                with pytest.raises(psycopg.Error):
+                    await pending
+        finally:
+            await ledger.close()
+
+    _run(run())
+
+
+
+def test_policy_signing_key_expiring_while_nonce_rpc_waits_for_policy_lock_is_rejected():
+    tenant = new_tenant(DSN)
+    target = "spiffe://example.org/ns/prod/sa/policy-signer-expiry-race"
+    policy_digest = "sha256:" + "4" * 64
+    _seed_policy(
+        tenant,
+        target=target,
+        epoch=1,
+        digest=policy_digest,
+        parent=None,
+        signing_key_not_after=datetime.now(UTC) + timedelta(seconds=1),
+    )
+
+    async def run():
+        ledger = PostgresLedger(DSN, min_size=1, max_size=2)
+        await ledger.open()
+        try:
+            observer_hash = await _register_observer(
+                ledger,
+                tenant,
+                "policy-signer-expiry-race",
+                b"s" * 1952,
+            )
+            expires_at = datetime.now(UTC) + timedelta(seconds=12)
+            async with asyncio.timeout(8):
+                with psycopg.connect(DSN) as blocker:
+                    blocker.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                        (f"{tenant}:ada-crypto-policy",),
+                    )
+                    pending = asyncio.create_task(
+                        ledger.consume_transport_observer_nonce(
+                            tenant_id=tenant,
+                            observer_kid="policy-signer-expiry-race",
+                            observer_key_sha256=observer_hash,
+                            target_spiffe_id=target,
+                            policy_epoch=1,
+                            policy_digest=policy_digest,
+                            policy_signer_key_id="policy-signing-test",
+                            policy_signer_algorithm="ML-DSA-65",
+                            policy_signer_public_key_bytes=b"p" * 1952,
+                            nonce="d" * 64,
                             expires_at=expires_at,
                         )
                     )
