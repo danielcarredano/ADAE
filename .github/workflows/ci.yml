@@ -379,7 +379,7 @@ jobs:
           npm audit --audit-level=high --json > ../../build/security/npm-audit-observer-signer.json
           npm sbom --sbom-format cyclonedx > ../../build/security/observer-signer-sbom.cdx.json
 
-      - name: Run observer signer Node and Workers runtime conformance tests
+      - name: Run observer signer Node, Workers runtime and Go interop conformance tests
         working-directory: cloudflare/adae-observer-signer
         run: npm test
 
