@@ -97,6 +97,8 @@ algorithm change cannot silently replace the pinned key.
 
 ## Local validation
 
+The private npm package version (`0.1.0`) identifies this internal test/deployment package; it is not an ADAE product release version.
+
 Install the pinned development toolchain and run both suites:
 
 ```sh
