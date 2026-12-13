@@ -54,20 +54,17 @@ async function authenticated(request, env) {
     return false;
   }
   const supplied = header.slice(7);
-  if (supplied.length !== env.OBSERVER_PROXY_TOKEN.length) {
-    return false;
-  }
+  const expectedBytes = encoder.encode(env.OBSERVER_PROXY_TOKEN);
+  const suppliedBytes = encoder.encode(supplied);
+  const lengthsMatch = suppliedBytes.byteLength === expectedBytes.byteLength;
   const [expectedDigest, suppliedDigest] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(env.OBSERVER_PROXY_TOKEN)),
-    crypto.subtle.digest("SHA-256", encoder.encode(supplied)),
+    crypto.subtle.digest("SHA-256", expectedBytes),
+    crypto.subtle.digest("SHA-256", suppliedBytes),
   ]);
   const expected = new Uint8Array(expectedDigest);
   const actual = new Uint8Array(suppliedDigest);
-  let difference = 0;
-  for (let i = 0; i < expected.length; i++) {
-    difference |= expected[i] ^ actual[i];
-  }
-  return difference === 0;
+  const digestsMatch = crypto.subtle.timingSafeEqual(expected, actual);
+  return (Number(lengthsMatch) & Number(digestsMatch)) === 1;
 }
 
 async function consumeRateLimit(env) {
