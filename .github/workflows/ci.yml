@@ -369,6 +369,24 @@ jobs:
         working-directory: cloudflare/adae-trust-coordinator
         run: npm run deploy:dry-run
 
+      - name: Install Cloudflare observer signer test dependencies
+        working-directory: cloudflare/adae-observer-signer
+        run: npm ci --no-fund
+
+      - name: Audit observer signer dependencies and generate CycloneDX SBOM
+        working-directory: cloudflare/adae-observer-signer
+        run: |
+          npm audit --audit-level=high --json > ../../build/security/npm-audit-observer-signer.json
+          npm sbom --sbom-format cyclonedx > ../../build/security/observer-signer-sbom.cdx.json
+
+      - name: Run observer signer Node and Workers runtime conformance tests
+        working-directory: cloudflare/adae-observer-signer
+        run: npm test
+
+      - name: Validate observer signer Worker deployment configuration
+        working-directory: cloudflare/adae-observer-signer
+        run: npx wrangler deploy --dry-run
+
       - name: Run scoped official MCP server conformance
         shell: bash
         run: |
