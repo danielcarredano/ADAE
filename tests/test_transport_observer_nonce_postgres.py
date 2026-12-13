@@ -72,14 +72,22 @@ def _seed_policy(tenant_id: str, *, target: str, epoch: int, digest: str, parent
         )
 
 
-async def _register_observer(ledger: PostgresLedger, tenant: str, kid: str, public: bytes) -> str:
+async def _register_observer(
+    ledger: PostgresLedger,
+    tenant: str,
+    kid: str,
+    public: bytes,
+    *,
+    not_after: datetime | None = None,
+) -> str:
+    now = datetime.now(UTC)
     key = TrustedTransportObserverKey(
         kid=kid,
         tenant_id=tenant,
         algorithm="ML-DSA-65",
         public_key_bytes=public,
-        not_before=datetime.now(UTC) - timedelta(minutes=1),
-        not_after=datetime.now(UTC) + timedelta(days=1),
+        not_before=now - timedelta(minutes=1),
+        not_after=not_after or now + timedelta(days=1),
     )
     await ledger.register_transport_observer_key(tenant_id=tenant, trusted_key=key)
     return hashlib.sha256(public).hexdigest()
@@ -295,15 +303,12 @@ def test_observer_key_expiring_while_nonce_rpc_waits_for_policy_lock_is_rejected
         await ledger.open()
         try:
             observer_hash = await _register_observer(
-                ledger, tenant, "observer-expiry-race", public_key
+                ledger,
+                tenant,
+                "observer-expiry-race",
+                public_key,
+                not_after=datetime.now(UTC) + timedelta(seconds=1),
             )
-            with psycopg.connect(DSN) as conn:
-                conn.execute(
-                    """UPDATE public.ada_transport_observer_trust_keys
-                          SET not_after=clock_timestamp() + interval '1 second'
-                        WHERE tenant_id=%s::uuid AND observer_kid=%s""",
-                    (tenant, "observer-expiry-race"),
-                )
 
             expires_at = datetime.now(UTC) + timedelta(seconds=12)
             async with asyncio.timeout(8):
