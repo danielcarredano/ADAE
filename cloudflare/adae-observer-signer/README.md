@@ -104,18 +104,26 @@ npm ci
 npm test
 ```
 
-`npm test` runs the Node.js unit tests and the Cloudflare Workers Vitest suite.
-The latter runs inside the local `workerd` runtime with
-`webcrypto_modern_algorithms` enabled. It exercises ML-DSA-65 support, signing
-and verification, tamper rejection, `timingSafeEqual`, non-extractable
-sign-only private keys, AKP JWK import/export, public-key bootstrap, and
-fail-closed rejection of extractable private keys.
+`npm test` runs the Node.js unit tests, the Cloudflare Workers Vitest suite,
+and a cross-language Go verifier check. The Workers suite runs inside the
+local `workerd` runtime with `webcrypto_modern_algorithms` enabled. It exercises
+ML-DSA-65 support, signing and verification, tamper rejection,
+`timingSafeEqual`, non-extractable sign-only private keys, AKP JWK import/export,
+public-key bootstrap, and fail-closed rejection of extractable private keys.
 
-These local runtime tests use ephemeral test keys. They do not exercise a
-Cloudflare-deployed `secret_key` binding, Access service-token enforcement, or
-live Go-to-Worker interoperability. Those remain separate staging gates; a
-passing local workerd run must not be described as a live Cloudflare signing
-result.
+The cross-language check generates an ephemeral ML-DSA-65 key in `workerd`,
+asks the Worker handler to sign a short raw message, then passes only the public
+key, message and signature through a mode-0600 temporary file to ADAE's Go
+`filippo.io/mldsa` verifier. Go must accept the original signature and reject a
+tampered message. The private key is never exported or written to disk.
+
+These local runtime tests use ephemeral test keys. The cross-language check
+proves workerd-to-Go signature-format interoperability for an ephemeral test
+key; it does not exercise a Cloudflare-deployed `secret_key` binding, Access
+service-token enforcement, the Go proxy's HTTPS/Access transport path against
+the hosted Worker, or live key rotation. Those remain separate staging gates;
+a passing local workerd run must not be described as a live Cloudflare
+service-binding or hosted-signing result.
 
 ## Deployment gates
 
