@@ -19,6 +19,8 @@ import (
 
 const cloudflareTestKID = "adae-observer-cloudflare-test"
 const cloudflareTestToken = "tttttttttttttttttttttttttttttttttttttttttttttttt"
+const cloudflareTestAccessClientID = "adae-cloudflare-access-client-id"
+const cloudflareTestAccessClientSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
@@ -28,6 +30,12 @@ func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *tes
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+cloudflareTestToken {
 			t.Errorf("request auth header mismatch: %q", r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("CF-Access-Client-Id") != cloudflareTestAccessClientID {
+			t.Error("Cloudflare Access client ID header missing or incorrect")
+		}
+		if r.Header.Get("CF-Access-Client-Secret") != cloudflareTestAccessClientSecret {
+			t.Error("Cloudflare Access client secret header missing or incorrect")
 		}
 		switch r.URL.Path {
 		case "/v1/public-key":
@@ -66,6 +74,7 @@ func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *tes
 
 	signer, err := newCloudflareWorkerObserverSigner(
 		context.Background(), server.Client(), server.URL, cloudflareTestToken,
+		cloudflareTestAccessClientID, cloudflareTestAccessClientSecret,
 		cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 	)
 	if err != nil {
@@ -99,6 +108,7 @@ func TestCloudflareWorkerObserverSignerRejectsMismatchedPublicKeyAtBootstrap(t *
 	defer server.Close()
 	_, err = newCloudflareWorkerObserverSigner(
 		context.Background(), server.Client(), server.URL, cloudflareTestToken,
+		cloudflareTestAccessClientID, cloudflareTestAccessClientSecret,
 		cloudflareTestKID, "ML-DSA-65", expected.PublicKey(),
 	)
 	if err == nil || !strings.Contains(err.Error(), "differs from the independently pinned") {
@@ -121,6 +131,7 @@ func TestCloudflareWorkerObserverSignerRejectsKeyIDOrAlgorithmSubstitution(t *te
 		}))
 		_, err := newCloudflareWorkerObserverSigner(
 			context.Background(), server.Client(), server.URL, cloudflareTestToken,
+			cloudflareTestAccessClientID, cloudflareTestAccessClientSecret,
 			cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 		)
 		server.Close()
@@ -181,6 +192,7 @@ func TestCloudflareWorkerObserverSignerRejectsInvalidOptionsAndOversizeMessagesB
 	defer server.Close()
 	signer, err := newCloudflareWorkerObserverSigner(
 		context.Background(), server.Client(), server.URL, cloudflareTestToken,
+		cloudflareTestAccessClientID, cloudflareTestAccessClientSecret,
 		cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 	)
 	if err != nil {
@@ -211,5 +223,43 @@ func TestValidateCloudflareWorkerURLRequiresSecureOrigin(t *testing.T) {
 	}
 	if err := validateCloudflareWorkerURL("https://adae-observer-signer.example.workers.dev"); err != nil {
 		t.Fatalf("valid HTTPS Worker origin rejected: %v", err)
+	}
+}
+
+func TestCloudflareWorkerObserverSignerRejectsInvalidAccessCredentialsBeforeIO(t *testing.T) {
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+	}))
+	defer server.Close()
+
+	for _, credentials := range []struct {
+		name         string
+		clientID     string
+		clientSecret string
+	}{
+		{name: "missing client ID", clientSecret: cloudflareTestAccessClientSecret},
+		{name: "missing client secret", clientID: cloudflareTestAccessClientID},
+		{name: "short client secret", clientID: cloudflareTestAccessClientID, clientSecret: "too-short"},
+		{name: "header injection in client ID", clientID: "bad\r\nheader", clientSecret: cloudflareTestAccessClientSecret},
+		{name: "whitespace in client secret", clientID: cloudflareTestAccessClientID, clientSecret: "bad secret value"},
+	} {
+		t.Run(credentials.name, func(t *testing.T) {
+			_, err := newCloudflareWorkerObserverSigner(
+				context.Background(), server.Client(), server.URL, cloudflareTestToken,
+				credentials.clientID, credentials.clientSecret,
+				cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
+			)
+			if err == nil {
+				t.Fatal("invalid Cloudflare Access credentials were accepted")
+			}
+		})
+	}
+	if requests != 0 {
+		t.Fatalf("invalid Access credentials triggered %d network requests", requests)
 	}
 }
