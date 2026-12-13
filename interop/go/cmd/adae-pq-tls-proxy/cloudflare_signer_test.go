@@ -22,7 +22,9 @@ const cloudflareTestToken = "tttttttttttttttttttttttttttttttttttttttttttttttt"
 
 func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+cloudflareTestToken {
 			t.Errorf("request auth header mismatch: %q", r.Header.Get("Authorization"))
@@ -41,9 +43,17 @@ func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *tes
 				t.Errorf("signing identity headers missing")
 			}
 			message, readErr := io.ReadAll(io.LimitReader(r.Body, cloudflareObserverMaxRawMessageSize+1))
-			if readErr != nil { t.Errorf("read signing message: %v", readErr); w.WriteHeader(http.StatusBadRequest); return }
+			if readErr != nil {
+				t.Errorf("read signing message: %v", readErr)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			signature, signErr := privateKey.Sign(rand.Reader, message, &mldsa.Options{})
-			if signErr != nil { t.Errorf("test ML-DSA signing: %v", signErr); w.WriteHeader(http.StatusInternalServerError); return }
+			if signErr != nil {
+				t.Errorf("test ML-DSA signing: %v", signErr)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(cloudflareSignatureResponse{
 				KeyID: cloudflareTestKID, Algorithm: "ML-DSA-65",
 				Signature: base64.RawURLEncoding.EncodeToString(signature),
@@ -58,10 +68,14 @@ func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *tes
 		context.Background(), server.Client(), server.URL, cloudflareTestToken,
 		cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 	)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	message := []byte("compact-jws-protected.payload")
 	signature, err := signer.Sign(rand.Reader, message, &mldsa.Options{})
-	if err != nil { t.Fatalf("Cloudflare Worker signer rejected a valid signature: %v", err) }
+	if err != nil {
+		t.Fatalf("Cloudflare Worker signer rejected a valid signature: %v", err)
+	}
 	if err := mldsa.Verify(privateKey.PublicKey(), message, signature, &mldsa.Options{}); err != nil {
 		t.Fatalf("returned signature did not verify: %v", err)
 	}
@@ -69,9 +83,13 @@ func TestCloudflareWorkerObserverSignerUsesRawMessageAndVerifiesSignature(t *tes
 
 func TestCloudflareWorkerObserverSignerRejectsMismatchedPublicKeyAtBootstrap(t *testing.T) {
 	expected, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	other, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(cloudflarePublicKeyResponse{
 			KeyID: cloudflareTestKID, Algorithm: "ML-DSA-65",
@@ -90,7 +108,9 @@ func TestCloudflareWorkerObserverSignerRejectsMismatchedPublicKeyAtBootstrap(t *
 
 func TestCloudflareWorkerObserverSignerRejectsKeyIDOrAlgorithmSubstitution(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, result := range []cloudflarePublicKeyResponse{
 		{KeyID: "different-kid", Algorithm: "ML-DSA-65", PublicKey: base64.RawURLEncoding.EncodeToString(privateKey.PublicKey().Bytes())},
 		{KeyID: cloudflareTestKID, Algorithm: "ML-DSA-44", PublicKey: base64.RawURLEncoding.EncodeToString(privateKey.PublicKey().Bytes())},
@@ -104,13 +124,17 @@ func TestCloudflareWorkerObserverSignerRejectsKeyIDOrAlgorithmSubstitution(t *te
 			cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 		)
 		server.Close()
-		if err == nil { t.Fatalf("substituted Worker metadata was accepted: %+v", response) }
+		if err == nil {
+			t.Fatalf("substituted Worker metadata was accepted: %+v", response)
+		}
 	}
 }
 
 func TestCloudflareWorkerObserverSignerRejectsBadSignatureAndMetadata(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, result := range []cloudflareSignatureResponse{
 		{KeyID: "wrong-kid", Algorithm: "ML-DSA-65", Signature: base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x41}, mldsa.MLDSA65SignatureSize))},
 		{KeyID: cloudflareTestKID, Algorithm: "ML-DSA-44", Signature: base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x41}, mldsa.MLDSA65SignatureSize))},
@@ -121,7 +145,10 @@ func TestCloudflareWorkerObserverSignerRejectsBadSignatureAndMetadata(t *testing
 			_ = json.NewEncoder(w).Encode(response)
 		}))
 		baseURL, err := url.Parse(server.URL)
-		if err != nil { server.Close(); t.Fatal(err) }
+		if err != nil {
+			server.Close()
+			t.Fatal(err)
+		}
 		signer := &cloudflareWorkerObserverSigner{
 			ctx: context.Background(), client: server.Client(), baseURL: baseURL,
 			token: cloudflareTestToken, keyID: cloudflareTestKID,
@@ -129,13 +156,17 @@ func TestCloudflareWorkerObserverSignerRejectsBadSignatureAndMetadata(t *testing
 		}
 		_, signErr := signer.Sign(rand.Reader, []byte("test message"), &mldsa.Options{})
 		server.Close()
-		if signErr == nil { t.Fatalf("invalid Worker signature response was accepted: %+v", response) }
+		if signErr == nil {
+			t.Fatalf("invalid Worker signature response was accepted: %+v", response)
+		}
 	}
 }
 
 func TestCloudflareWorkerObserverSignerRejectsInvalidOptionsAndOversizeMessagesBeforeIO(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	signRequests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/public-key" {
@@ -152,14 +183,18 @@ func TestCloudflareWorkerObserverSignerRejectsInvalidOptionsAndOversizeMessagesB
 		context.Background(), server.Client(), server.URL, cloudflareTestToken,
 		cloudflareTestKID, "ML-DSA-65", privateKey.PublicKey(),
 	)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := signer.Sign(rand.Reader, []byte("test"), crypto.SHA256); err == nil {
 		t.Fatal("non-ML-DSA signer options were accepted")
 	}
 	if _, err := signer.Sign(rand.Reader, bytes.Repeat([]byte{0x41}, cloudflareObserverMaxRawMessageSize+1), &mldsa.Options{}); err == nil {
 		t.Fatal("oversized signing message was accepted")
 	}
-	if signRequests != 0 { t.Fatalf("invalid signing inputs made %d remote requests", signRequests) }
+	if signRequests != 0 {
+		t.Fatalf("invalid signing inputs made %d remote requests", signRequests)
+	}
 }
 
 func TestValidateCloudflareWorkerURLRequiresSecureOrigin(t *testing.T) {

@@ -16,6 +16,7 @@ or deploy the Worker.
 - A `secret_text` binding named `OBSERVER_PROXY_TOKEN` containing a
   randomly generated high-entropy bearer token of at least 32 bytes.
 - Non-secret variables `OBSERVER_KEY_ID` and `OBSERVER_ALGORITHM`.
+- Worker version metadata must include `compatibility_flags: ["webcrypto_modern_algorithms"]`; do not omit this opt-in.
 
 The private JWK uses the RFC 9964 seed form. Its `kty` is `AKP`, `alg`
 matches the ML-DSA parameter set, `pub` is the base64url public key, and
@@ -41,8 +42,9 @@ Example binding metadata (placeholders only; not a deployable key):
 }
 ```
 
-The Worker checks the bound key's runtime type, algorithm, non-extractability and
-sign-only usage before serving either endpoint. The public endpoint derives a
+The Worker checks runtime support for the selected ML-DSA algorithm and the
+bound key's type, algorithm, non-extractability and sign-only usage before
+serving either endpoint. The public endpoint derives a
 verification key using `crypto.subtle.getPublicKey()`, exports only its public
 AKP JWK, and refuses a JWK containing `priv`. The signing endpoint accepts raw
 ML-DSA input bytes only, caps messages at 4096 bytes, and signs using Web Crypto

@@ -23,6 +23,11 @@ function validKeyId(value) {
 function getSigningKey(env) {
   const key = env.OBSERVER_SIGNING_KEY;
   const algorithm = env.OBSERVER_ALGORITHM;
+  if (typeof SubtleCrypto === "undefined" ||
+      typeof SubtleCrypto.supports !== "function" ||
+      !SubtleCrypto.supports("sign", algorithm)) {
+    throw new Error("the configured Workers runtime does not support the selected ML-DSA signing algorithm");
+  }
   if (!key || typeof key !== "object" ||
       key.type !== "private" ||
       key.extractable !== false ||
@@ -49,6 +54,9 @@ async function authenticated(request, env) {
     return false;
   }
   const supplied = header.slice(7);
+  if (supplied.length !== env.OBSERVER_PROXY_TOKEN.length) {
+    return false;
+  }
   const [expectedDigest, suppliedDigest] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(env.OBSERVER_PROXY_TOKEN)),
     crypto.subtle.digest("SHA-256", encoder.encode(supplied)),

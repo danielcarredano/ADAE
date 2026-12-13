@@ -58,12 +58,12 @@ type proxyConfig struct {
 	ObserverKeyAlgorithm        string `json:"observer_key_algorithm"`
 	ObserverSignerType          string `json:"observer_signer_type"`
 	ObserverCloudflareWorkerURL string `json:"observer_cloudflare_worker_url"`
-	ObserverCloudflareTokenFile  string `json:"observer_cloudflare_token_file"`
-	ObserverCloudflareTokenFD    int    `json:"observer_cloudflare_token_fd"`
-	ObserverPublicKeyFile        string `json:"observer_public_key_file"`
-	ObserverPublicKeyFD          int    `json:"observer_public_key_fd"`
-	ObserverPrivateKeyFile       string `json:"observer_private_key_file"`
-	ObserverPrivateKeyFD         int    `json:"observer_private_key_fd"`
+	ObserverCloudflareTokenFile string `json:"observer_cloudflare_token_file"`
+	ObserverCloudflareTokenFD   int    `json:"observer_cloudflare_token_fd"`
+	ObserverPublicKeyFile       string `json:"observer_public_key_file"`
+	ObserverPublicKeyFD         int    `json:"observer_public_key_fd"`
+	ObserverPrivateKeyFile      string `json:"observer_private_key_file"`
+	ObserverPrivateKeyFD        int    `json:"observer_private_key_fd"`
 	EdgeAuthorizationSecretFile string `json:"edge_authorization_secret_file"`
 	EdgeAuthorizationSecretFD   int    `json:"edge_authorization_secret_fd"`
 	PeerCRLSource               string `json:"peer_crl_source"`
