@@ -292,6 +292,22 @@ BEGIN
       USING ERRCODE='28000';
   END IF;
 
+  -- The advisory and row locks above can block. Re-sample the wall clock
+  -- only after they are held so an observer or policy key that expires while
+  -- this RPC waits cannot authorize a later admission using a stale timestamp.
+  db_now := clock_timestamp();
+  IF p_expires_at <= db_now
+     OR p_expires_at > db_now + interval '30 seconds'
+     OR (observer_key.not_before IS NOT NULL AND observer_key.not_before > db_now)
+     OR (observer_key.not_after IS NOT NULL AND observer_key.not_after <= db_now)
+     OR current_policy.not_before > db_now
+     OR current_policy.expires_at <= db_now
+     OR (policy_signing_key.not_before IS NOT NULL AND policy_signing_key.not_before > db_now)
+     OR (policy_signing_key.not_after IS NOT NULL AND policy_signing_key.not_after <= db_now) THEN
+    RAISE EXCEPTION 'transport observer key, policy or proof expired before nonce admission'
+      USING ERRCODE='28000';
+  END IF;
+
   -- Bounded opportunistic cleanup avoids unbounded work on the request path.
   WITH expired AS (
     SELECT ctid
@@ -311,6 +327,24 @@ BEGIN
   VALUES (p_tenant_id,p_observer_kid,p_nonce,p_expires_at)
   ON CONFLICT (tenant_id,observer_kid,nonce) DO NOTHING
   RETURNING nonce INTO inserted_nonce;
+
+  -- INSERT ... ON CONFLICT may itself wait for another transaction. If
+  -- this request inserted the nonce, check the time bounds again after that
+  -- wait; raising rolls the insertion back if any key or proof expired.
+  IF inserted_nonce IS NOT NULL THEN
+    db_now := clock_timestamp();
+    IF p_expires_at <= db_now
+       OR p_expires_at > db_now + interval '30 seconds'
+       OR (observer_key.not_before IS NOT NULL AND observer_key.not_before > db_now)
+       OR (observer_key.not_after IS NOT NULL AND observer_key.not_after <= db_now)
+       OR current_policy.not_before > db_now
+       OR current_policy.expires_at <= db_now
+       OR (policy_signing_key.not_before IS NOT NULL AND policy_signing_key.not_before > db_now)
+       OR (policy_signing_key.not_after IS NOT NULL AND policy_signing_key.not_after <= db_now) THEN
+      RAISE EXCEPTION 'transport observer key, policy or proof expired before nonce commit'
+        USING ERRCODE='28000';
+    END IF;
+  END IF;
 
   RETURN inserted_nonce IS NOT NULL;
 END

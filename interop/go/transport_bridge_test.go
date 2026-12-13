@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -16,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,6 +131,85 @@ func TestPQTLSObservationMiddlewareRejectsUnboundRequestTrailers(t *testing.T) {
 	middleware.ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest || upstreamCalls != 0 {
 		t.Fatalf("unbound HTTP trailers were not rejected: status=%d upstream_calls=%d", response.Code, upstreamCalls)
+	}
+}
+
+func TestPQTLSObservationMiddlewareRejectsUndeclaredChunkedTrailerOnWire(t *testing.T) {
+	policy := liveCryptoPolicyForTest(t)
+	targetSPIFFEID := policy.PolicySnapshot().TargetSPIFFEID
+	certificate, roots := makeCryptoPolicyTLSServerCertificate(t, targetSPIFFEID)
+	var upstreamCalls atomic.Int32
+	middleware, err := PQTLSObservationMiddleware(
+		policy,
+		[]byte(strings.Repeat("w", 48)),
+		"spiffe://example.org/ns/prod/sa/adae-pq-proxy",
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }),
+		1024,
+		time.Second,
+		"observer-test-key",
+		newTestObserverKey(t),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{
+		Handler:           middleware,
+		ConnContext:       PQTLSConnContext,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	serveResult := make(chan error, 1)
+	go func() {
+		serveResult <- server.Serve(tls.NewListener(listener, &tls.Config{
+			Certificates:           []tls.Certificate{certificate},
+			ClientAuth:             tls.RequireAndVerifyClientCert,
+			ClientCAs:              roots,
+			MinVersion:             tls.VersionTLS13,
+			MaxVersion:             tls.VersionTLS13,
+			CurvePreferences:       []tls.CurveID{tls.X25519MLKEM768},
+			SessionTicketsDisabled: true,
+		}))
+	}()
+	defer func() {
+		_ = server.Close()
+		if err := <-serveResult; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("HTTP proxy server returned error: %v", err)
+		}
+	}()
+
+	client, err := tls.Dial("tcp", listener.Addr().String(), &tls.Config{
+		RootCAs:          roots,
+		ServerName:       "server.example.org",
+		Certificates:     []tls.Certificate{certificate},
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	})
+	if err != nil {
+		t.Fatalf("open authenticated hybrid TLS connection: %v", err)
+	}
+	defer client.Close()
+	// Deliberately omit the Trailer declaration. Go's HTTP server adds this
+	// field to r.Trailer only after the chunked body is fully consumed.
+	wireRequest := "POST /mcp HTTP/1.1\r\n" +
+		"Host: adae.example\r\n" +
+		"Transfer-Encoding: chunked\r\n" +
+		"Connection: close\r\n\r\n" +
+		"2\r\n{}\r\n" +
+		"0\r\n" +
+		"X-Request-Context: unbound\r\n\r\n"
+	if _, err := io.WriteString(client, wireRequest); err != nil {
+		t.Fatalf("write chunked request with undeclared trailer: %v", err)
+	}
+	response, err := http.ReadResponse(bufio.NewReader(client), &http.Request{Method: http.MethodPost})
+	if err != nil {
+		t.Fatalf("read proxy response: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest || upstreamCalls.Load() != 0 {
+		t.Fatalf("undeclared trailer reached the upstream: status=%d upstream_calls=%d", response.StatusCode, upstreamCalls.Load())
 	}
 }
 

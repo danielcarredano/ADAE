@@ -135,6 +135,13 @@ func PQTLSObservationMiddleware(
 			http.Error(w, "request body rejected", status)
 			return
 		}
+		// net/http parses chunked trailers only when the body reaches EOF. The
+		// pre-read check above catches declared trailers; this second check also
+		// rejects undeclared trailers before any request is signed and forwarded.
+		if len(r.Trailer) != 0 {
+			http.Error(w, "HTTP request trailers are not supported by the PQ TLS transport bridge", http.StatusBadRequest)
+			return
+		}
 		contentTypes := r.Header.Values("Content-Type")
 		if len(contentTypes) > 1 {
 			http.Error(w, "multiple content-type values are not supported", http.StatusBadRequest)

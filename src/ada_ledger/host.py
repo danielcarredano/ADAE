@@ -582,11 +582,23 @@ class ManagedRuntimeASGI:
                     if (
                         self._pq_tls_observation_verifier is not None
                         and self._pq_tls_observation_verifier.requires_persistent_replay
-                        and not callable(getattr(runtime_ledger, "consume_transport_observer_nonce", None))
                     ):
-                        raise HostStartupError(
-                            "signed PQ TLS observation mode requires the durable PostgreSQL observer nonce RPC"
-                        )
+                        nonce_consumer = getattr(runtime_ledger, "consume_transport_observer_nonce", None)
+                        nonce_rpc_probe = getattr(runtime_ledger, "transport_observer_nonce_rpc_ready", None)
+                        if not callable(nonce_consumer) or not callable(nonce_rpc_probe):
+                            raise HostStartupError(
+                                "signed PQ TLS observation mode requires the deployed PostgreSQL observer nonce RPC"
+                            )
+                        try:
+                            nonce_rpc_ready = await nonce_rpc_probe()
+                        except Exception as exc:  # noqa: BLE001 - protected requests require an operational replay store
+                            raise HostStartupError(
+                                "signed PQ TLS observer nonce RPC readiness check failed"
+                            ) from exc
+                        if nonce_rpc_ready is not True:
+                            raise HostStartupError(
+                                "signed PQ TLS observation mode requires the deployed observer nonce RPC and EXECUTE permission"
+                            )
                     if self._require_connection_revocation_guard:
                         required_ledger_methods = (
                             "get_effective_revoked_subjects",

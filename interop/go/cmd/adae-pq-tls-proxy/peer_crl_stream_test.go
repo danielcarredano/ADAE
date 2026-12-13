@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc"
 )
 
@@ -21,6 +24,11 @@ func (server *fakeWorkloadAPIBundleServer) FetchX509Bundles(
 	_ *workload.X509BundlesRequest,
 	stream grpc.ServerStreamingServer[workload.X509BundlesResponse],
 ) error {
+	incoming, ok := metadata.FromIncomingContext(stream.Context())
+	values := incoming.Get("workload.spiffe.io")
+	if !ok || len(values) != 1 || values[0] != "true" {
+		return status.Error(codes.PermissionDenied, "missing required workload.spiffe.io metadata")
+	}
 	if err := stream.Send(&workload.X509BundlesResponse{Crl: server.initialCRLs}); err != nil {
 		return err
 	}

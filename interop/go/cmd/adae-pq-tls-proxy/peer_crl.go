@@ -26,6 +26,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 )
 
 const (
@@ -519,13 +520,14 @@ func startWorkloadAPICRLStream(ctx context.Context, socketPath string, initialTi
 		return nil, nil, fmt.Errorf("create SPIFFE Workload API CRL client: %w", err)
 	}
 	cache := newPeerCRLCache()
+	workloadCtx := metadata.AppendToOutgoingContext(streamCtx, "workload.spiffe.io", "true")
 	ready := make(chan error, 1)
 	go func() {
 		firstResponse := false
 		backoff := 250 * time.Millisecond
 		client := workload.NewSpiffeWorkloadAPIClient(conn)
 		for streamCtx.Err() == nil {
-			stream, streamErr := client.FetchX509Bundles(streamCtx, &workload.X509BundlesRequest{})
+			stream, streamErr := client.FetchX509Bundles(workloadCtx, &workload.X509BundlesRequest{})
 			if streamErr != nil {
 				cache.setUnavailable(fmt.Errorf("open SPIFFE Workload API CRL stream: %w", streamErr))
 				if !firstResponse {

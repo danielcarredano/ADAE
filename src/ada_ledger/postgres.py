@@ -172,6 +172,31 @@ class PostgresLedger:
         except (PsycopgError, PoolTimeout, TimeoutError, OSError):
             return False
 
+    async def transport_observer_nonce_rpc_ready(self) -> bool:
+        """Check that the deployed nonce RPC exists and the active DB role can execute it."""
+        from psycopg import Error as PsycopgError
+        from psycopg_pool import PoolTimeout
+
+        signature = (
+            "public.ada_transport_observer_consume_nonce_v1("
+            "uuid,text,text,text,bigint,text,text,text,bytea,text,timestamptz)"
+        )
+        try:
+            async with self._pool.connection() as conn:
+                cursor = await conn.execute(
+                    """SELECT COALESCE(
+                               routine.signature IS NOT NULL
+                               AND has_function_privilege(current_user, routine.signature, 'EXECUTE'),
+                               false
+                           )
+                         FROM (SELECT to_regprocedure(%s) AS signature) AS routine""",
+                    (signature,),
+                )
+                row = await cursor.fetchone()
+            return bool(row and row[0] is True)
+        except (PsycopgError, PoolTimeout, TimeoutError, OSError):
+            return False
+
     async def assert_runtime_schema_ready(self, *, require_tls: bool = True) -> dict[str, Any]:
         """Fail startup unless the PostgreSQL v4 schema, signer, TLS and RPC ACLs are ready."""
         async with self._pool.connection() as conn:
