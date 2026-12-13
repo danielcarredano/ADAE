@@ -124,7 +124,7 @@ async function publicKeyResponse(env, key) {
       jwk.alg !== env.OBSERVER_ALGORITHM ||
       typeof jwk.pub !== "string" ||
       jwk.pub.length === 0 ||
-      Object.prototype.hasOwnProperty.call(jwk, "priv")) {
+      jwk.priv !== undefined) {
     throw new Error("derived observer public key is not a valid public AKP JWK");
   }
   return response(200, {
