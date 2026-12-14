@@ -32,14 +32,17 @@ if [[ "$is_admin" != "true" ]]; then
 fi
 
 # Native required approvals count only reviewers with repository write access.
-# A personal repository cannot grant review approval without also granting the
-# contents:write capability used to create Releases. Require exactly one
-# explicitly designated, trusted, non-owner Write reviewer; deny all other
-# non-owner writers and every non-owner admin/maintain role. The reviewer can
-# still publish a Release from an existing tag, so artifacts remain unofficial
-# until all signatures/attestations verify and this residual privilege is
-# accepted by the owner. Strict publisher separation needs a different review
-# gate or repository permission model; GitHub does not provide it here.
+# GitHub's standard organization roles also couple these capabilities: Write,
+# Maintain, and Admin can approve required reviews and create/edit releases;
+# Read, Triage, and Moderate cannot approve required reviews. Enterprise Cloud
+# custom repository roles inherit one of those roles and do not expose approval
+# as a separate add-on permission. Moving this repo to an organization alone
+# therefore does not remove the trade-off. Require exactly one explicitly
+# designated, trusted, non-owner Write reviewer; deny all other non-owner
+# writers and every non-owner admin/maintain role. The reviewer can still
+# publish a Release from an existing tag, so this residual privilege must be
+# knowingly accepted by the owner. Strict publisher separation needs a
+# separately designed review/approval architecture.
 independent_reviewer="$(printenv ADAE_INDEPENDENT_REVIEWER_LOGIN || true)"
 if [[ ! "$independent_reviewer" =~ ^[A-Za-z0-9-]{1,39}$ || "$independent_reviewer" == "danielcarredano" ]]; then
   echo "Set ADAE_INDEPENDENT_REVIEWER_LOGIN to the designated independent GitHub reviewer (not the repository owner)" >&2
