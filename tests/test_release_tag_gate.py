@@ -339,11 +339,11 @@ def test_release_guide_signing_command_has_one_line_continuation() -> None:
 
 def test_release_guide_configures_identity_before_pushing_tag() -> None:
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
-    local_tag = guide.index("git tag -s v0.21.2a1")
+    local_tag = guide.index("git tag -s v0.22")
     expected_identity = guide.index("ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY")
-    inspection = guide.index("scripts/inspect_release_tag_identity.sh v0.21.2a1")
+    inspection = guide.index("scripts/inspect_release_tag_identity.sh v0.22")
     action_identity = guide.index("ADAE_RELEASE_SIGNING_IDENTITY to that exact value")
-    tag_push = guide.index("git push origin refs/tags/v0.21.2a1")
+    tag_push = guide.index("git push origin refs/tags/v0.22")
     assert expected_identity < local_tag < inspection < action_identity < tag_push
 
 
@@ -431,10 +431,10 @@ def test_release_guide_rechecks_main_and_aborts_if_either_fetch_fails() -> None:
     fetch = "git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main"
     assert guide.count(f"if ! {fetch}; then") == 2
     first_fetch = guide.index(f"if ! {fetch}; then")
-    local_tag = guide.index("git tag -s v0.21.2a1")
+    local_tag = guide.index("git tag -s v0.22")
     second_fetch = guide.rindex(f"if ! {fetch}; then")
-    tag_compare = guide.index("refs/tags/v0.21.2a1^{commit}")
-    push = guide.index("git push origin refs/tags/v0.21.2a1")
+    tag_compare = guide.index("refs/tags/v0.22^{commit}")
+    push = guide.index("git push origin refs/tags/v0.22")
     assert first_fetch < local_tag < identity_setup < second_fetch < tag_compare < push
     assert guide.count("Could not refresh origin/main; aborting") == 2
 
