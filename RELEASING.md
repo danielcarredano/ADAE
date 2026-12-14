@@ -39,7 +39,7 @@ Because the version-tag ruleset prevents deleting or rewriting a created `v*` re
    Before inspecting the new tag, set ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY to the exact identity already verified on your GitHub account (do not derive trust from the tag being inspected). Set ADAE_EXPECTED_RELEASE_SIGNING_OIDC_ISSUER to https://github.com/login/oauth. Keep the identity value in your local shell; do not commit it to the repository.
    ADAE uses Git SHA-256 object IDs. The release verifier builds gitsign with the `sha256` build tag and temporarily hides `extensions.objectformat` only while go-git v5 reads the repository; an exit trap restores the setting. Verification rejects a repository that is not configured for SHA-256.
 
-3. Confirm that the tag matches the version in `pyproject.toml`. For the 0.21.2 alpha candidate, create the signed tag locally but do not push it yet:
+3. Confirm that the tag matches the version in `pyproject.toml`. For the v0.22 release candidate, create the signed tag locally but do not push it yet:
 
    ```bash
    if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
@@ -47,13 +47,13 @@ Because the version-tag ruleset prevents deleting or rewriting a created `v*` re
      exit 1
    fi
    GITSIGN_CONNECTOR_ID=https://github.com/login/oauth \
-     git tag -s v0.21.2a1 refs/remotes/origin/main -m "ADAE 0.21.2 alpha 1"
+     git tag -s v0.22 refs/remotes/origin/main -m "ADAE 0.22"
    ```
 
 4. Discover the signing-certificate identity locally before the tag is pushed. Run the inspection helper, which clones the repository into a disposable SHA-256 copy and changes only that copy while gitsign verifies:
 
    ```bash
-   scripts/inspect_release_tag_identity.sh v0.21.2a1
+   scripts/inspect_release_tag_identity.sh v0.22
    ```
 
    The helper verifies the exact ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY supplied independently and the certificate issuer https://github.com/login/oauth; it refuses an empty or wildcard identity. It also rejects nested annotated tags and requires the tag object to target a commit directly. Gitsign obtains its OIDC token from the Sigstore Dex issuer https://oauth2.sigstore.dev/auth, while Fulcio records the selected GitHub connector (https://github.com/login/oauth) as the certificate issuer. After confirming the output matches the identity you independently selected, set the repository Actions variable ADAE_RELEASE_SIGNING_IDENTITY to that exact value and ADAE_RELEASE_SIGNING_OIDC_ISSUER to https://github.com/login/oauth. The certificate and signature evidence are recorded in the public transparency log and may expose your signing identity.
@@ -65,13 +65,13 @@ Because the version-tag ruleset prevents deleting or rewriting a created `v*` re
      echo "Could not refresh origin/main; aborting tag push" >&2
      exit 1
    fi
-   tag_commit="$(git rev-parse --verify "refs/tags/v0.21.2a1^{commit}")"
+   tag_commit="$(git rev-parse --verify "refs/tags/v0.22^{commit}")"
    main_commit="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"
    if [ "$tag_commit" != "$main_commit" ]; then
      echo "main advanced; do not push this release tag" >&2
      exit 1
    fi
-   git push origin refs/tags/v0.21.2a1
+   git push origin refs/tags/v0.22
    ```
 
    The verifier fetches `origin/main` only after Gitsign validates the signature, then compares the tag with that freshly fetched tip. The publication job fetches and compares `main` again immediately before release creation, so merges during build, attestation, or signing cause publication to stop. As with any remote ref check, the comparison defines a freshness cutoff; a later merge does not retroactively change the check that passed. The `ADAE Release Tag Creation` ruleset restricts version-tag creation to the repository owner; the separate `ADAE Release Tags` ruleset has no bypass actors and prevents updates, non-fast-forward changes, and deletion. Enable immutable releases before publishing. GitHub does not display gitsign X.509 tag signatures as its native GPG/SSH “Verified” badge; use `gitsign verify-tag`. Prereleases do not replace the latest stable release. Never rewrite a published tag; use a new version for corrections.
