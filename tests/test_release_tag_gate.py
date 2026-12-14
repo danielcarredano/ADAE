@@ -239,6 +239,11 @@ exec "$REAL_GIT" "$@"
     assert stale_main.returncode != 0
     assert "latest origin/main tip" in stale_main.stderr
 
+    # Restore a fresh main baseline so the following cases exercise signature
+    # rejection, not the stale-main guard above.
+    fetch_main_file.write_text(first_commit + "\n", encoding="utf-8")
+    _git(repo, "update-ref", "refs/remotes/origin/main", first_commit, env=base_env)
+
     # Unsigned annotated tags must not pass the verifier.
     _git(repo, "tag", "-a", "v-unsigned", "-m", "unsigned", env=base_env)
     unsigned = _run("sh", str(SCRIPT), "v-unsigned", cwd=repo, env=verify_env)
