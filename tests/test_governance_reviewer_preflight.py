@@ -44,7 +44,7 @@ def _run_preflight(tmp_path: Path, case: str) -> subprocess.CompletedProcess[str
     _git(work, "config", "user.name", "ADAE test")
     _git(work, "config", "user.email", "test@example.invalid")
     (work / "README.md").write_text("test fixture\n", encoding="utf-8")
-    _git(work, "add", "README.md")
+    _git(work, "add", "README.md", ".github/rulesets")
     _git(work, "commit", "-m", "fixture")
     _git(work, "remote", "add", "origin", str(remote))
     _git(work, "push", "-u", "origin", "main")
