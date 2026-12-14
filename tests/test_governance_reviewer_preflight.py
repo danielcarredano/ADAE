@@ -59,10 +59,15 @@ set -eu
 if [[ "$1" == "auth" && "$2" == "status" ]]; then exit 0; fi
 if [[ "$1" == "api" ]]; then
   shift
+  previous=""
   for arg in "$@"; do
+    if [[ "$previous" == "--method" && "$arg" =~ ^(PUT|POST|PATCH|DELETE)$ ]]; then
+      echo "$arg" >>"$ADAE_MUTATION_LOG"
+    fi
     case "$arg" in
-      --method=PUT|--method=POST|--method=PATCH) echo "$arg" >>"$ADAE_MUTATION_LOG" ;;
+      --method=PUT|--method=POST|--method=PATCH|--method=DELETE) echo "$arg" >>"$ADAE_MUTATION_LOG" ;;
     esac
+    previous="$arg"
   done
   if [[ "$1" == "repos/danielcarredano/ADAE" ]]; then
     printf 'true\\n'
