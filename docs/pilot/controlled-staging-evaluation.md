@@ -136,6 +136,8 @@ On stop: disable the test adapter or workload route, preserve sanitized logs and
 
 ## 8. Deliverables and final decision
 
+Use the companion [customer staging acceptance record](customer-staging-acceptance-record.md) to capture the approved environment boundary, entry-gate decisions, A1–A12 results, CRL/PQC limitations, findings, stop/rollback events, and closeout sign-off. Do not put secret values in the record.
+
 The closeout package should contain:
 
 - Scope, architecture/data-flow, assumptions, and threat-boundary record.
