@@ -197,6 +197,14 @@ exec "$REAL_GIT" "$@"
     assert approved.returncode == 0, approved.stderr
     assert _git(repo, "config", "--local", "--get", "extensions.objectformat", env=verify_env) == "sha256"
 
+    # A nested annotated tag is not a direct commit target and must fail before
+    # the signature verifier is called.
+    _git(repo, "tag", "-a", "v-inner", "-m", "inner tag", env=base_env)
+    _git(repo, "tag", "-a", "v-nested", "v-inner", "-m", "nested tag", env=base_env)
+    nested = _run("sh", str(SCRIPT), "v-nested", cwd=repo, env=verify_env)
+    assert nested.returncode != 0
+    assert "must point directly to a commit" in nested.stderr
+
     # A failed final fetch is a hard failure even when signature verification succeeds.
     fetch_failure = _run(
         "sh",
@@ -306,10 +314,11 @@ def test_release_guide_signing_command_has_one_line_continuation() -> None:
 def test_release_guide_configures_identity_before_pushing_tag() -> None:
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
     local_tag = guide.index("git tag -s v0.21.2a1")
-    identity_setup = guide.index("ADAE_RELEASE_SIGNING_IDENTITY")
-    tag_push = guide.index("git push origin refs/tags/v0.21.2a1")
+    expected_identity = guide.index("ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY")
     inspection = guide.index("scripts/inspect_release_tag_identity.sh v0.21.2a1")
-    assert local_tag < inspection < identity_setup < tag_push
+    action_identity = guide.index("ADAE_RELEASE_SIGNING_IDENTITY to that exact value")
+    tag_push = guide.index("git push origin refs/tags/v0.21.2a1")
+    assert expected_identity < local_tag < inspection < action_identity < tag_push
 
 
 def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None:
@@ -333,8 +342,8 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
         "#!/bin/sh\n"
         "set -eu\n"
         "[ \"$1\" = \"verify-tag\" ] || exit 61\n"
-        "[ \"$2\" = \"--certificate-identity-regexp\" ] || exit 62\n"
-        "[ \"$3\" = \".*\" ] || exit 63\n"
+        "[ \"$2\" = \"--certificate-identity\" ] || exit 62\n"
+        "[ \"$3\" = \"$EXPECTED_IDENTITY\" ] || exit 63\n"
         "[ \"$4\" = \"--certificate-oidc-issuer\" ] || exit 64\n"
         "[ \"$5\" = \"https://github.com/login/oauth\" ] || exit 65\n"
         "[ \"$6\" = \"v-inspection\" ] || exit 66\n"
@@ -351,6 +360,8 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
         "PATH": f"{stub_bin}{os.pathsep}{env['PATH']}",
         "INSPECTOR_CLONE_CAPTURE": str(clone_path),
         "INSPECTOR_ARGS_CAPTURE": str(capture),
+        "ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY": "inspector@example.test",
+        "EXPECTED_IDENTITY": "inspector@example.test",
     }
     result = _run("bash", str(inspector), "v-inspection", cwd=source, env=run_env)
     assert result.returncode == 0, result.stderr
@@ -358,7 +369,28 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
     assert inspected_repo != source
     assert not inspected_repo.exists(), "temporary inspection clone should be removed"
     assert _git(source, "config", "--local", "--get", "extensions.objectformat", env=env) == "sha256"
-    assert "https://github.com/login/oauth" in capture.read_text(encoding="utf-8")
+    captured_args = capture.read_text(encoding="utf-8")
+    assert "--certificate-identity" in captured_args
+    assert "inspector@example.test" in captured_args
+    assert "https://github.com/login/oauth" in captured_args
+    assert "--certificate-identity-regexp" not in captured_args
+
+    missing_identity = _run(
+        "bash",
+        str(inspector),
+        "v-inspection",
+        cwd=source,
+        env=run_env | {"ADAE_EXPECTED_RELEASE_SIGNING_IDENTITY": ""},
+    )
+    assert missing_identity.returncode != 0
+    assert "signer trust is not learned from the tag" in missing_identity.stderr
+
+    # A nested annotated tag must not be accepted as a direct commit target.
+    _git(source, "tag", "-a", "v-inner", "-m", "inner", env=env)
+    _git(source, "tag", "-a", "v-nested", "v-inner", "-m", "nested", env=env)
+    nested = _run("bash", str(inspector), "v-nested", cwd=source, env=run_env)
+    assert nested.returncode != 0
+    assert "must point directly to a commit" in nested.stderr
 
 
 def test_release_guide_rechecks_main_and_aborts_if_either_fetch_fails() -> None:
@@ -378,7 +410,7 @@ def test_release_guide_rechecks_main_and_aborts_if_either_fetch_fails() -> None:
 def test_release_guide_uses_github_certificate_issuer_not_dex_token_issuer() -> None:
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
     assert "GITSIGN_CONNECTOR_ID=https://github.com/login/oauth" in guide
-    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER" in guide
+    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER to " + "https://github.com/login/oauth" in guide
     assert "OIDC token issuer is `https://oauth2.sigstore.dev/auth`" in guide
-    assert "certificate issuer `https://github.com/login/oauth`" in guide
-    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER` to `https://github.com/login/oauth`" in guide
+    assert "certificate issuer " + "https://github.com/login/oauth" in guide
+    assert "ADAE_RELEASE_SIGNING_OIDC_ISSUER to " + "https://github.com/login/oauth" in guide

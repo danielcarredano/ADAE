@@ -31,18 +31,45 @@ if [[ "$is_admin" != "true" ]]; then
   exit 1
 fi
 
-# A repository writer can create or publish a GitHub Release directly from an
-# existing tag, bypassing the tag-creation ruleset. Keep write/admin access
-# exclusive to the repository owner; other collaborators may retain read/triage.
+# Native required approvals count only reviewers with repository write access.
+# A personal repository cannot grant review approval without also granting the
+# contents:write capability used to create Releases. Require exactly one
+# explicitly designated, trusted, non-owner Write reviewer; deny all other
+# non-owner writers and every non-owner admin/maintain role. The reviewer can
+# still publish a Release from an existing tag, so artifacts remain unofficial
+# until all signatures/attestations verify and this residual privilege is
+# accepted by the owner. Strict publisher separation needs a different review
+# gate or repository permission model; GitHub does not provide it here.
+independent_reviewer="$(printenv ADAE_INDEPENDENT_REVIEWER_LOGIN || true)"
+if [[ ! "$independent_reviewer" =~ ^[A-Za-z0-9-]{1,39}$ || "$independent_reviewer" == "danielcarredano" ]]; then
+  echo "Set ADAE_INDEPENDENT_REVIEWER_LOGIN to the designated independent GitHub reviewer (not the repository owner)" >&2
+  exit 1
+fi
 collaborators="$(gh api "repos/danielcarredano/ADAE/collaborators?affiliation=all&per_page=100")"
 collaborator_count="$(jq 'length' <<<"$collaborators")"
 if [[ "$collaborator_count" -ge 100 ]]; then
-  echo "More than 99 collaborators were returned; refusing an incomplete release-operator audit" >&2
+  echo "More than 99 collaborators were returned; refusing an incomplete reviewer/release-operator audit" >&2
   exit 1
 fi
-non_owner_writers="$(jq -r '.[] | select(.login != "danielcarredano" and ((.permissions.admin // false) or (.permissions.push // false) or (.permissions.maintain // false))) | .login' <<<"$collaborators")"
+reviewer_count="$(jq --arg login "$independent_reviewer" '[.[] | select(.login == $login)] | length' <<<"$collaborators")"
+if [[ "$reviewer_count" -ne 1 ]]; then
+  echo "The designated independent reviewer must be an existing repository collaborator: $independent_reviewer" >&2
+  exit 1
+fi
+reviewer_is_write_only="$(jq -r --arg login "$independent_reviewer" '([.[] | select(.login == $login)] | length == 1) and ([.[] | select(.login == $login)][0].permissions.push == true) and ([.[] | select(.login == $login)][0].permissions.maintain != true) and ([.[] | select(.login == $login)][0].permissions.admin != true)' <<<"$collaborators")"
+if [[ "$reviewer_is_write_only" != "true" ]]; then
+  echo "The designated independent reviewer must have exactly Write (push=true, maintain=false, admin=false): $independent_reviewer" >&2
+  exit 1
+fi
+non_owner_admins="$(jq -r '.[] | select(.login != "danielcarredano" and ((.permissions.admin // false) or (.permissions.maintain // false))) | .login' <<<"$collaborators")"
+if [[ -n "$non_owner_admins" ]]; then
+  echo "Remove admin/maintain access from non-owner collaborators before enabling owner-admin tag creation:" >&2
+  printf '%s\n' "$non_owner_admins" >&2
+  exit 1
+fi
+non_owner_writers="$(jq -r --arg reviewer "$independent_reviewer" '.[] | select(.login != "danielcarredano" and .login != $reviewer and (.permissions.push // false)) | .login' <<<"$collaborators")"
 if [[ -n "$non_owner_writers" ]]; then
-  echo "Remove write/maintain/admin access from non-owner collaborators before enabling immutable releases:" >&2
+  echo "Only the designated independent reviewer may retain non-owner Write access:" >&2
   printf '%s\n' "$non_owner_writers" >&2
   exit 1
 fi
@@ -407,5 +434,5 @@ if [[ "$verified_final_state" != "active" ]]; then
   echo "Verified release workflow unexpectedly became inactive during governance activation" >&2
   exit 1
 fi
-echo "Verified: legacy publisher disabled, verified publisher active, owner-only write access, exact main/tag policies, independent review, DCO, strict required checks, CodeQL and immutable releases"
+echo "Verified: legacy publisher disabled, verified publisher active, designated independent Write reviewer only, no non-owner admins, repository-admin-only tag creation, exact main/tag policies, DCO, strict required checks, CodeQL and immutable releases"
 apply_complete=true

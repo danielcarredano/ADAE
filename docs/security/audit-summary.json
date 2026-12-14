@@ -20,7 +20,7 @@
       "component": "GitHub main branch ruleset and independent review governance",
       "evidence": "Active baseline ruleset had no required pull-request review and three integrations with always-bypass; only test status and CodeQL thresholds were required.",
       "remediation": "Require one non-author approval, latest-push approval by another person, stale-review dismissal, review-thread resolution, strict required checks, CodeQL, and an empty bypass list.",
-      "residual_risk": "A second collaborator/reviewer is needed. Hosted settings remain unchanged until the admin script is run after merge."
+      "residual_risk": "One explicitly designated independent collaborator must retain Write permission for a required approval to count. That collaborator also receives GitHub release-writing capability; the script rejects all other non-owner writers and all non-owner maintain/admin roles. A user-owned repository's native permission model does not separate approval from release writing. Hosted settings remain unchanged until the admin script is run after merge."
     },
     {
       "id": "ADAE-REL-01",
@@ -28,7 +28,7 @@
       "status": "workflow_fixed_in_branch_tag_rules_and_immutability_pending_admin_application",
       "component": "Signed release tags, version-tag protection, and GitHub immutable releases",
       "evidence": "Existing stable tags were unsigned; releases were mutable; release workflow verified tag existence but not the Git signature.",
-      "remediation": "Require GitHub-verified annotated tag signatures and main ancestry in the release workflow; protect v* tags from update/deletion and enable immutable releases for future releases.",
+      "remediation": "Use pinned Gitsign to verify the exact Sigstore certificate identity and OIDC issuer; require an annotated tag object whose direct target is a commit equal to the checked-out commit; fetch origin/main after signature verification and require exact tip equality; recheck main immediately before publishing; require an independently supplied expected identity in the inspection helper; protect version tags from update/deletion and enable immutable releases for future releases.",
       "residual_risk": "Existing releases remain unsigned historical records and cannot be retroactively made immutable."
     },
     {

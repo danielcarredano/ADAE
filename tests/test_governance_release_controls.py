@@ -101,6 +101,7 @@ def test_release_tag_creation_is_limited_to_repository_owner() -> None:
     assert rules["target"] == "tag"
     assert rules["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
     assert {rule["type"] for rule in rules["rules"]} == {"creation"}
+    # The Rules API supports User actors; retain the narrower owner-only tag-creation bypass.
     assert rules["bypass_actors"] == [
         {"actor_id": 251787422, "actor_type": "User", "bypass_mode": "always"}
     ]
@@ -139,6 +140,9 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
     assert "collaborators?affiliation=all&per_page=100" in script
     assert "permissions.push" in script
     assert "permissions.maintain" in script
+    assert "ADAE_INDEPENDENT_REVIEWER_LOGIN" in script
+    assert "reviewer_is_write_only" in script
+    assert "Only the designated independent reviewer may retain non-owner Write access" in script
     assert "release-hardened.yml" in script
     assert "legacy release workflow disable attempted" in script
     assert "actions/workflows/${legacy_release_workflow_id}/disable" in script

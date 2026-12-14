@@ -19,6 +19,11 @@ if [ "$(git cat-file -t "$tag_ref")" != "tag" ]; then
   echo "ERROR: release tags must be annotated signed tag objects" >&2
   exit 1
 fi
+tag_target_type="$(git cat-file -p "$tag_ref" | awk '$1 == "type" { print $2; exit }')"
+if [ "$tag_target_type" != "commit" ]; then
+  echo "ERROR: release tag must point directly to a commit" >&2
+  exit 1
+fi
 
 tag_commit="$(git rev-parse --verify "$tag_ref^{commit}")"
 head_commit="$(git rev-parse --verify 'HEAD^{commit}')"
