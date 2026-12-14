@@ -217,6 +217,7 @@ def test_docker_context_includes_only_repository_policy_files_needed_by_reposito
     assert "!.github/workflows/ci.yml" in dockerignore
     assert "!.github/workflows/codeql.yml" in dockerignore
     assert "!.github/workflows/release-hardened.yml" in dockerignore
+    assert "!.github/workflows/release.yml" in dockerignore
     assert "!.github/rulesets/" in dockerignore
     assert "!.github/rulesets/**" in dockerignore
     assert "!.github/CODEOWNERS" in dockerignore
