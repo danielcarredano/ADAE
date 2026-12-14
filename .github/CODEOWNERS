@@ -1,15 +1,15 @@
 # Default owner for everything in the repository.
 # Main branch governance independently requires one non-author approval; add a second
 # CODEOWNERS maintainer/team when one is formally designated.
-* @shshhsdans-alt
+* @danielcarredano
 
 # Security-sensitive areas (listed explicitly so future co-maintainers can be added per area).
-/src/ada_ledger/     @shshhsdans-alt
-/migrations/         @shshhsdans-alt
-/database/           @shshhsdans-alt
-/schemas/            @shshhsdans-alt
-/docs/               @shshhsdans-alt
-/.github/            @shshhsdans-alt
-/SECURITY.md         @shshhsdans-alt
-/LICENSE             @shshhsdans-alt
-/NOTICE              @shshhsdans-alt
+/src/ada_ledger/     @danielcarredano
+/migrations/         @danielcarredano
+/database/           @danielcarredano
+/schemas/            @danielcarredano
+/docs/               @danielcarredano
+/.github/            @danielcarredano
+/SECURITY.md         @danielcarredano
+/LICENSE             @danielcarredano
+/NOTICE              @danielcarredano

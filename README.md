@@ -13,7 +13,7 @@ ADAE is an open source reference implementation for giving a software agent limi
 With Git, Make and Docker Compose:
 
 ```sh
-git clone https://github.com/shshhsdans-alt/ADAE.git
+git clone https://github.com/danielcarredano/ADAE.git
 cd ADAE
 make quickstart
 ```
@@ -22,11 +22,11 @@ Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, syn
 
 ## Download and verify a release
 
-[v0.21.1 release notes and downloads](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) include the Python wheel, source distribution, CycloneDX SBOM and a Sigstore bundle for each. Follow the [artifact verification instructions](RELEASING.md#verify-a-release) before installing. The package is distributed through [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases).
+[v0.21.1 release notes and downloads](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) include the Python wheel, source distribution, CycloneDX SBOM and a Sigstore bundle for each. Follow the [artifact verification instructions](RELEASING.md#verify-a-release) before installing. The package is distributed through [GitHub Releases](https://github.com/danielcarredano/ADAE/releases).
 
 ## Independent review
 
-Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/shshhsdans-alt/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
+Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/danielcarredano/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
 
 On Linux x86-64 with Docker, Make, Bash, curl and `sha256sum`, run:
 
@@ -40,11 +40,11 @@ Review one action from ingress to evidence. Check which identity and policy inpu
 
 - **Protocol and interoperability:** [Delegation envelope](docs/protocol-profile-adae-delegation-v1.md), [experimental signed argument-constraint companion](docs/protocol-profile-adae-argument-constraints-v1.md) and [offline vectors](conformance/argument-constraints-v1/vectors.json), [ledger state machine](docs/ledger-state-machine.md), [conformance suites](CONFORMANCE.md), [experimental Go verifier](interop/go/README.md).
 - **Implementation boundaries:** [Identity binding](docs/cross-layer-identity-and-spire-workload-api-v1.md), [execution enforcement](docs/execution-enforcement-v1.md), [witnessed evidence](docs/witnessed-evidence-v1.md), [responsibility binding](docs/responsibility-binding-v1.md).
-- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/shshhsdans-alt/ADAE/issues).
+- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/danielcarredano/ADAE/issues).
 
 ## Verification status
 
-For [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/shshhsdans-alt/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/shshhsdans-alt/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) for newer runs.
+For [`v0.21.1`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/danielcarredano/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/danielcarredano/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/danielcarredano/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/danielcarredano/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/danielcarredano/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/danielcarredano/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/danielcarredano/ADAE/actions?query=branch%3Amain) for newer runs.
 
 | Review area | Reproduce | What to look for |
 | --- | --- | --- |

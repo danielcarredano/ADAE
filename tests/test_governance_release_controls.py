@@ -216,6 +216,20 @@ def test_release_guide_has_consistent_independent_reviewer_instructions() -> Non
     assert "native personal-repository roles cannot separate those permissions" in guide
 
 
+
+def test_codeowners_uses_current_repository_owner_login() -> None:
+    codeowners = (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
+    assert "@danielcarredano" in codeowners
+    assert "@shshhsdans-alt" not in codeowners
+
+
+def test_readme_uses_the_current_canonical_repository_url() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "git clone https://github.com/danielcarredano/ADAE.git" in readme
+    assert "https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1" in readme
+    assert "https://github.com/shshhsdans-alt/ADAE" not in readme
+
+
 def test_audit_summary_identifies_this_repository_and_current_baseline() -> None:
     summary = json.loads((ROOT / "docs/security/audit-summary.json").read_text())
     assert summary["schema_version"] == "1.0"
