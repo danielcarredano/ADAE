@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import version
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 import pytest
 
 from tools.security_engineer_eval import (
+    build_benchmark_identity,
     build_evaluation_summary,
     build_primary_verification_env,
     main,
@@ -221,3 +223,10 @@ def test_docker_context_includes_only_repository_policy_files_needed_by_reposito
     assert "!.github/rulesets/" in dockerignore
     assert "!.github/rulesets/**" in dockerignore
     assert "!.github/CODEOWNERS" in dockerignore
+
+
+def test_benchmark_identity_matches_the_installed_package_version() -> None:
+    package_version, label = build_benchmark_identity()
+
+    assert package_version == version("agent-delegation-attestation-ledger")
+    assert label == f"ADAE {package_version} reference implementation"
