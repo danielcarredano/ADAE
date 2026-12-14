@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import shutil
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,7 @@ def _collaborators(case: str) -> list[dict[str, object]]:
 def _run_preflight(tmp_path: Path, case: str) -> subprocess.CompletedProcess[str]:
     work = tmp_path / "repo"
     work.mkdir()
+    shutil.copytree(ROOT / ".github" / "rulesets", work / ".github" / "rulesets")
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
     _git(work, "init", "--initial-branch=main")
