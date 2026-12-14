@@ -64,3 +64,27 @@ def test_pilot_protocol_contains_stop_conditions_and_closeout_verdicts() -> None
 def test_security_engineer_guide_links_to_pilot_protocol() -> None:
     text = EVALUATION.read_text(encoding="utf-8")
     assert "pilot/controlled-staging-evaluation.md" in text
+
+
+
+def test_customer_acceptance_record_captures_scope_verdicts_and_signoff_without_secrets() -> None:
+    record = (ROOT / "docs" / "pilot" / "customer-staging-acceptance-record.md").read_text(
+        encoding="utf-8"
+    )
+    for number in range(1, 13):
+        assert f"| A{number} |" in record
+    for phrase in (
+        "Do not enter secrets here.",
+        "Entry-gate checklist",
+        "Separate CRL and PQC records",
+        "Stop / rollback record",
+        "Closeout decision",
+        "Customer security approver",
+        "A staging acceptance is not production authorization.",
+    ):
+        assert phrase in record
+
+
+def test_controlled_pilot_protocol_links_to_customer_acceptance_record() -> None:
+    text = PILOT.read_text(encoding="utf-8")
+    assert "customer-staging-acceptance-record.md" in text
