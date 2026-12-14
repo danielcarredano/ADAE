@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from importlib.metadata import version
 
 import pytest
 
@@ -10,6 +11,7 @@ from tools.aat_interop.run import (
     CASE_MAP,
     ROOT_ISSUER,
     SECOND_ISSUER,
+    _adae_package_version,
     _apply,
     _base_chain,
     _evaluate_argument_case,
@@ -164,3 +166,7 @@ def test_issuer_binding_accepts_a_root_bound_to_either_configured_anchor():
 
 def test_second_trust_anchor_positive_control_uses_the_ordered_anchor_evaluator():
     assert _evaluate_second_root_anchor(NOW) == ("PERMIT", None)
+
+
+def test_interop_report_uses_installed_project_version_metadata():
+    assert _adae_package_version() == version("agent-delegation-attestation-ledger")
