@@ -197,6 +197,27 @@ exec "$REAL_GIT" "$@"
     assert approved.returncode == 0, approved.stderr
     assert _git(repo, "config", "--local", "--get", "extensions.objectformat", env=verify_env) == "sha256"
 
+    # Large annotated-tag messages must be fully consumed before header parsing.
+    large_message = tmp_path / "large-tag-message.txt"
+    large_message.write_text("large release tag\\n" + "x" * 150_000, encoding="utf-8")
+    _git(
+        repo,
+        "-c",
+        "user.signingkey=" + approved_fpr,
+        "-c",
+        "gpg.program=gpg",
+        "-c",
+        "gpg.format=openpgp",
+        "tag",
+        "-s",
+        "-F",
+        str(large_message),
+        "v-large-message",
+        env=base_env,
+    )
+    large_tag = _run("sh", str(SCRIPT), "v-large-message", cwd=repo, env=verify_env)
+    assert large_tag.returncode == 0, large_tag.stderr
+
     # A nested annotated tag is not a direct commit target and must fail before
     # the signature verifier is called.
     _git(repo, "tag", "-a", "v-inner", "-m", "inner tag", env=base_env)
@@ -351,7 +372,7 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
         "[ \"$3\" = \"$EXPECTED_IDENTITY\" ] || exit 63\n"
         "[ \"$4\" = \"--certificate-oidc-issuer\" ] || exit 64\n"
         "[ \"$5\" = \"https://github.com/login/oauth\" ] || exit 65\n"
-        "[ \"$6\" = \"v-inspection\" ] || exit 66\n"
+        "case \\"$6\\" in v-inspection|v-large-inspection) ;; *) exit 66 ;; esac\\n"
         "git config --local --get extensions.objectformat >/dev/null 2>&1 && exit 67\n"
         "pwd > \"$INSPECTOR_CLONE_CAPTURE\"\n"
         "printf '%s\\n' \"$@\" > \"$INSPECTOR_ARGS_CAPTURE\"\n"
@@ -370,6 +391,12 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
     }
     result = _run("bash", str(inspector), "v-inspection", cwd=source, env=run_env)
     assert result.returncode == 0, result.stderr
+    large_inspection_message = source / "large-inspection-message.txt"
+    large_inspection_message.write_text("large tag\\n" + "x" * 150_000, encoding="utf-8")
+    _git(source, "tag", "-a", "-F", str(large_inspection_message), "v-large-inspection", env=env)
+    large_inspection = _run("bash", str(inspector), "v-large-inspection", cwd=source, env=run_env)
+    assert large_inspection.returncode == 0, large_inspection.stderr
+
     inspected_repo = Path(clone_path.read_text(encoding="utf-8").strip())
     assert inspected_repo != source
     assert not inspected_repo.exists(), "temporary inspection clone should be removed"
