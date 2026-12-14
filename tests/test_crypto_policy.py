@@ -577,8 +577,12 @@ def test_dataclasses_replace_cannot_forge_a_verified_policy(authority):
             "allow_classical_fallback": True,
         },
     }
-    with pytest.raises(ValueError, match="_verification_token"):
-        dataclasses.replace(verified, purposes=forged_purposes)
+    with pytest.raises(TypeError, match="must be created by CryptoPolicyVerifier"):
+        dataclasses.replace(
+            verified,
+            purposes=forged_purposes,
+            _verification_token=object(),
+        )
 
 
 def _transport_attestation_payload(policy, *, observed_at=None, expires_at=None, **overrides):
