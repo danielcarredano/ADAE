@@ -372,7 +372,7 @@ def test_identity_inspector_uses_disposable_sha256_clone(tmp_path: Path) -> None
         "[ \"$3\" = \"$EXPECTED_IDENTITY\" ] || exit 63\n"
         "[ \"$4\" = \"--certificate-oidc-issuer\" ] || exit 64\n"
         "[ \"$5\" = \"https://github.com/login/oauth\" ] || exit 65\n"
-        "case \\"$6\\" in v-inspection|v-large-inspection) ;; *) exit 66 ;; esac\\n"
+        "case \"$6\" in v-inspection|v-large-inspection) ;; *) exit 66 ;; esac\n"
         "git config --local --get extensions.objectformat >/dev/null 2>&1 && exit 67\n"
         "pwd > \"$INSPECTOR_CLONE_CAPTURE\"\n"
         "printf '%s\\n' \"$@\" > \"$INSPECTOR_ARGS_CAPTURE\"\n"
