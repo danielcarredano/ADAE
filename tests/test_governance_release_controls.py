@@ -213,7 +213,9 @@ def test_release_guide_has_consistent_independent_reviewer_instructions() -> Non
     assert "every other non-owner writer" in guide
     assert "activation script therefore permits Write access only for the designated independent reviewer" in guide
     assert "activation script therefore refuses to proceed while any non-owner collaborator retains write" not in guide
-    assert "native personal-repository roles cannot separate those permissions" in guide
+    assert "Moving the repository to an organization alone therefore does not remove this privilege coupling." in guide
+    assert "repository-roles-for-an-organization" in guide
+    assert "about-custom-repository-roles" in guide
 
 
 
