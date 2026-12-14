@@ -20,7 +20,7 @@
       "component": "GitHub main branch ruleset and independent review governance",
       "evidence": "Active baseline ruleset had no required pull-request review and three integrations with always-bypass; only test status and CodeQL thresholds were required.",
       "remediation": "Require one non-author approval, latest-push approval by another person, stale-review dismissal, review-thread resolution, strict required checks, CodeQL, and an empty bypass list.",
-      "residual_risk": "One explicitly designated independent collaborator must retain Write permission for a required approval to count. That collaborator also receives GitHub release-writing capability; the script rejects all other non-owner writers and all non-owner maintain/admin roles. A user-owned repository's native permission model does not separate approval from release writing. Hosted settings remain unchanged until the admin script is run after merge."
+      "residual_risk": "One explicitly designated independent collaborator must retain Write permission for a required approval to count. That collaborator also receives GitHub release-writing capability; the script rejects all other non-owner writers and all non-owner maintain/admin roles. GitHub's standard organization roles also require Write/Maintain/Admin for both approval of required reviews and create/edit releases; Read/Triage/Moderate cannot approve required reviews. Enterprise Cloud custom repository roles do not list approval as a separate additional permission, so moving to an organization alone does not remove this coupling. Official role references are linked in RELEASING.md. Hosted settings remain unchanged until the admin script is run after merge."
     },
     {
       "id": "ADAE-REL-01",
