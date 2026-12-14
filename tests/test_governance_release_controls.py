@@ -205,6 +205,17 @@ def test_admin_script_applies_rulesets_signoff_and_immutable_releases() -> None:
 
 
 
+
+def test_release_guide_has_consistent_independent_reviewer_instructions() -> None:
+    guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    assert "After PR #35 is merged" in guide
+    assert "ADAE_INDEPENDENT_REVIEWER_LOGIN" in guide
+    assert "every other non-owner writer" in guide
+    assert "activation script therefore permits Write access only for the designated independent reviewer" in guide
+    assert "activation script therefore refuses to proceed while any non-owner collaborator retains write" not in guide
+    assert "native personal-repository roles cannot separate those permissions" in guide
+
+
 def test_audit_summary_identifies_this_repository_and_current_baseline() -> None:
     summary = json.loads((ROOT / "docs/security/audit-summary.json").read_text())
     assert summary["schema_version"] == "1.0"
