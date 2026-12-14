@@ -32,7 +32,7 @@ if [[ "$(git -C "$repo_root" cat-file -t "$tag_ref")" != "tag" ]]; then
   echo "ERROR: release tag must be annotated" >&2
   exit 1
 fi
-tag_target_type="$(git -C "$repo_root" cat-file -p "$tag_ref" | awk '$1 == "type" { print $2; exit }')"
+tag_target_type="$(git -C "$repo_root" cat-file -p "$tag_ref" | awk '$1 == "type" && !found { print $2; found = 1 }')"
 if [[ "$tag_target_type" != "commit" ]]; then
   echo "ERROR: release tag must point directly to a commit, not another tag or object" >&2
   exit 1
@@ -61,7 +61,7 @@ if [[ "$(git -C "$inspection_repo" cat-file -t "$tag_ref")" != "tag" ]]; then
   echo "ERROR: annotated tag was not copied to the isolated inspection clone" >&2
   exit 1
 fi
-clone_target_type="$(git -C "$inspection_repo" cat-file -p "$tag_ref" | awk '$1 == "type" { print $2; exit }')"
+clone_target_type="$(git -C "$inspection_repo" cat-file -p "$tag_ref" | awk '$1 == "type" && !found { print $2; found = 1 }')"
 if [[ "$clone_target_type" != "commit" ]]; then
   echo "ERROR: inspected release tag must point directly to a commit" >&2
   exit 1
