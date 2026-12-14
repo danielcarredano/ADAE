@@ -35,6 +35,8 @@ def _collaborators(case: str) -> list[dict[str, object]]:
 
 
 def _run_preflight(tmp_path: Path, case: str) -> subprocess.CompletedProcess[str]:
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required to exercise the governance activation script")
     work = tmp_path / "repo"
     work.mkdir()
     shutil.copytree(ROOT / ".github" / "rulesets", work / ".github" / "rulesets")
