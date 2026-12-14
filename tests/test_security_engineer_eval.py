@@ -123,7 +123,7 @@ def test_compose_evaluator_database_is_private_ephemeral_and_unpublished() -> No
     assert "cap_drop: [ALL]" in compose
     assert 'security_opt: ["no-new-privileges:true"]' in compose
     assert "read_only: true" in compose
-    assert "- /tmp:rw,nosuid,nodev,size=1g" in compose
+    assert "- /tmp:rw,nosuid,nodev,exec,size=1g" in compose
     assert "postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9" in compose
     dockerfile = (ROOT / "Dockerfile.security-eval").read_text(encoding="utf-8")
     assert "python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64" in dockerfile
@@ -211,7 +211,12 @@ def test_host_runner_uses_an_unprivileged_fallback_when_invoked_as_root() -> Non
     assert 'chown -R 10001:10001' in runner
 
 
-def test_docker_context_includes_only_the_ci_workflow_needed_by_repository_tests() -> None:
+def test_docker_context_includes_only_repository_policy_files_needed_by_repository_tests() -> None:
     dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
 
     assert "!.github/workflows/ci.yml" in dockerignore
+    assert "!.github/workflows/codeql.yml" in dockerignore
+    assert "!.github/workflows/release-hardened.yml" in dockerignore
+    assert "!.github/rulesets/" in dockerignore
+    assert "!.github/rulesets/**" in dockerignore
+    assert "!.github/CODEOWNERS" in dockerignore
