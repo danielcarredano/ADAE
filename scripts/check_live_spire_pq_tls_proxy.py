@@ -31,6 +31,9 @@ CLIENT_SPIFFE_ID = "spiffe://example.org/ns/production/sa/adae-outbound-client"
 POLICY_KID = "adae-live-pq-proxy-policy"
 OBSERVER_KID = "adae-live-pq-proxy-observer"
 POLICY_ISSUER = "urn:adae:crypto-policy-authority:live-spire-test"
+LIVE_PQ_TLS_GROUP = os.environ.get("ADAE_LIVE_PQ_TLS_GROUP", "X25519MLKEM768")
+if LIVE_PQ_TLS_GROUP not in {"X25519MLKEM768", "SecP384r1MLKEM1024"}:
+    raise RuntimeError(f"unsupported ADAE_LIVE_PQ_TLS_GROUP: {LIVE_PQ_TLS_GROUP!r}")
 
 
 def _b64u(value: bytes) -> str:
@@ -298,7 +301,7 @@ def _backend(config_fd: int) -> int:
                 expected_proxy_spiffe_id=SERVER_SPIFFE_ID,
                 expected_peer_spiffe_id=CLIENT_SPIFFE_ID,
                 expected_policy_digest=persisted_policy.policy_digest,
-                allowed_groups=("X25519MLKEM768",),
+                allowed_groups=(LIVE_PQ_TLS_GROUP,),
                 max_age_ms=5_000,
                 peer_chain_verifier=peer_verifier,
                 require_peer_chain_verification=True,
@@ -411,7 +414,7 @@ def main() -> int:
         "parent_policy_digest": None,
         "purposes": {
             "tls_key_establishment": {
-                "allowed_groups": ["X25519MLKEM768"],
+                "allowed_groups": [LIVE_PQ_TLS_GROUP],
                 "allow_classical_fallback": False,
             },
             "delegation_signature": signature_purpose,
@@ -439,7 +442,7 @@ def main() -> int:
         minimum_epoch=1,
         now=now,
     )
-    if verified_policy.purposes["tls_key_establishment"]["allowed_groups"] != ("X25519MLKEM768",):
+    if verified_policy.purposes["tls_key_establishment"]["allowed_groups"] != (LIVE_PQ_TLS_GROUP,):
         raise RuntimeError("ephemeral live-test policy did not constrain the hybrid TLS group exactly")
 
     upstream_socket = run_dir / "asgi.sock"
@@ -580,14 +583,14 @@ def main() -> int:
             raise RuntimeError(f"ASGI did not verify exactly one signed hybrid request: {backend_report}")
         required = {
             "status": "passed",
-            "negotiated_group": "X25519MLKEM768",
+            "negotiated_group": LIVE_PQ_TLS_GROUP,
             "tls_version": "TLSv1.3",
             "classical_fallback_denied": True,
         }
         for key, expected in required.items():
             if client_report.get(key) != expected:
                 raise RuntimeError(f"Go client {key} mismatch: expected {expected!r}, got {client_report.get(key)!r}")
-        if client_report["asgi_verification"].get("observer_negotiated_group") != "X25519MLKEM768":
+        if client_report["asgi_verification"].get("observer_negotiated_group") != LIVE_PQ_TLS_GROUP:
             raise RuntimeError("independent ML-DSA observer attestation did not record the hybrid group")
         if client_report["asgi_verification"].get("peer_spiffe_id") != CLIENT_SPIFFE_ID:
             raise RuntimeError("ASGI verifier did not independently validate the exact client SPIFFE ID")
