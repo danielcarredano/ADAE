@@ -2,8 +2,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -329,15 +335,93 @@ func TestSecretFilesRequireDocumentedOwnerOnlyModes(t *testing.T) {
 }
 
 func TestProxyOnlyEnablesNamedGroupsImplementedByGoTLS(t *testing.T) {
-	curves, err := supportedPQGroups([]string{"X25519MLKEM768"})
-	if err != nil || len(curves) != 1 || curves[0] != tls.X25519MLKEM768 {
-		t.Fatalf("supported Go hybrid group was not selected: %v %v", curves, err)
+	curves, err := supportedPQGroups([]string{"X25519MLKEM768", "SecP384r1MLKEM1024"})
+	if err != nil || len(curves) != 2 || curves[0] != tls.X25519MLKEM768 || curves[1] != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("supported Go hybrid groups were not selected exactly: %v %v", curves, err)
 	}
-	for _, group := range []string{"X25519", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", ""} {
+	for _, group := range []string{"X25519", "SecP256r1MLKEM768", ""} {
 		if _, err := supportedPQGroups([]string{group}); err == nil {
 			t.Fatalf("unsupported or classical group %q was accepted", group)
 		}
 	}
+}
+
+func TestProxyNegotiatesSecP384r1MLKEM1024AndRejectsClassicalOnlyPeer(t *testing.T) {
+	curves, err := supportedPQGroups([]string{"SecP384r1MLKEM1024"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := proxyTLSHandshake(t, curves, curves)
+	if err != nil {
+		t.Fatalf("expected hybrid ML-KEM-1024 handshake to succeed: %v", err)
+	}
+	if state.Version != tls.VersionTLS13 || state.CurveID != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("expected negotiated TLS 1.3 SecP384r1MLKEM1024, got version=%x group=%s", state.Version, state.CurveID)
+	}
+
+	classical, err := proxyTLSHandshake(t, curves, []tls.CurveID{tls.X25519})
+	if err == nil {
+		t.Fatalf("classical-only peer unexpectedly negotiated group %s", classical.CurveID)
+	}
+}
+
+func proxyTLSHandshake(t *testing.T, clientCurves, serverCurves []tls.CurveID) (tls.ConnectionState, error) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject: pkix.Name{CommonName: "ADAE PQ TLS test"},
+		NotBefore: now.Add(-time.Minute),
+		NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	serverRaw, clientRaw := net.Pipe()
+	server := tls.Server(serverRaw, &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion: tls.VersionTLS13,
+		MaxVersion: tls.VersionTLS13,
+		CurvePreferences: append([]tls.CurveID(nil), serverCurves...),
+	})
+	client := tls.Client(clientRaw, &tls.Config{
+		InsecureSkipVerify: true, // Isolated synthetic-certificate handshake test only.
+		MinVersion: tls.VersionTLS13,
+		MaxVersion: tls.VersionTLS13,
+		CurvePreferences: append([]tls.CurveID(nil), clientCurves...),
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	_ = server.SetDeadline(deadline)
+	_ = client.SetDeadline(deadline)
+	serverErr := make(chan error, 1)
+	go func() { serverErr <- server.Handshake() }()
+	clientErr := client.Handshake()
+	if clientErr != nil {
+		// Break the peer's blocked write/read immediately on a deliberately
+		// non-overlapping group set; this keeps the negative test deterministic.
+		_ = clientRaw.Close()
+		_ = serverRaw.Close()
+	}
+	peerErr := <-serverErr
+	state := client.ConnectionState()
+	_ = client.Close()
+	_ = server.Close()
+	if clientErr != nil {
+		return state, clientErr
+	}
+	if peerErr != nil {
+		return state, peerErr
+	}
+	return state, nil
 }
 
 func TestTrustedPolicyKeyValidityTimesMustBeExplicitUTC(t *testing.T) {
