@@ -170,3 +170,43 @@ it("emits a verifier-compatible public-only ML-DSA interop vector", async () => 
     }));
   }
 });
+
+it("emits a verifier-compatible public-only ML-DSA-87 interop vector", async () => {
+  const algorithm = "ML-DSA-87";
+  expect(SubtleCrypto.supports("sign", algorithm)).toBe(true);
+  const pair = await crypto.subtle.generateKey(algorithm, false, ["sign", "verify"]);
+  const publicKey = await crypto.subtle.getPublicKey(pair.privateKey, ["verify"]);
+  const publicJwk = await crypto.subtle.exportKey("jwk", publicKey);
+  const message = encoder.encode("ADAE_WORKER_TO_GO_MLDSA87_INTEROP_V1");
+  const workerEnv = { ...makeEnvironment(pair.privateKey), OBSERVER_ALGORITHM: algorithm };
+  const response = await worker.fetch(
+    new Request("https://signer.test/v1/sign", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        "Content-Type": "application/octet-stream",
+        "X-ADAE-Observer-KID": KEY_ID,
+        "X-ADAE-Algorithm": algorithm,
+      },
+      body: message,
+    }),
+    workerEnv,
+  );
+  expect(response.status).toBe(200);
+  const payload = await response.json();
+  expect(payload.algorithm).toBe(algorithm);
+  const signature = decodeBase64Url(payload.signature);
+  expect(await crypto.subtle.verify(algorithm, publicKey, signature, message)).toBe(true);
+
+  let messageBinary = "";
+  for (const byte of message) messageBinary += String.fromCharCode(byte);
+  const messageEncoded = btoa(messageBinary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  if (env.ADAE_EMIT_WORKER_INTEROP_VECTOR === "1") {
+    console.log("ADAE_WORKER_INTEROP_VECTOR_87:" + JSON.stringify({
+      algorithm,
+      public_key: publicJwk.pub,
+      signature: payload.signature,
+      message: messageEncoded,
+    }));
+  }
+});
