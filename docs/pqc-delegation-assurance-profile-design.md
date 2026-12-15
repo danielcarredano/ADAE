@@ -98,7 +98,7 @@ Separate declared configuration from measured effective state.
 | Build/deployment attestor | Image, binary, dependency lock, SBOM, provider/module and configuration digests when authenticated | Effective runtime behavior unless the measurement is connected to the live process |
 | Policy/evidence ledger | Policy lineage, approvers, decisions, revocations and evidence digests | Truth of a measurement whose source was never authenticated |
 
-The PR #44 Go observer currently supports only X25519MLKEM768. This is useful PQ/T transition evidence, but it is not the SecP384r1MLKEM1024 target. Before adding another group, verify that both ends of the exact deployed Go/TLS version negotiate it, that the observer reads the actual negotiated group, and that the proxy rejects every disallowed fallback.
+The PR #44 Go observer's proxy allowlist now explicitly supports X25519MLKEM768 and SecP384r1MLKEM1024. A local synthetic-certificate TLS 1.3 handshake on Go 1.26.12 confirms actual negotiation of SecP384r1MLKEM1024 when both peers are constrained to it, and rejection when the peer offers only classical X25519. The existing live-SPIRE evidence still demonstrates X25519MLKEM768 only; the new group has not yet been exercised in the live-SPIRE lab. Before claiming support in a deployment, verify both ends of that exact Go/TLS version, actual negotiated-group measurement, and rejection of every disallowed fallback.
 
 The PR #44 observer's ML-DSA signature authenticates the observer's report; it is not hardware remote attestation. A Cloudflare Worker signing integration is not an HSM or FIPS-validated module. No such claim may be made unless separately proven.
 
