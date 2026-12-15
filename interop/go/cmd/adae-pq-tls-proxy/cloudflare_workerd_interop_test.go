@@ -30,7 +30,13 @@ func TestCloudflareWorkerMLDSAInteropFromWorkerd(t *testing.T) {
 	if err := json.Unmarshal(encoded, &vector); err != nil {
 		t.Fatalf("decode workerd interop vector: %v", err)
 	}
-	if vector.Algorithm != "ML-DSA-65" {
+	var parameters mldsa.Parameters
+	switch vector.Algorithm {
+	case "ML-DSA-65":
+		parameters = mldsa.MLDSA65()
+	case "ML-DSA-87":
+		parameters = mldsa.MLDSA87()
+	default:
 		t.Fatalf("unexpected workerd ML-DSA algorithm %q", vector.Algorithm)
 	}
 	publicKeyBytes, err := base64.RawURLEncoding.DecodeString(vector.PublicKey)
@@ -46,16 +52,16 @@ func TestCloudflareWorkerMLDSAInteropFromWorkerd(t *testing.T) {
 		t.Fatalf("decode workerd message: %v", err)
 	}
 
-	publicKey, err := mldsa.NewPublicKey(mldsa.MLDSA65(), publicKeyBytes)
+	publicKey, err := mldsa.NewPublicKey(parameters, publicKeyBytes)
 	if err != nil {
-		t.Fatalf("parse workerd ML-DSA-65 public key: %v", err)
+		t.Fatalf("parse workerd %s public key: %v", vector.Algorithm, err)
 	}
 	if err := mldsa.Verify(publicKey, message, signature, &mldsa.Options{Context: ""}); err != nil {
-		t.Fatalf("Go verifier rejected the workerd ML-DSA-65 signature: %v", err)
+		t.Fatalf("Go verifier rejected the workerd %s signature: %v", vector.Algorithm, err)
 	}
 	tampered := append([]byte(nil), message...)
 	tampered[len(tampered)-1] ^= 0x01
 	if err := mldsa.Verify(publicKey, tampered, signature, &mldsa.Options{Context: ""}); err == nil {
-		t.Fatal("Go verifier accepted a workerd ML-DSA-65 signature over a tampered message")
+		t.Fatalf("Go verifier accepted a workerd %s signature over a tampered message", vector.Algorithm)
 	}
 }
