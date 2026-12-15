@@ -789,6 +789,8 @@ func supportedPQGroups(groups []string) ([]tls.CurveID, error) {
 		switch group {
 		case "X25519MLKEM768":
 			curves = append(curves, tls.X25519MLKEM768)
+		case "SecP384r1MLKEM1024":
+			curves = append(curves, tls.SecP384r1MLKEM1024)
 		default:
 			return nil, fmt.Errorf("Go crypto/tls does not implement policy group %q in this build; refusing fallback", group)
 		}
