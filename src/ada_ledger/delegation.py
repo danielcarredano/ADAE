@@ -175,11 +175,6 @@ def verify_delegation_chain(
         raise ValueError("required_effect_class is not a known effect class")
     first = chain[0] if isinstance(chain[0], Mapping) else {}
     chain_version = first.get("payload", {}).get("version") if isinstance(first.get("payload"), Mapping) else None
-    if chain_version == _V2:
-        if required_effect_class is None:
-            raise ValueError("a v2 delegation chain requires required_effect_class")
-        if "*" in required_resource:
-            raise ValueError("required_resource must be a literal resource")
 
     parent: Mapping[str, Any] | None = None
     parent_hash: str | None = None
@@ -201,6 +196,11 @@ def verify_delegation_chain(
         if set(payload) != (_FIELDS_V2 if v2 else _FIELDS):
             raise DelegationChainError("delegation payload has missing or unknown fields")
         payload = dict(payload)
+        if v2 and index == 0:
+            if required_effect_class is None:
+                raise ValueError("a v2 delegation chain requires required_effect_class")
+            if "*" in required_resource:
+                raise ValueError("required_resource must be a literal resource")
         for field in ("id", "root_id", "issuer", "issuer_key_id", "delegatee", "currency"):
             if not isinstance(payload[field], str) or not payload[field]:
                 raise DelegationChainError(f"{field} must be a non-empty string")
