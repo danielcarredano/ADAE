@@ -34,6 +34,14 @@ POLICY_ISSUER = "urn:adae:crypto-policy-authority:live-spire-test"
 LIVE_PQ_TLS_GROUP = os.environ.get("ADAE_LIVE_PQ_TLS_GROUP", "X25519MLKEM768")
 if LIVE_PQ_TLS_GROUP not in {"X25519MLKEM768", "SecP384r1MLKEM1024"}:
     raise RuntimeError(f"unsupported ADAE_LIVE_PQ_TLS_GROUP: {LIVE_PQ_TLS_GROUP!r}")
+LIVE_MLDSA_ALGORITHM = os.environ.get("ADAE_LIVE_MLDSA_ALGORITHM", "ML-DSA-65")
+LIVE_MLDSA_KEY_CLASSES = {
+    "ML-DSA-44": ("MLDSA44PrivateKey", 1312),
+    "ML-DSA-65": ("MLDSA65PrivateKey", 1952),
+    "ML-DSA-87": ("MLDSA87PrivateKey", 2592),
+}
+if LIVE_MLDSA_ALGORITHM not in LIVE_MLDSA_KEY_CLASSES:
+    raise RuntimeError(f"unsupported ADAE_LIVE_MLDSA_ALGORITHM: {LIVE_MLDSA_ALGORITHM!r}")
 
 
 def _b64u(value: bytes) -> str:
@@ -138,7 +146,7 @@ def _backend(config_fd: int) -> int:
     observer_not_after = datetime.fromisoformat(config["observer_key_not_after"])
     policy_key = TrustedCryptoPolicyKey(
         kid=POLICY_KID,
-        algorithm="ML-DSA-65",
+        algorithm=LIVE_MLDSA_ALGORITHM,
         issuer=POLICY_ISSUER,
         public_key_bytes=policy_pub,
         not_before=policy_not_before,
@@ -156,7 +164,7 @@ def _backend(config_fd: int) -> int:
     observer_key = TrustedTransportObserverKey(
         kid=OBSERVER_KID,
         tenant_id=tenant_id,
-        algorithm="ML-DSA-65",
+        algorithm=LIVE_MLDSA_ALGORITHM,
         public_key_bytes=observer_pub,
         not_before=observer_not_before,
         not_after=observer_not_after,
@@ -307,7 +315,7 @@ def _backend(config_fd: int) -> int:
                 require_peer_chain_verification=True,
                 verified_crypto_policy=persisted_policy,
                 policy_signer_key_id=POLICY_KID,
-                policy_signer_algorithm="ML-DSA-65",
+                policy_signer_algorithm=LIVE_MLDSA_ALGORITHM,
                 policy_signer_public_key_bytes=policy_pub,
                 trusted_observer_keys={OBSERVER_KID: observer_key},
                 require_signed_attestation=True,
@@ -374,7 +382,7 @@ def main() -> int:
     tenant_id = new_tenant(database_url)
 
     # Generate independent, ephemeral policy-authority and observer keys.
-    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+    from cryptography.hazmat.primitives.asymmetric import mldsa
 
     from ada_ledger.canonical_json import canonicalize_json
     from ada_ledger.crypto_policy import (
@@ -388,17 +396,19 @@ def main() -> int:
     not_before = issued
     key_not_before = now - timedelta(minutes=5)
     expires = issued + timedelta(minutes=55)
-    policy_private = MLDSA65PrivateKey.generate()
-    observer_private = MLDSA65PrivateKey.generate()
+    private_key_class_name, public_key_size = LIVE_MLDSA_KEY_CLASSES[LIVE_MLDSA_ALGORITHM]
+    private_key_class = getattr(mldsa, private_key_class_name)
+    policy_private = private_key_class.generate()
+    observer_private = private_key_class.generate()
     policy_public = policy_private.public_key().public_bytes_raw()
     observer_public = observer_private.public_key().public_bytes_raw()
     observer_seed = observer_private.private_bytes_raw()
-    if len(observer_seed) != 32 or len(policy_public) != 1952 or len(observer_public) != 1952:
-        raise RuntimeError("ML-DSA-65 test key encodings have unexpected sizes")
+    if len(observer_seed) != 32 or len(policy_public) != public_key_size or len(observer_public) != public_key_size:
+        raise RuntimeError(f"{LIVE_MLDSA_ALGORITHM} test key encodings have unexpected sizes")
 
     signature_purpose = {
-        "required_algorithms": ["ML-DSA-65"],
-        "allowed_algorithms": ["ML-DSA-65"],
+        "required_algorithms": [LIVE_MLDSA_ALGORITHM],
+        "allowed_algorithms": [LIVE_MLDSA_ALGORITHM],
         "legacy_allowed_until": None,
     }
     policy_payload = {
@@ -422,14 +432,14 @@ def main() -> int:
             "evidence_signature": signature_purpose,
         },
     }
-    policy_header = {"alg": "ML-DSA-65", "kid": POLICY_KID, "typ": JWS_TYPE}
+    policy_header = {"alg": LIVE_MLDSA_ALGORITHM, "kid": POLICY_KID, "typ": JWS_TYPE}
     protected = _b64u(canonicalize_json(policy_header))
     payload = _b64u(canonicalize_json(policy_payload))
     signing_input = f"{protected}.{payload}".encode("ascii")
     policy_jws = f"{protected}.{payload}.{_b64u(policy_private.sign(signing_input, context=b''))}"
     policy_key = TrustedCryptoPolicyKey(
         kid=POLICY_KID,
-        algorithm="ML-DSA-65",
+        algorithm=LIVE_MLDSA_ALGORITHM,
         issuer=POLICY_ISSUER,
         public_key_bytes=policy_public,
         not_before=key_not_before,
@@ -454,7 +464,7 @@ def main() -> int:
     edge_secret = secrets.token_urlsafe(48).encode("ascii")
     proxy_bridge_fd = _create_secret_pipe("adae-pq-bridge", bridge_secret)
     proxy_edge_fd = _create_secret_pipe("adae-edge-auth", edge_secret)
-    proxy_observer_fd = _create_secret_pipe("adae-observer-mldsa65", observer_seed)
+    proxy_observer_fd = _create_secret_pipe("adae-observer-" + LIVE_MLDSA_ALGORITHM.lower().replace("-", ""), observer_seed)
     proxy_policy_jws_fd = _create_secret_pipe("adae-policy-jws-proxy", policy_jws.encode("ascii"))
     proxy_policy_public_text = _b64u(policy_public).encode("ascii")
     if base64.urlsafe_b64decode(proxy_policy_public_text + b"=" * (-len(proxy_policy_public_text) % 4)) != policy_public:
@@ -486,7 +496,7 @@ def main() -> int:
         "policy_public_key_file": "",
         "policy_public_key_fd": proxy_policy_public_fd,
         "policy_key_id": POLICY_KID,
-        "policy_key_algorithm": "ML-DSA-65",
+        "policy_key_algorithm": LIVE_MLDSA_ALGORITHM,
         "policy_key_issuer": POLICY_ISSUER,
         "policy_key_not_before": _stamp(key_not_before),
         "policy_key_not_after": _stamp(expires),
@@ -497,7 +507,7 @@ def main() -> int:
         "parent_policy_digest": "",
         "bridge_secret_fd": proxy_bridge_fd,
         "observer_key_id": OBSERVER_KID,
-        "observer_key_algorithm": "ML-DSA-65",
+        "observer_key_algorithm": LIVE_MLDSA_ALGORITHM,
         "observer_signer_type": "file_seed",
         "observer_private_key_fd": proxy_observer_fd,
         "edge_authorization_secret_fd": proxy_edge_fd,
@@ -611,8 +621,8 @@ def main() -> int:
             "client_spiffe_id": CLIENT_SPIFFE_ID,
             "server_process_uid": SERVER_UID,
             "client_process_uid": CLIENT_UID,
-            "policy_algorithm": "ML-DSA-65",
-            "observer_algorithm": "ML-DSA-65",
+            "policy_algorithm": LIVE_MLDSA_ALGORITHM,
+            "observer_algorithm": LIVE_MLDSA_ALGORITHM,
             "ephemeral_test_keys_only": True,
             "tls_version": client_report["tls_version"],
             "negotiated_group": client_report["negotiated_group"],
