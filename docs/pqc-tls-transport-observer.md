@@ -15,9 +15,10 @@ measurement is taken from the accepted Go `*tls.Conn`.
    parent digest and TLS group allowlist. The policy inputs and trusted public
    key are deployment-owned files; the agent does not supply them.
 3. The proxy restricts negotiation to TLS 1.3 and the named groups implemented
-   by this Go build. At present this executable implements
-   `X25519MLKEM768`. A policy naming another hybrid group fails startup; it
-   never falls back to a classical group.
+   by this Go build. The executable explicitly maps `X25519MLKEM768` and
+   `SecP384r1MLKEM1024`; the latter is the RFC 10024 hybrid group using
+   ML-KEM-1024 with P-384. A policy naming another group fails startup; the
+   proxy never silently substitutes a classical group.
 4. For each accepted request, the Go middleware reads the negotiated group,
    peer certificate, peer SPIFFE URI SAN and verified chain from the actual
    server-side TLS connection. It binds the method, decoded path, raw query,
@@ -317,14 +318,18 @@ publication path. Keep the selected Go source synchronized with the ASGI-side
 ADAE_PQ_TLS_PEER_CRL_FILE; ASGI retains its independent PostgreSQL-backed
 high-water enforcement.
 
-Use the patched Go 1.27.5 toolchain to build this executable; CI pins that
-version. The Uvicorn h11
-incomplete-event limit and Go HTTP header limit are both 64 KiB to accommodate
-the bounded certificate-chain proof, SPIFFE JWT-SVID and ordinary request
-headers. Go's current TLS implementation exposed to this adapter implements
-`X25519MLKEM768`; other
-policy groups are rejected at startup until the Go TLS stack implements and
-independently tests them.
+Use the repository-pinned Go 1.27.5 toolchain to build this executable; CI
+pins that version. The proxy's explicit group allowlist includes
+`X25519MLKEM768` and `SecP384r1MLKEM1024`; other policy groups are rejected at
+startup until they are added and independently tested. A local TLS 1.3
+handshake test on Go 1.26.12 proves that the latter group is actually
+negotiated when both peers are restricted to it, and that a classical-only
+peer cannot complete a handshake against that restricted listener. This is
+synthetic-certificate local runtime evidence, not a live SPIRE deployment.
+The recorded live SPIRE evidence below still covers `X25519MLKEM768` only.
+The Uvicorn h11 incomplete-event limit and Go HTTP header limit are both
+64 KiB to accommodate the bounded certificate-chain proof, SPIFFE JWT-SVID
+and ordinary request headers.
 
 ## Explicit limits
 
