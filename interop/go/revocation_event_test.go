@@ -113,6 +113,9 @@ func eventFixtureMaps(t *testing.T, caseID, mutation string, now time.Time) (map
 	case "excessive_lifetime":
 		payload["exp"] = payload["iat"].(int64) + 601
 	case "expiry_before_issued_at":
+		// Both times stay inside the accepted window so the ordering defect is
+		// the first failure: iat is 20s ahead and exp is iat minus 1.
+		payload["iat"] = now.Add(20 * time.Second).Unix()
 		payload["exp"] = payload["iat"].(int64) - 1
 	case "short_signature":
 		p := strings.Split(values["compact_jws"].(string), ".")
