@@ -49,7 +49,7 @@ The database does not independently parse the delegation chain or re-verify dele
 
 ## Independent implementations and tests
 
-The Python reference target and independent Go implementation run the same 22 signed request inputs from `interop/go/testdata/revocation_request_v1.json`. The manifest is `src/adae_conformance/revocation_request_v1.json`. Run:
+The Python reference target and separately written Go implementation run the same 22 signed request inputs from `interop/go/testdata/revocation_request_v1.json`. The manifest is `src/adae_conformance/revocation_request_v1.json`. Run:
 
 ```bash
 adae-conformance --profile revocation-request --verbose

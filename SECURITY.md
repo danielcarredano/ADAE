@@ -23,7 +23,7 @@ Before 1.0, a security fix may change a public API or a wire format when that is
 
 Report it privately through GitHub Security Advisories:
 
-1. Go to <https://github.com/shshhsdans-alt/ADAE/security/advisories/new>
+1. Go to <https://github.com/danielcarredano/ADAE/security/advisories/new>
    (the repository's **Security** tab → **Advisories** → **Report a vulnerability**).
 2. Describe the issue, the affected version or commit, and how to reproduce it. A failing test, a proof-of-concept chain or envelope, or a minimal script helps most.
 3. Tell us how you would like to be credited, or that you prefer to stay anonymous.
@@ -75,5 +75,5 @@ We consider such research authorised under applicable anti-hacking laws (such as
 
 - [`docs/threat-model.md`](docs/threat-model.md): assets, trust boundaries, adversaries, threats, mitigations, and residual risks.
 - [`docs/protocol-profile-adae-delegation-v1.md`](docs/protocol-profile-adae-delegation-v1.md): the normative `adae-delegation/1` envelope.
-- [`docs/protocol-profile-adae-021-v1.md`](docs/protocol-profile-adae-021-v1.md): the 0.21 dual-layer composition, cascading revocation, receipts, witnesses and liability profile.
+- [`docs/protocol-profile-adae-021-v1.md`](docs/protocol-profile-adae-021-v1.md): the 0.21 dual-layer composition, cascading revocation, receipts, witnesses and cross-organization responsibility profile.
 - [`docs/standards-alignment.md`](docs/standards-alignment.md): how ADAE maps to NIST and IETF work (alignment, not certification).

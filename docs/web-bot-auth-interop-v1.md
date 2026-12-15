@@ -1,5 +1,3 @@
-<!-- coderabbit-ai-generated:v1 -->
-
 # Web Bot Auth interoperability
 
 ADAE provides a separate [Ed25519 Web Bot Auth helper](../src/ada_ledger/web_bot_auth.py) for the request signature profile in [draft-ietf-webbotauth-httpsig-protocol-01](https://www.ietf.org/archive/id/draft-ietf-webbotauth-httpsig-protocol-01.html). The draft is an interoperability target, not a final standard or a claim of full conformance.

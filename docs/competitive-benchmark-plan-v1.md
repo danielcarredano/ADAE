@@ -1,4 +1,4 @@
-# ADAE competitive and independent conformance benchmark plan v1
+# ADAE competitive and conformance benchmark plan v1
 
 **Status:** benchmark plan; external vendors have not been tested  
 **Snapshot date:** 2026-11-30  

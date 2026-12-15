@@ -1,6 +1,8 @@
 {
   "schema_version": "1.0",
-  "repository": "shshhsdans-alt/New-project-",
+  "review_type": "internal maintainer review; not an independent third-party audit",
+  "report": "docs/security/internal-security-review.md",
+  "repository": "danielcarredano/ADAE",
   "branch": "milestone/audit-hardening-v1",
   "commit": "5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758",
   "audit_timestamp": "2026-12-02T01:52:00Z",

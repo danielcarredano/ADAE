@@ -1,13 +1,6 @@
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:8c7a8e695a1a3e60e83b02dda5fb9ee83abf70bc3c3b4e1290580ef8ebec6b0d -->
-
 # ADAE 0.17.0 Production Host Integration v1
 
 **Reference database setup:** Apply the shipped baseline and active migrations in order with `make up`. The 0.18 SQL under `database/legacy` is retained for historical fixtures only: applying it to v4 would replace protected execution functions. Supply an authenticated per-request peer and responsibility provider and a durable receipt signer when constructing a protected host.
-
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ADAE 0.17.0 provides a production-host composition path for its existing authorization and execution engine. The runtime connects a fixed-issuer OIDC access-token verifier, a refreshable SPIFFE JWT-SVID provider, PostgreSQL readiness checks, the tenant-bound authorization backend, the receipt-verifying execution gateway, and customer-owned tool adapters.
 
@@ -283,7 +276,6 @@ The local reference executors remain test fixtures. This runtime rejects them by
 
 The repository now provides the OIDC verifier, refreshable SPIFFE provider contract, file projection source, SPIFFE Workload API gRPC client, TLS peer verification, cross-layer MCP enforcement, startup schema/TLS checks, host composition function, reference adapters, and tests using local fixture identities/ledgers. No running customer SPIRE agent, customer IdP, RDS instance, payment provider or cloud API is connected by this code change. A successful local test or hosted CI run is not a production deployment or security certification.
 
-
 ## Durable receipt signing and connection-level revocation (ADAE 0.21)
 
 ADAE 0.21 requires the deployment host to inject a durable Ed25519 receipt signer into `create_production_runtime`. The runtime does not generate an ephemeral key. The signer must expose `algorithm="EdDSA"`, a stable `kid`, `sign`, `verify`, and `public_jwk`; the public JWK must identify the same `kid` and use `OKP` / `Ed25519`. The optional `aws-kms` extra supplies `KmsEd25519Signer`; it validates an enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` key and keeps the private key in AWS KMS. Other customer-managed signing services can implement the same interface.
@@ -297,13 +289,7 @@ ADAE_REQUIRE_CONNECTION_REVOCATION_GUARD=true
 ADAE_REQUIRE_REVOCATION_EPOCH_HEADER=false
 ```
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:1609723f8014ca8ff9bb36d66cec0ec121f59f1300d643254f1b0f0f16df6dbb -->
-
 This mode requires an active tenant mapping for the verified SPIFFE trust domain in `ada_tenant_trust_domains`. The guard obtains peer identity only from the host's cryptographically verified TLS state; it never trusts identity headers. Each HTTP request (including subsequent requests on HTTP/1.1 keep-alive or HTTP/2 connections) queries durable revocation state and requires a certificate-bound bearer token (`cnf.x5t#S256`) matching the verified peer certificate. The bundled Anycorn listener keeps revocation state for each TLS socket, so a closed connection's state cannot carry over to a new socket. Other server adapters can provide an `adae.connection_state` ASGI extension containing one `ConnectionState` instance per socket, shared across streams and released when the socket closes. With that state and an `adae.close_connection` callback, the revocation consumer can call `ManagedRuntimeASGI.on_revocation(subject_digests)` to close matching idle sockets. A callback alone can still close a socket when its request is denied. Servers without those hooks check durable revocation on each request; in-flight stream termination requires testing against the target server.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 The connection guard is opt-in to preserve existing 0.20 customer-host behavior. The database acceptance and execution RPCs always re-check the delegation and revocation epoch independently; enabling this host middleware does not replace those controls.
 

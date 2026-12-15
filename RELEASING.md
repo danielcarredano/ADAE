@@ -1,10 +1,6 @@
 # Releasing ADAE
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:a145fda9021cf97b38c067a302d2330ae40cd6b0ce6228dbb48801ff4b25e581 -->
-
-Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases). PyPI publishing is disabled.
+Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/danielcarredano/ADAE/releases). PyPI publishing is disabled.
 
 ## Cut a release
 
@@ -29,19 +25,25 @@ With GitHub CLI and the Python Sigstore CLI installed, download the assets into 
 
 ```bash
 set -e
-repo=shshhsdans-alt/ADAE
+repo=danielcarredano/ADAE
 tag=v0.21.1
+# Releases up to and including v0.21.1 were built before the repository moved to
+# danielcarredano/ADAE, so their signing certificates name the previous owner.
+# For those tags keep signer_repo at the historical name; for later tags set it to "$repo".
+signer_repo=shshhsdans-alt/ADAE
 gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz' \
   --pattern sbom.cdx.json --pattern '*.sigstore.json'
 
 for file in *.whl *.tar.gz sbom.cdx.json; do
   gh attestation verify "$file" --repo "$repo" \
-    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+    --signer-workflow "$signer_repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
   python -m sigstore verify github "$file" --bundle "$file.sigstore.json" \
-    --repository "$repo" --ref "refs/tags/$tag" \
-    --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag"
+    --repository "$signer_repo" --ref "refs/tags/$tag" \
+    --cert-identity "https://github.com/$signer_repo/.github/workflows/release.yml@refs/tags/$tag"
 done
 ```
+
+The signer name is fixed inside each Sigstore certificate when the release is built, so it cannot be rewritten after the move. Any release tagged after the move is signed as `danielcarredano/ADAE`.
 
 On Python 3.11 or later, install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
 
@@ -52,11 +54,10 @@ Before adding PyPI publishing back to the workflow, configure the GitHub environ
 | PyPI field | Value |
 |---|---|
 | Project name | `agent-delegation-attestation-ledger` |
-| Owner | `shshhsdans-alt` |
+| Owner | `danielcarredano` |
 | Repository name | `ADAE` |
 | Workflow filename | `release.yml` |
 | Environment name | `pypi` |
 
 Use short-lived OIDC credentials when restoring the publishing job. Protect version tags from unintended creation, updates, and deletion using a tag ruleset.
 
-<!-- /coderabbit-ai-generated:v1 -->

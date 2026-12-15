@@ -78,10 +78,5 @@ These claims require separate integration profiles and independent validation. I
 
 ## Licensing
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:7e5a6070ea07c8a51dd9208b7e56d03d70d1e2f1ba5ee96ab0a1cc430efdc3be -->
-
 See [conformance asset licensing](../CONFORMANCE-LICENSES.md) for the named assets and the [repository license](../LICENSE) for ADAE as a whole.
 
-<!-- /coderabbit-ai-generated:v1 -->

@@ -1,32 +1,38 @@
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:f0ba13a1fc85f2ffe9dd1abac385de415acdfc417646711b520f48bf385e964b -->
-
 # Agent Delegation Attestation Engine (ADAE)
+
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/danielcarredano/ADAE/badge)](https://scorecard.dev/viewer/?uri=github.com/danielcarredano/ADAE)
 
 ADAE is an open source reference implementation for giving a software agent limited authority to act, revoking that authority across a delegation chain, and verifying the resulting evidence. It connects verified workload identity with signed application delegation. The PostgreSQL ledger enforces action scope, replay protection and spend limits, and the execution gateway rechecks authorization before a tool runs.
 
-**Status:** Ready for independent technical review. The repository contains a local integration lab and repeatable checks. It does not establish production readiness for any deployment.
+**Status:** Alpha. ADAE has **not** had an independent third-party security audit or protocol review; all test, conformance and CI results in this repository were produced by the project itself. The repository contains a local integration lab and repeatable checks for outside reviewers. It does not establish production readiness for any deployment.
+
+**Start here:** [Protect an MCP server](#protect-an-mcp-server) · [Specification overview](docs/SPEC.md) · [Threat model](docs/threat-model.md) · [Compliance mapping](docs/compliance-mapping.md) (aligned with NIST guidance; not a compliance claim)
 
 ## Quickstart
 
 With Git, Make and Docker Compose:
 
 ```sh
-git clone https://github.com/shshhsdans-alt/ADAE.git
+git clone https://github.com/danielcarredano/ADAE.git
 cd ADAE
 make quickstart
 ```
 
 Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, synthetic identity and simulated actions. Compose also starts PostgreSQL and applies the schema for local development. Press Ctrl-C and run `make down` to stop the stack and keep the database volume.
 
-## Download and verify a release
+## Protect an MCP server
 
-[v0.21.1 release notes and downloads](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) include the Python wheel, source distribution, CycloneDX SBOM and a Sigstore bundle for each. Follow the [artifact verification instructions](RELEASING.md#verify-a-release) before installing. The package is distributed through [GitHub Releases](https://github.com/shshhsdans-alt/ADAE/releases).
+[`examples/protect_mcp_server/server.py`](examples/protect_mcp_server/server.py) (about 50 lines) puts an existing tool behind ADAE using the real adapter API: `PostgresMcpAuthorizationBackend`, `ExecutionGateway` and `create_adae_mcp_server`. Agents call `adae_authorize_action` with their signed delegation chain; the tool runs only through `adae_execute_action`, after ADAE rechecks the receipt and revocation. The example needs a migrated PostgreSQL ledger, a host-verified SPIFFE JWT-SVID and your identity provider's token verifier; [a test](tests/test_protect_mcp_server_example.py) keeps it importable and wired. See the [MCP integration guide](docs/mcp-integration-v1.md) for the full contract.
 
-## Independent review
+## Supply chain
 
-Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/shshhsdans-alt/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
+- **Release artifacts:** [GitHub Releases](https://github.com/danielcarredano/ADAE/releases) (for example [v0.21.1](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1)) ship the Python wheel and source distribution with a **CycloneDX SBOM** (`sbom.cdx.json`) and a **Sigstore bundle** (`*.sigstore.json`) for each file. The package is not on PyPI.
+- **Build provenance:** the [release workflow](.github/workflows/release.yml) records a GitHub build-provenance attestation for each artifact. Verify artifacts, signatures and provenance with the [release verification steps](RELEASING.md#verify-a-release) before installing.
+- **CI controls:** every GitHub Action is pinned to a commit SHA; CI runs `pip-audit`, dependency review, CodeQL and [OpenSSF Scorecard](.github/workflows/scorecard.yml), whose results are published to the badge above. Dependabot keeps pins current.
+
+## For reviewers
+
+Outside review is the most useful contribution right now. Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/danielcarredano/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
 
 On Linux x86-64 with Docker, Make, Bash, curl and `sha256sum`, run:
 
@@ -40,11 +46,11 @@ Review one action from ingress to evidence. Check which identity and policy inpu
 
 - **Protocol and interoperability:** [Delegation envelope](docs/protocol-profile-adae-delegation-v1.md), [experimental signed argument-constraint companion](docs/protocol-profile-adae-argument-constraints-v1.md) and [offline vectors](conformance/argument-constraints-v1/vectors.json), [ledger state machine](docs/ledger-state-machine.md), [conformance suites](CONFORMANCE.md), [experimental Go verifier](interop/go/README.md).
 - **Implementation boundaries:** [Identity binding](docs/cross-layer-identity-and-spire-workload-api-v1.md), [execution enforcement](docs/execution-enforcement-v1.md), [witnessed evidence](docs/witnessed-evidence-v1.md), [responsibility binding](docs/responsibility-binding-v1.md).
-- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/shshhsdans-alt/ADAE/issues).
+- **Reporting:** Include the revision, environment, expected invariant and observed result. Use [SECURITY.md](SECURITY.md) for confidential findings and [CONTRIBUTING.md](CONTRIBUTING.md) for other feedback. Report reproducible non-security bugs through [GitHub Issues](https://github.com/danielcarredano/ADAE/issues).
 
 ## Verification status
 
-For [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/shshhsdans-alt/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/shshhsdans-alt/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/shshhsdans-alt/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/shshhsdans-alt/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/shshhsdans-alt/ADAE/actions?query=branch%3Amain) for newer runs.
+For [`v0.21.1`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/danielcarredano/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/danielcarredano/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/danielcarredano/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/danielcarredano/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/danielcarredano/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/danielcarredano/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/danielcarredano/ADAE/actions?query=branch%3Amain) for newer runs.
 
 | Review area | Reproduce | What to look for |
 | --- | --- | --- |
@@ -54,7 +60,7 @@ For [`v0.21.1`](https://github.com/shshhsdans-alt/ADAE/releases/tag/v0.21.1) at 
 | Depth, clock skew and crash recovery | [Ledger state machine and reproduction steps](docs/ledger-state-machine.md) | Verification at 1, 5 and 10 hops, portable state traces, and single charge recovery after failover during and after commit. |
 | Full local evaluator | [Security engineer evaluation guide](docs/security-engineer-evaluation.md) | Fresh PostgreSQL schema, conformance output and the database-backed assurance checks. |
 
-**Evidence limits:** The failover lab uses synchronous PostgreSQL replication with the old primary stopped before promotion. Payment recovery uses a simulated idempotent provider; production reconciliation is a deployment responsibility. The witnesses and trust anchors in the walkthrough are synthetic. The lab does not establish independently operated witness availability, live workload API publication of certificate revocation lists, safety under split brain, or production performance. Signed responsibility records do not establish legal liability.
+**Evidence limits:** The failover lab uses synchronous PostgreSQL replication with the old primary stopped before promotion. Payment recovery uses a simulated idempotent provider; production reconciliation is a deployment responsibility. The witnesses and trust anchors in the walkthrough are synthetic. The lab does not establish independently operated witness availability, live workload API publication of certificate revocation lists, safety under split brain, or production performance. Signed responsibility records do not establish legal liability. No independent third-party audit has been performed; see [threat model R8](docs/threat-model.md#7-residual-risks).
 
 ## Repository map
 
@@ -75,6 +81,8 @@ For detailed setup, API examples and earlier validation results, see the [refere
 
 ## Standards and community review
 
-ADAE is an independent protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. See the [standards alignment guide](docs/standards-alignment.md) for related specifications and the current interoperability limits.
+ADAE is a project-specific protocol proposal. It is not an IETF standard, an IETF Working Group document, or a SPIFFE/SPIRE-endorsed project. See the [standards alignment guide](docs/standards-alignment.md) for related specifications and the current interoperability limits.
 
-<!-- /coderabbit-ai-generated:v1 -->
+## AI assistance
+
+AI coding and review tools assisted in writing this code and documentation. The maintainer reviews every change and is responsible for the code. See [CONTRIBUTING.md](CONTRIBUTING.md#ai-assistance).

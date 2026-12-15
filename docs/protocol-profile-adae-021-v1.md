@@ -28,7 +28,7 @@ The implementation is split into profiles with independent version identifiers:
 | Cross-layer request binding | `adae-request-binding/1` | `ada_ledger.binding` |
 | Signed action receipt | `adae-action-receipt/1`, JWS `typ=adae-receipt+jws` | `ada_ledger.receipts` |
 | Signed evidence | JWS `typ=adae-evidence+jws` | `ada_ledger.receipts` and `ada_ledger.provenance_verify` |
-| Cross-organization responsibility | COSE_Sign statement | `ada_ledger.liability` |
+| Cross-organization responsibility | COSE_Sign statement | `ada_ledger.cross_org_responsibility` (legacy alias `ada_ledger.liability`) |
 | Revocation delivery | tenant-ordered epoch/event profile | `ada_ledger.revocation_delivery` |
 | Transparency checkpoint | C2SP tlog note and witness cosignatures | `ada_ledger.tlog`, `ada_ledger.witness` |
 | 0.21 conformance corpus | `adae-conformance-report/1` | `conformance/` |
@@ -108,7 +108,7 @@ Within the tenant's acceptance/revocation serialization boundary, the ledger MUS
 8. validate the action nonce, expiry, consumer identity, amount and usage ceilings;
 9. atomically consume the replay identifier/nonce and persist the accepted action;
 10. create the signed action receipt and append its transparency leaf in the same transaction when provenance is enabled;
-11. bind any required cross-organization liability statement to the exact hop and registered terms.
+11. bind any required cross-organization responsibility statement to the exact hop and registered terms.
 
 Any invariant failure MUST reject the request without executing the downstream tool/action. An execution adapter MUST only run after a successful, durable acceptance claim and MUST use the accepted request/receipt identifiers for idempotency. A lost acknowledgement MUST be reconciled against the durable acceptance record; it MUST NOT trigger a second side effect.
 
@@ -160,7 +160,7 @@ The bundle is evidence of the claims and log inclusion it actually verifies. It 
 
 ## 7. Cross-organization responsibility binding
 
-When a delegation crosses organization boundaries and the deployment policy requires liability/responsibility binding, the hop MUST carry a COSE_Sign statement with exactly two signatures: one from an active key controlled by the delegator organization and one from an active key controlled by the delegatee organization. The signed statement MUST bind the tenant, exact hop index and delegation digest, delegator/delegatee principals and organizations, and the registered terms identifier, version, and digest.
+When a delegation crosses organization boundaries and the deployment policy requires cross-organization responsibility binding, the hop MUST carry a COSE_Sign statement with exactly two signatures: one from an active key controlled by the delegator organization and one from an active key controlled by the delegatee organization. The signed statement MUST bind the tenant, exact hop index and delegation digest, delegator/delegatee principals and organizations, and the registered terms identifier, version, and digest.
 
 The verifier MUST check both signatures against the respective organization's active registered key set. The two signatures MUST be distinct and MUST belong to distinct organizations. The terms digest MUST match the digest registered for the exact terms identifier and version. A statement for a different hop, tenant, principal, organization, terms version, or terms digest MUST be rejected.
 
@@ -170,7 +170,7 @@ This cryptographic binding records that the identified keys signed the statement
 
 ### 8.1 Conformance corpus
 
-The release ships a deterministic corpus at `conformance/vectors/` and a machine-readable fingerprint manifest at `conformance/manifest.json`. The current 0.21 corpus contains **58 vectors** across seven suites: delegation, attenuation, binding, revocation, receipts, checkpoints, and liability. The harness also contains **16 registered adversarial scenarios**. Corpus fingerprints and vector identifiers are normative test inputs; generated output MUST reproduce the committed manifest.
+The release ships a deterministic corpus at `conformance/vectors/` and a machine-readable fingerprint manifest at `conformance/manifest.json`. The current 0.21 corpus contains **58 vectors** across seven suites: delegation, attenuation, binding, revocation, receipts, checkpoints, and liability (legacy suite name for cross-organization responsibility statements). The harness also contains **16 registered adversarial scenarios**. Corpus fingerprints and vector identifiers are normative test inputs; generated output MUST reproduce the committed manifest.
 
 A conforming implementation MUST run all vectors for each profile it claims to support. It MUST reject every invalid vector and accept every valid vector. It MUST preserve stable failure categories where the profile defines them. It MUST NOT pass a vector by silently skipping a suite, converting an adapter failure into a protocol rejection, or treating an unparseable response as invalid input.
 
@@ -209,7 +209,7 @@ Implementations MUST protect signing keys, tenant isolation, revocation ledger i
 
 A five-second revocation bound is a configured freshness objective, not instantaneous global revocation. The PostgreSQL ledger remains the authoritative serialization boundary; a Cloudflare Durable Object or other edge projection is a derived admission/cache layer, not a globally atomic consensus service. No cross-region linearizability is claimed.
 
-The current profile does not claim WIMSE conformance, OCSP support, production-scale load performance, formal verification, independent penetration-test completion, legal enforceability of liability terms, certification, or absence of vulnerabilities. Customer KMS/HSM custody, live multi-workload SPIRE/CRL staging, high-availability/failover, sustained scale testing, tenant-isolation review, independent protocol review, and penetration testing remain deployment gates.
+The current profile does not claim WIMSE conformance, OCSP support, production-scale load performance, formal verification, independent penetration-test completion, legal enforceability of responsibility terms, certification, or absence of vulnerabilities. Customer KMS/HSM custody, live multi-workload SPIRE/CRL staging, high-availability/failover, sustained scale testing, tenant-isolation review, independent protocol review, and penetration testing remain deployment gates.
 
 ## 10. References
 

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	verifier "github.com/shshhsdans-alt/ADAE/interop/go"
+	verifier "github.com/danielcarredano/ADAE/interop/go"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"

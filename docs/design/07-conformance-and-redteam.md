@@ -19,7 +19,7 @@ committed files drift from the generator. Each vector is self-contained
 | binding | delegatee PoP | intermediate key with swapped kid, other action, expired, certificate mismatch, cross-tenant |
 | receipts | EdDSA receipt | unsigned, `alg: none`, kid confusion, payload tamper |
 | checkpoints | quorum checkpoint, inclusion, consistency | below quorum, operator-only cosignature, tampered size, wrong origin, wrong index, split view |
-| liability | dual-signed statement | missing signature, same org twice, other hop, unregistered terms |
+| liability (legacy suite name; cross-org responsibility) | dual-signed statement | missing signature, same org twice, other hop, unregistered terms |
 
 ## Runner and adapters
 

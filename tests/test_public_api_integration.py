@@ -11,7 +11,7 @@ def test_021_exports_new_security_primitives_without_removing_020_runtime_api():
         "VerifiedWitnessCheckpoint",
         "RdsIamDatabasePasswordProvider",
         "PostgresLedger",
-        # New 0.21 request, revocation, provenance, and liability contracts.
+        # 0.21 request, revocation, provenance, and cross-org responsibility contracts (legacy liability names kept).
         "AcceptanceRequest",
         "DELEGATEE_PROOF_PROFILE",
         "DELEGATEE_PROOF_TYP",
@@ -23,6 +23,8 @@ def test_021_exports_new_security_primitives_without_removing_020_runtime_api():
         "LocalEd25519Signer",
         "LiabilityStatementError",
         "VerifiedLiabilityStatement",
+        "ResponsibilityStatementError",
+        "VerifiedResponsibilityStatement",
         "VerifiedRequestBinding",
         "RevocationSubject",
         "chain_revocation_subjects",
@@ -31,6 +33,8 @@ def test_021_exports_new_security_primitives_without_removing_020_runtime_api():
         "request_digest",
         "sign_liability_statement",
         "verify_liability_statement",
+        "sign_responsibility_statement",
+        "verify_responsibility_statement",
         "verify_provenance_evidence",
         "verify_receipt",
         "verify_checkpoint",
