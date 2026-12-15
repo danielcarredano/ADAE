@@ -360,6 +360,17 @@ and ordinary request headers.
 
 The opt-in `scripts/run_live_spire_independent_workloads.sh` workflow now also launches the actual `adae-pq-tls-proxy` against the disposable SPIRE Workload API after upstream-CA rollover and old-root pruning. It obtains distinct server/client SVIDs for separate workload UIDs, signs a short-lived ML-DSA-65 crypto policy and observer key for the test only, then sends a real HTTP request through the Go proxy to an isolated ASGI-compatible Unix-socket verifier.
 
-The ASGI verifier independently validates the proxy-to-ASGI proof, the peer SVID chain against the post-rotation SPIRE trust bundle, the ML-DSA-65 observer JWS, its request digest, and the edge-authorization secret. The Go test client confirms TLS 1.3 with `X25519MLKEM768`. A second client offering only classical X25519 must fail during the TLS handshake; it must not reach the ASGI application. Machine-readable, sanitized evidence is recorded in `docs/benchmark-evidence/2026-12-12/live-spire-pq-tls-proxy-v1.json`.
+The ASGI verifier independently validates the proxy-to-ASGI proof, the peer SVID chain against the post-rotation SPIRE trust bundle, the ML-DSA-65 observer JWS, its request digest, and the edge-authorization secret. The Go test client confirms TLS 1.3 with `X25519MLKEM768` by default. A second client offering only classical X25519 must fail during the TLS handshake; it must not reach the ASGI application. Machine-readable, sanitized evidence for that original run is recorded in `docs/benchmark-evidence/2026-12-12/live-spire-pq-tls-proxy-v1.json`.
+
+The same disposable lab can exercise the ML-KEM-1024/P-384 candidate using the explicit allowlisted override:
+
+```sh
+ADAE_LIVE_PQ_TLS_GROUP=SecP384r1MLKEM1024 \
+  ADA_TEST_DATABASE_URL="$ADA_TEST_DATABASE_URL" \
+  bash scripts/run_live_spire_independent_workloads.sh \
+  build/verification/live-spire-pq-tls-secp384r1-mlkem1024.json
+```
+
+A successful run confirms the actual TLS 1.3 negotiated group, independently verifies the ML-DSA-65 observer report and SPIRE SVID, confirms PostgreSQL nonce consumption/replay rejection, and denies a classical-only peer before HTTP reaches the application. Sanitized result: `docs/benchmark-evidence/2026-12-15-live-spire-pq-tls-secp384r1-mlkem1024.json`. This remains a disposable local SPIRE lab; its SVID certificate signatures and policy/observer signatures are still ML-DSA-65 plus the configured SPIRE issuance profile, so it is not complete CNSA 2.0 assurance. The Workload API returned zero CRLs in this run, so live native CRL publication/refresh is still not demonstrated.
 
 This is a disposable local interoperability test, not a production deployment. The ASGI smoke backend uses an in-memory replay cache; PostgreSQL-backed observer nonce admission is exercised separately by the migration/database tests. The test ML-DSA keys are ephemeral and are not protected by hardware-backed key custody. No FIPS validation, CNSA 2.0 compliance, or government approval is claimed. Go TLS handshake rejection is tested against synthetic, CA-signed CRLs and a generated X.509 chain. Native Workload API CRL streaming, updates, empty-set invalidation and startup failure are covered by local gRPC service tests. SPIRE 1.16.0's live Workload API returned no CRLs in this lab, so native CRL publication and refresh against a real SPIRE server remain unverified.
