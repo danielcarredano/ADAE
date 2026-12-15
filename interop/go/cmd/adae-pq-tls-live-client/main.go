@@ -54,6 +54,10 @@ func main() {
 	if socket == "" || port == "" {
 		fatal("Workload API socket and proxy port are required")
 	}
+	groupName, groupID, err := configuredPQGroup()
+	if err != nil {
+		fatal("invalid ADAE_LIVE_PQ_TLS_GROUP: %v", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -104,7 +108,7 @@ func main() {
 		ServerName:       "localhost",
 		RootCAs:          roots,
 		Certificates:     []tls.Certificate{clientCertificate},
-		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+		CurvePreferences: []tls.CurveID{groupID},
 		NextProtos:       []string{"http/1.1"},
 	}
 	transport := &http.Transport{TLSClientConfig: pqTLS, ForceAttemptHTTP2: false, DisableKeepAlives: true}
@@ -127,7 +131,7 @@ func main() {
 	if response.StatusCode != http.StatusOK || response.TLS == nil {
 		fatal("proxy did not return an authenticated response: status=%d body=%s", response.StatusCode, responseBody)
 	}
-	if response.TLS.Version != tls.VersionTLS13 || response.TLS.CurveID != tls.X25519MLKEM768 {
+	if response.TLS.Version != tls.VersionTLS13 || response.TLS.CurveID != groupID {
 		fatal("TLS state did not use the required hybrid group: version=%s group=%s", tlsVersionName(response.TLS.Version), response.TLS.CurveID)
 	}
 
@@ -142,7 +146,7 @@ func main() {
 	report.CurveID = uint16(response.TLS.CurveID)
 	report.ServerName = response.TLS.ServerName
 	if report.Response.Status != "passed" || report.Response.PeerSPIFFEID != clientSPIFFEID ||
-		report.Response.ObserverKID == "" || report.Response.ObserverNegotiated != "X25519MLKEM768" ||
+		report.Response.ObserverKID == "" || report.Response.ObserverNegotiated != groupName ||
 		!report.Response.EdgeAuthorizationSeen || report.Response.DurableNonceStore != "postgresql" ||
 		!report.Response.DurableNonceReplayDenied {
 		fatal("ASGI did not independently verify the signed observer evidence: %s", responseBody)
@@ -174,6 +178,21 @@ func main() {
 		fatal("serialize client report: %v", err)
 	}
 	fmt.Println(string(encoded))
+}
+
+func configuredPQGroup() (string, tls.CurveID, error) {
+	name := os.Getenv("ADAE_LIVE_PQ_TLS_GROUP")
+	if name == "" {
+		name = "X25519MLKEM768"
+	}
+	switch name {
+	case "X25519MLKEM768":
+		return name, tls.X25519MLKEM768, nil
+	case "SecP384r1MLKEM1024":
+		return name, tls.SecP384r1MLKEM1024, nil
+	default:
+		return "", 0, fmt.Errorf("group %q is not in the live-test allowlist", name)
+	}
 }
 
 func tlsVersionName(version uint16) string {
