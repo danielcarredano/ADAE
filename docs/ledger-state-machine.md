@@ -1,9 +1,3 @@
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:0ed5a812ff83ab8447b48ab7c37504f344cbe986b033299f956e3418fa637a62 -->
-
 # Implementing the ADAE acceptance ledger
 
 PostgreSQL 17.12 is the tested reference. The externally observable transition rules below describe the hardened v4 path. The [0.21 profile](protocol-profile-adae-021-v1.md) defines signed wire objects, identity checks and error semantics. SQL function names, table layout, lock algorithms and isolation-level names are implementation details. An implementation must preserve the outcomes, including under concurrency and restart.
@@ -42,27 +36,15 @@ Each measurement uses 100 sequential samples per depth after a warmup, rotating 
 
 **What passed.** Go and Python agreed on the ordered IDs of all three signed chains. The [six-step portable trace](../proof/edge/state-trace.json) matched PostgreSQL and a separate file-backed SQLite model: accept, deny replay, deny excess spend without consuming the nonce, accept its affordable retry, revoke the parent, and deny its descendant. The test checks durable counts and per-hop spend after each step. SQLite models the sequential transitions *after verification* for one tenant; it is not a second complete ADAE service.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:a8d7552da00ef5ed1478a16b16ee26a39dc53b258fa2b1f717def78e01f1450e -->
-
 The reference ledger denied requests when issuer and verifier clocks agreed with each other but were an hour ahead of or behind the ledger. The verifier also rejected the reverse case, with only its clock offset. Epoch observations displaced by ±8 s were rejected. A 100 ms lock hold allowed acceptance; a 6.1 s hold made the observation stale. Killing a blocked database session before commit left no partial acceptance. With all lab runtime sessions closed and reconnects refused, even a cached epoch and a previously accepted receipt produced no new acceptance, spend or execution attempt. The receipt could be claimed after recovery. These tests inject timestamps and database unavailability; live NTP corrections, a drifting database clock, multi-region consensus and post-commit response loss were not exercised here.
 
 ### Losing the response after commit
 
 Run `bash proof/failover/run.sh` from the checkout on Linux with a local Docker daemon and the Python test dependencies above (set `PYTHON` to your virtual environment's interpreter). This separate test creates a primary and a physical streaming standby using the pinned PostgreSQL 17.12 image. It requires synchronous replay (`remote_apply`). After the ledger commits a seven-unit action, the test server kills the primary before writing any receipt bytes to its loopback client. It promotes the standby only after the old primary has stopped.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:799afcfe35a23c35518ed11b19968f1a693d6d969035454e517defddb51bb967 -->
-
 The [original recorded run](verification/edge/postgres-17.12-failover.json) recovered the original signature and action digest by tenant and action ID. Retrying the same nonce and action ID was rejected. The promoted ledger contained one accepted action, one nonce and one seven-unit charge against each of the three hop budgets. Two competing execution claims yielded one successful simulated adapter call and one replay denial. GitHub Actions now runs the depth proof and both recovery modes and uploads a JSON scorecard for each.
 
 Use `bash proof/failover/run.sh during-commit` to interrupt the database connection before the driver receives a COMMIT result. The test pauses replay, observes PostgreSQL waiting in synchronous COMMIT and confirms the standby has flushed the WAL before stopping the primary. The driver must report a connection error. The recovery process promotes the standby after resuming replay, verifies the persisted signed receipt and confirms the charge retry is rejected.
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:ca072f4aec961b19951e99d880a673dd305477bdb51fc264f33583be2eca025a -->
 
 In both modes a separate executor process exits after committing a payment to a durable SQLite provider fixture, leaving the ADAE attempt in the claimed state. A restart cannot obtain a new execution claim. The test reconciler reads the stored idempotency key, looks up the original payment, verifies that a manual same-key provider retry returns that payment without creating another, and records completion. This exercises the existing operator reconciliation contract with a simulated idempotent provider. It does not implement automatic production reconciliation or test asynchronous replication or a live payment provider.
 
@@ -74,18 +56,5 @@ This is an operator-directed recovery exercise with a known common ledger histor
 
 ### Portable execution trace
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:3424d0f84a5890391b93198cf0a6767c94e03349910f960d6792c85b1d6ae127 -->
-
 `make edge-proof` also runs an [11-step trace](../proof/edge/execution-trace.json) through the PostgreSQL reference and a separate SQLite model. Each step specifies the observable decision, number of accepted actions, spend at every hop and durable execution attempts. It covers a duplicate claim while claimed, an indeterminate completion, a denied retry after that completion, and denial of a previously accepted receipt after ancestor revocation. This tests sequential state transitions for one tenant. Independent implementation by an outside team and provider-specific reconciliation are separate validation steps. The same command gives Go and Python identical signed chains at 1, 5 and 10 hops and checks both implementations at four exact times: one second before validity, the first valid second, the last valid second and the first expired second.
 
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- /coderabbit-ai-generated:v1 -->

@@ -19,15 +19,15 @@ from typing import Any
 
 from ada_ledger.binding import create_delegatee_proof
 from ada_ledger.canonical_json import canonicalize_json
-from ada_ledger.delegation import delegation_digest, sign_delegation
-from ada_ledger.liability import (
+from ada_ledger.cross_org_responsibility import (
     _b64,
     _unb64,
     cbor_decode,
     cbor_encode,
-    sign_liability_statement,
+    sign_responsibility_statement,
     statement_payload,
 )
+from ada_ledger.delegation import delegation_digest, sign_delegation
 from ada_ledger.receipts import RECEIPT_TYP, sign_jws
 from ada_ledger.revocation_authority import create_revocation_request
 from ada_ledger.revocation_subjects import key_subject_digest, principal_subject_digest
@@ -294,7 +294,7 @@ def liability_vectors() -> list[dict]:
         p.update(kw)
         return p
 
-    good = sign_liability_statement(payload(), delegator_signer=acme, delegatee_signer=globex)
+    good = sign_responsibility_statement(payload(), delegator_signer=acme, delegatee_signer=globex)
     single = cbor_decode(_unb64(good))
     single.value[3] = single.value[3][:1]
     base = {"tenant_id": TENANT, "hop_index": 1, "hop_digest": delegation_digest(c[1]), "delegator_principal": "agent:a",
@@ -306,12 +306,12 @@ def liability_vectors() -> list[dict]:
         _vector("liability/invalid/missing-one-signature", "liability", "only the delegator signed",
                 {**base, "statement": _b64(cbor_encode(single))}, False, "signatures"),
         _vector("liability/invalid/same-organization-twice", "liability", "delegator key used for both signatures",
-                {**base, "statement": sign_liability_statement(payload(), delegator_signer=acme, delegatee_signer=acme)}, False, "signatures"),
+                {**base, "statement": sign_responsibility_statement(payload(), delegator_signer=acme, delegatee_signer=acme)}, False, "signatures"),
         _vector("liability/invalid/other-hop", "liability", "statement for hop 2 presented for hop 1",
-                {**base, "statement": sign_liability_statement(payload(hop_index=2, hop_digest=delegation_digest(c[2])),
+                {**base, "statement": sign_responsibility_statement(payload(hop_index=2, hop_digest=delegation_digest(c[2])),
                                                                delegator_signer=acme, delegatee_signer=globex)}, False, "binding"),
         _vector("liability/invalid/unregistered-terms", "liability", "terms digest not registered",
-                {**base, "statement": sign_liability_statement(payload(terms={"id": "adae-interorg", "version": "1.0", "digest": "6" * 64}),
+                {**base, "statement": sign_responsibility_statement(payload(terms={"id": "adae-interorg", "version": "1.0", "digest": "6" * 64}),
                                                                delegator_signer=acme, delegatee_signer=globex)}, False, "terms"),
     ]
 

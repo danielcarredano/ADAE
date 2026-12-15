@@ -41,6 +41,12 @@ from .cloudflare_trust import (
     VerifiedReplayClaim,
 )
 from .connection_guard import RevocationConnectionGuard
+from .cross_org_responsibility import (
+    ResponsibilityStatementError,
+    VerifiedResponsibilityStatement,
+    sign_responsibility_statement,
+    verify_responsibility_statement,
+)
 from .delegation import (
     DelegationChainError,
     delegation_digest,
@@ -79,6 +85,8 @@ from .interop import (
     parse_spiffe_id,
     verify_jwt_svid,
 )
+
+# Deprecated 0.21 aliases (same objects); kept so existing imports keep working.
 from .liability import (
     LiabilityStatementError,
     VerifiedLiabilityStatement,
@@ -259,6 +267,7 @@ __all__ = [
     "ReplayDetected",
     "RequestDenied",
     "ResponsibilityBindingError",
+    "ResponsibilityStatementError",
     "RevocationConnectionGuard",
     "RevocationDeliveryClaim",
     "RevocationDeliveryError",
@@ -299,6 +308,7 @@ __all__ = [
     "VerifiedReplayClaim",
     "VerifiedRequestBinding",
     "VerifiedResponsibilityRecord",
+    "VerifiedResponsibilityStatement",
     "VerifiedRevocationAck",
     "VerifiedRevocationEpochChain",
     "VerifiedRevocationRequest",
@@ -344,6 +354,7 @@ __all__ = [
     "sign_jws",
     "sign_liability_statement",
     "sign_responsibility_record",
+    "sign_responsibility_statement",
     "trust_anchor_subject_digest",
     "unique_digests",
     "verify_argument_constraints_chain",
@@ -363,6 +374,7 @@ __all__ = [
     "verify_receipt",
     "verify_request_binding",
     "verify_responsibility_record",
+    "verify_responsibility_statement",
     "verify_revocation_ack_jws",
     "verify_revocation_epoch_chain",
     "verify_revocation_jws",

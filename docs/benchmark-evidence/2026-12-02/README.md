@@ -7,13 +7,9 @@ This pack records repeatable local engineering checks for the scoped revocation-
 ## Contents
 
 - [`scoped-revocation-request-0.23.json`](scoped-revocation-request-0.23.json) — earlier commit-bound Go/Python request-profile evidence (source commit `783bd60`).
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:0ccf6765233d285fe93cb7a178c9e9adcd9852587d9f6aafff3891388aaadfde -->
 
 The `revocation-epoch-chain-0.23.json` summary referenced by this pack is missing from the repository. The individual reports listed below remain available.
 
-<!-- /coderabbit-ai-generated:v1 -->
 - [`security-engineer-evaluation-0.23.json`](security-engineer-evaluation-0.23.json) — full isolated PostgreSQL 17.12 evaluator report and hashed artifact inventory.
 - [`security-engineer-benchmark-0.23.json`](security-engineer-benchmark-0.23.json) — seven open conformance profiles, each repeated three times.
 - [`security-engineer-redteam-0.23.json`](security-engineer-redteam-0.23.json) — database-backed attack report.
@@ -27,7 +23,7 @@ The `revocation-epoch-chain-0.23.json` summary referenced by this pack is missin
 - PostgreSQL evaluator: **8/8 stages passed** on PostgreSQL 17.12; 102/102 fresh Supabase-layout tests; 58/58 open 0.21 protocol vectors; 16/16 database-backed red-team attacks blocked.
 - Database-backed red team: **16/16 attacks blocked**, zero escapes, all control checks passed.\n- CRL/X.509/host regression suite after the native CRL and PEM fallback milestone: **75 passed, 0 failed**; focused CRL/SPIRE transport suites: **36 passed, 0 failed**.
 - Seven conformance profiles, three repetitions: **522/522** measured executions. The `adae.revocation-request.v1` suite contributed **22/22 per run; 66/66 total**, and `adae.revocation-epoch-chain.v1` contributed **16/16 per run; 48/48 total**.
-- Independent Go request verifier: **22/22** shared vectors; independent epoch-chain verifier: **16/16**, including cross-language chain-digest parity. Module verification, race tests and vet passed; Go package statement coverage 81.0%; bounded request/epoch parser fuzz campaigns passed.
+- Separately written Go request verifier: **22/22** shared vectors; separately written Go epoch-chain verifier: **16/16**, including cross-language chain-digest parity. Module verification, race tests and vet passed; Go package statement coverage 81.0%; bounded request/epoch parser fuzz campaigns passed.
 - Live SPIRE: distinct server/client UIDs 2201/2202, distinct SPIFFE IDs, actual Workload API X.509/JWT-SVID retrieval, mTLS, Go cross-layer request before/after CA rotation, overlap/pruning and old-credential rejection passed.
 - Live ADAE certificate revocation: two requests on one real mTLS keep-alive socket passed before revocation; the certificate-bound durable event committed at epoch 1; the active socket was closed; a fresh TLS handshake succeeded but its protected request received 403 connection_revoked before application execution.
 

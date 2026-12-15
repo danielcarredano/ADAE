@@ -312,12 +312,12 @@ async def _unsigned_receipt(env: Env):
 
 @attack("cross_org_missing_signature", "liability", "cross-org hop with a statement signed by only one organization")
 async def _cross_org(env: Env):
-    from ada_ledger.liability import (
+    from ada_ledger.cross_org_responsibility import (
         _b64,
         _unb64,
         cbor_decode,
         cbor_encode,
-        sign_liability_statement,
+        sign_responsibility_statement,
         statement_payload,
     )
     from ada_ledger.trust import jwk_thumbprint
@@ -342,7 +342,7 @@ async def _cross_org(env: Env):
         delegatee={"principal": "agent:b", "organization_id": "globex", "key_thumbprint": jwk_thumbprint(globex.public_jwk())},
         terms_id="t", terms_version="1", terms_digest_hex=terms, liability_cap_minor=1, currency="USD",
         jurisdiction="US", effective_at=now - 60, expires_at=now + 600)
-    full = sign_liability_statement(payload, delegator_signer=acme, delegatee_signer=globex)
+    full = sign_responsibility_statement(payload, delegator_signer=acme, delegatee_signer=globex)
     one = cbor_decode(_unb64(full))
     one.value[3] = one.value[3][:1]
     blocked, outcome, reason = await expect_refusal(env.accept(chain, statements=[_b64(cbor_encode(one))]))

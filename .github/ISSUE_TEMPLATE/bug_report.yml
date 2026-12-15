@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         **Is this a security vulnerability?** If it could let someone bypass authorization, revocation, budgets, signatures, tenant isolation or evidence integrity, **stop** and report it privately:
-        https://github.com/shshhsdans-alt/New-project-/security/advisories/new
+        https://github.com/danielcarredano/ADAE/security/advisories/new
   - type: checkboxes
     id: not-security
     attributes:

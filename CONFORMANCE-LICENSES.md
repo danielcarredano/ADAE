@@ -19,12 +19,12 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/revocation_request_v1.py`
 - `src/adae_conformance/revocation_epoch_chain_v1.py`
 - `src/adae_conformance/revocation_epoch_chain_v1.json`
-- `interop/go/testdata/revocation_epoch_chain_v1.json` (shared epoch/event snapshot inputs and expected decisions for the independent Go implementation)
+- `interop/go/testdata/revocation_epoch_chain_v1.json` (shared epoch/event snapshot inputs and expected decisions for the separately written Go implementation)
 - `tests/test_revocation_epoch_chain.py`
 - `tests/test_revocation_epoch_chain_conformance.py`
 - `interop/go/revocation_epoch_chain_conformance_test.go`
 - `src/adae_conformance/revocation_request_v1.json`
-- `interop/go/testdata/revocation_request_v1.json` (shared signed request inputs and expected decisions for the independent Go implementation)
+- `interop/go/testdata/revocation_request_v1.json` (shared signed request inputs and expected decisions for the separately written Go implementation)
 - `interop/go/testdata/revocation_event_v1.json` (verbatim copy of the published signed revocation-event corpus)
 - `docs/revocation-event-conformance-v1.md`
 - `docs/revocation-request-conformance-v1.md`
@@ -41,12 +41,6 @@ The following files are made available under the Apache License, Version 2.0, re
 - `tests/test_cross_layer_binding_conformance.py`
 - `tests/test_revocation_freshness_conformance.py`
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:2cf15de36b8d920f74305f2e0e1ec0c109b2b1097e92eaa3ad6083d9ffd05378 -->
-
 This notice identifies the named conformance assets. The [repository license](LICENSE) and [NOTICE](NOTICE) describe the license for ADAE as a whole.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 SPDX identifiers are included in the licensed source files. For the exact grant and conditions, read `CONFORMANCE-LICENSE`.

@@ -218,7 +218,7 @@ ADAE_SPIFFE_WORKLOAD_API_SOCKET="$agent_socket" python "$worker_root/scripts/che
   --project-root "$worker_root" --socket "$agent_socket" --server-name localhost --timeout 35 --worker-timeout 25 \
   --result-dir "$lab_dir/results" --report-file "$lab_dir/raw-report.json"
 
-# Exercise the independent Go verifier through the real SPIRE Workload API.
+# Exercise the separately written Go verifier through the real SPIRE Workload API.
 # The server runs as UID 2201 and the client as UID 2202, matching the two
 # separately-attested registration entries above.
 (
@@ -299,7 +299,7 @@ if run.get("server", {}).get("verified_client_spiffe_id") != run.get("client_spi
 if run.get("client", {}).get("peer_spiffe_id") != run.get("server_spiffe_id"):
     raise SystemExit("client did not verify the expected server identity")
 if go_client.get("status") != "passed" or go_client.get("http_status") != 200:
-    raise SystemExit(f"independent Go live SPIRE cross-layer test did not pass: {go_client}")
+    raise SystemExit(f"separately written Go live SPIRE cross-layer test did not pass: {go_client}")
 if go_client.get("spiffe_id") != "spiffe://example.org/ns/production/sa/adae-outbound-client":
     raise SystemExit("Go Workload API client received the wrong client SPIFFE ID")
 if go_client.get("peer_spiffe_id") != go_client.get("spiffe_id"):

@@ -100,13 +100,7 @@ The current local reference target verifies all five ADAE profile families in-pr
 
 ## Licensing
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:499a2600b690a38c9832148bcfd87b5d2bf91c78add4ef1bfa0064b4b031f8a6 -->
-
 See [conformance asset licensing](CONFORMANCE-LICENSES.md) for the named assets and the [repository license](LICENSE) for ADAE as a whole.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ## Repeatable verification and independent benchmarking
 
@@ -116,12 +110,11 @@ The separate [competitive benchmark and red-team plan](docs/competitive-benchmar
 
 ## Scoped revocation request profile
 
-Run `adae-conformance --profile revocation-request` for the 22-case tenant/delegation revoker authorization suite. The same signed inputs are tested by the independent Go verifier in `interop/go/testdata/revocation_request_v1.json`. See [`docs/revocation-request-conformance-v1.md`](docs/revocation-request-conformance-v1.md).
+Run `adae-conformance --profile revocation-request` for the 22-case tenant/delegation revoker authorization suite. The same signed inputs are tested by the separately written Go verifier in `interop/go/testdata/revocation_request_v1.json`. See [`docs/revocation-request-conformance-v1.md`](docs/revocation-request-conformance-v1.md).
 
 ## Durable revocation epoch-chain profile
 
-Run `adae-conformance --profile revocation-epoch-chain` for the 16-case epoch/event history suite. The independent Go verifier consumes the same one-snapshot row inputs in `interop/go/testdata/revocation_epoch_chain_v1.json`. See [`docs/revocation-epoch-chain-conformance-v1.md`](docs/revocation-epoch-chain-conformance-v1.md).
-
+Run `adae-conformance --profile revocation-epoch-chain` for the 16-case epoch/event history suite. The separately written Go verifier consumes the same one-snapshot row inputs in `interop/go/testdata/revocation_epoch_chain_v1.json`. See [`docs/revocation-epoch-chain-conformance-v1.md`](docs/revocation-epoch-chain-conformance-v1.md).
 
 ## Experimental signed argument-constraint profile
 
