@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "adae-observer-signer-tests",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-13",
+  "compatibility_flags": ["webcrypto_modern_algorithms"],
+  "workers_dev": false,
+  "preview_urls": false
+}

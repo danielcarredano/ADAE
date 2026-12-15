@@ -81,3 +81,15 @@ def test_every_red_team_attack_is_blocked_and_the_control_succeeds(tmp_path):
     assert report["attacks"] == len(ATTACKS) >= 16
     assert report["not_blocked"] == [], [r for r in report["results"] if not r["blocked"]]
     assert Path(tmp_path / "redteam.json").exists()
+
+
+
+def test_redteam_runs_use_distinct_tenant_scoped_trust_domains():
+    from conformance.redteam.env import Env
+
+    first = Env("postgresql://unused")
+    second = Env("postgresql://unused")
+
+    assert first.trust_domain != second.trust_domain
+    assert first.CONSUMER == f"spiffe://{first.trust_domain}/ns/prod/adae-executor"
+    assert second.CONSUMER == f"spiffe://{second.trust_domain}/ns/prod/adae-executor"

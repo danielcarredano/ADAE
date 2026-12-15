@@ -64,10 +64,14 @@ def drop_database(base_dsn: str, dsn: str) -> None:
 class Env:
     """One tenant with a root authority, a consumer and helpers."""
 
-    CONSUMER = "spiffe://redteam.example.org/ns/prod/adae-executor"
+    CONSUMER: str
 
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
+        # Each harness run owns a distinct trust domain so repeated runs against
+        # one migrated database cannot inherit another tenant's global mapping.
+        self.trust_domain = f"rt-{uuid.uuid4().hex}.example.org"
+        self.CONSUMER = f"spiffe://{self.trust_domain}/ns/prod/adae-executor"
         self.receipt_signer = LocalEd25519Signer("redteam-receipt-key")
         self.root = LocalEd25519Signer("root-key")
 

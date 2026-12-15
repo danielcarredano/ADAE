@@ -1,0 +1,550 @@
+{
+  "ca_rotation": {
+    "agent_rebootstrap": {
+      "new_node_attestation_observed": true,
+      "new_parent_spiffe_id": "spiffe://example.org/spire/agent/join_token/975765ba-3842-456e-971b-faaee9842f57",
+      "old_parent_spiffe_id": "spiffe://example.org/spire/agent/join_token/4d316498-6daf-412a-8e38-a41abcfc3a2f",
+      "server_and_client_entries_reparented": true
+    },
+    "fresh_mutual_tls": {
+      "client": {
+        "body": "ADAE-LIVE-SPIRE-INDEPENDENT-WORKLOADS-OK",
+        "client_certificate_fingerprint": "7afb34394d0f752033354744b1a5c0c2aa605f0cf2320aa53cd5b90486b2ffb6",
+        "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "http_status": 200,
+        "identity_generation": 1,
+        "peer_certificate_sha256": "81bcbfe756ae81c7b437a8d3930dd0bdf68c4aed743dced5fe7bfef147e422dc",
+        "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "role": "client",
+        "status": "passed"
+      },
+      "client_exit_code": 0,
+      "client_process_uid": 2202,
+      "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "crl_file": null,
+      "expected_revocation_test": false,
+      "identity_provider": "official SPIRE Workload API",
+      "same_identity_used_for_both_roles": false,
+      "schema_version": "adae.live-spire-outbound.v1",
+      "server": {
+        "crls_published_by_workload_api": 0,
+        "http_request_received_after_peer_verification": true,
+        "role": "server",
+        "server_certificate_serial": "337029465092767043989248554078191591865",
+        "server_certificate_sha256": "81bcbfe756ae81c7b437a8d3930dd0bdf68c4aed743dced5fe7bfef147e422dc",
+        "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "status": "passed",
+        "trust_bundle_generation": 1,
+        "trust_bundle_root_count": 1,
+        "verified_client_certificate_serial": "172913593587843671846463703439845308892",
+        "verified_client_certificate_sha256": "7afb34394d0f752033354744b1a5c0c2aa605f0cf2320aa53cd5b90486b2ffb6",
+        "verified_client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+      },
+      "server_exit_code": 0,
+      "server_process_uid": 2201,
+      "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "status": "passed"
+    },
+    "limitations": {
+      "crl_publication_or_crl_revocation_tested": false,
+      "customer_trust_domain_used": false,
+      "workload_api_crl_count": 0
+    },
+    "new_workloads": {
+      "client": {
+        "certificate_chain_length": 2,
+        "leaf": {
+          "issuer": "2.5.4.5=321047676764218077261340652626253710577,O=SPIFFE,C=US",
+          "serial_number": "172913593587843671846463703439845308892",
+          "sha256": "7afb34394d0f752033354744b1a5c0c2aa605f0cf2320aa53cd5b90486b2ffb6",
+          "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+          "subject": "O=SPIRE,C=US",
+          "subject_key_id": "d3057d0507536572fc4d519afc689e00c715f2a0"
+        },
+        "private_key_written_to_ephemeral_lab_only": true,
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "status": "passed",
+        "svid_generation": 1,
+        "trust_bundle_generation": 1,
+        "trust_domain": "example.org",
+        "trust_root_count": 1,
+        "trust_roots": [
+          {
+            "issuer": "CN=ADAE disposable SPIRE rotated upstream CA",
+            "serial_number": "193252710335127655941066071570506097727509213354",
+            "sha256": "4dac3ac36d300086cb44162bcc2e1150b8423e789746c72b2c3299ef00abc505",
+            "spiffe_id": "",
+            "subject": "CN=ADAE disposable SPIRE rotated upstream CA",
+            "subject_key_id": "34cdc7f788f177240d0899505d2736bbd5c4ea4f"
+          }
+        ],
+        "workload_api_crl_count": 0
+      },
+      "server": {
+        "certificate_chain_length": 2,
+        "leaf": {
+          "issuer": "2.5.4.5=321047676764218077261340652626253710577,O=SPIFFE,C=US",
+          "serial_number": "337029465092767043989248554078191591865",
+          "sha256": "81bcbfe756ae81c7b437a8d3930dd0bdf68c4aed743dced5fe7bfef147e422dc",
+          "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+          "subject": "CN=localhost,O=SPIRE,C=US",
+          "subject_key_id": "7809095156ee332f7cd342c56dd62f8d166e2abd"
+        },
+        "private_key_written_to_ephemeral_lab_only": true,
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "status": "passed",
+        "svid_generation": 1,
+        "trust_bundle_generation": 1,
+        "trust_domain": "example.org",
+        "trust_root_count": 1,
+        "trust_roots": [
+          {
+            "issuer": "CN=ADAE disposable SPIRE rotated upstream CA",
+            "serial_number": "193252710335127655941066071570506097727509213354",
+            "sha256": "4dac3ac36d300086cb44162bcc2e1150b8423e789746c72b2c3299ef00abc505",
+            "spiffe_id": "",
+            "subject": "CN=ADAE disposable SPIRE rotated upstream CA",
+            "subject_key_id": "34cdc7f788f177240d0899505d2736bbd5c4ea4f"
+          }
+        ],
+        "workload_api_crl_count": 0
+      }
+    },
+    "old_workloads": {
+      "client": {
+        "certificate_chain_length": 2,
+        "leaf": {
+          "issuer": "2.5.4.5=208414484849095374130065159589830218914,O=SPIFFE,C=US",
+          "serial_number": "250822888548028245066843811897134790962",
+          "sha256": "8d9447566107359add751b7e245a499e223c9aae5c7b82a45c4e476be2962f40",
+          "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+          "subject": "O=SPIRE,C=US",
+          "subject_key_id": "1f436ee3b48670d9a993f0d74e0445c647ffc8f3"
+        },
+        "private_key_written_to_ephemeral_lab_only": true,
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "status": "passed",
+        "svid_generation": 1,
+        "trust_bundle_generation": 1,
+        "trust_domain": "example.org",
+        "trust_root_count": 1,
+        "trust_roots": [
+          {
+            "issuer": "O=ADAE Test Lab,CN=ADAE disposable SPIRE upstream CA",
+            "serial_number": "625092671750474263137769567247545233621091686277",
+            "sha256": "700f9f645596206de45ebec5212f28583887dbec72ba1388504815ef94ba71fe",
+            "spiffe_id": "",
+            "subject": "O=ADAE Test Lab,CN=ADAE disposable SPIRE upstream CA",
+            "subject_key_id": "e74e4a515275629986ace26482c9153925cd5b69"
+          }
+        ],
+        "workload_api_crl_count": 0
+      },
+      "server": {
+        "certificate_chain_length": 2,
+        "leaf": {
+          "issuer": "2.5.4.5=208414484849095374130065159589830218914,O=SPIFFE,C=US",
+          "serial_number": "199661738622598377914185796594338825998",
+          "sha256": "911a55712ca6f3e96e6d8ef995dd319a34bc91bcbdca33aeafff07c3a62b12a0",
+          "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+          "subject": "CN=localhost,O=SPIRE,C=US",
+          "subject_key_id": "4c6ae1f8ffea2e00f1fc1be9760334abb536e4c5"
+        },
+        "private_key_written_to_ephemeral_lab_only": true,
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "status": "passed",
+        "svid_generation": 1,
+        "trust_bundle_generation": 1,
+        "trust_domain": "example.org",
+        "trust_root_count": 1,
+        "trust_roots": [
+          {
+            "issuer": "O=ADAE Test Lab,CN=ADAE disposable SPIRE upstream CA",
+            "serial_number": "625092671750474263137769567247545233621091686277",
+            "sha256": "700f9f645596206de45ebec5212f28583887dbec72ba1388504815ef94ba71fe",
+            "spiffe_id": "",
+            "subject": "O=ADAE Test Lab,CN=ADAE disposable SPIRE upstream CA",
+            "subject_key_id": "e74e4a515275629986ace26482c9153925cd5b69"
+          }
+        ],
+        "workload_api_crl_count": 0
+      }
+    },
+    "post_prune_handshake_probes": {
+      "new_client_leaf": {
+        "issuer": "2.5.4.5=321047676764218077261340652626253710577,O=SPIFFE,C=US",
+        "serial_number": "172913593587843671846463703439845308892",
+        "sha256": "7afb34394d0f752033354744b1a5c0c2aa605f0cf2320aa53cd5b90486b2ffb6",
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "subject": "O=SPIRE,C=US",
+        "subject_key_id": "d3057d0507536572fc4d519afc689e00c715f2a0"
+      },
+      "new_root_subject_key_ids": [
+        "34cdc7f788f177240d0899505d2736bbd5c4ea4f"
+      ],
+      "new_server_leaf": {
+        "issuer": "2.5.4.5=321047676764218077261340652626253710577,O=SPIFFE,C=US",
+        "serial_number": "337029465092767043989248554078191591865",
+        "sha256": "81bcbfe756ae81c7b437a8d3930dd0bdf68c4aed743dced5fe7bfef147e422dc",
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "subject": "CN=localhost,O=SPIRE,C=US",
+        "subject_key_id": "7809095156ee332f7cd342c56dd62f8d166e2abd"
+      },
+      "old_client_leaf": {
+        "issuer": "2.5.4.5=208414484849095374130065159589830218914,O=SPIFFE,C=US",
+        "serial_number": "250822888548028245066843811897134790962",
+        "sha256": "8d9447566107359add751b7e245a499e223c9aae5c7b82a45c4e476be2962f40",
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "subject": "O=SPIRE,C=US",
+        "subject_key_id": "1f436ee3b48670d9a993f0d74e0445c647ffc8f3"
+      },
+      "old_root_subject_key_ids": [
+        "e74e4a515275629986ace26482c9153925cd5b69"
+      ],
+      "old_server_leaf": {
+        "issuer": "2.5.4.5=208414484849095374130065159589830218914,O=SPIFFE,C=US",
+        "serial_number": "199661738622598377914185796594338825998",
+        "sha256": "911a55712ca6f3e96e6d8ef995dd319a34bc91bcbdca33aeafff07c3a62b12a0",
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "subject": "CN=localhost,O=SPIRE,C=US",
+        "subject_key_id": "4c6ae1f8ffea2e00f1fc1be9760334abb536e4c5"
+      },
+      "probes": {
+        "new_client_certificate_accepted": {
+          "client_connection_error": false,
+          "client_connection_established": true,
+          "client_detail": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 30\r\nConnection: close\r\n\r\nADAE-LIVE-SPIRE-CA-ROTATION-OK",
+          "client_response_status": 200,
+          "expected": "accept",
+          "http_requests_reached_server": 1,
+          "server_http_status": 200,
+          "server_verified_client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+          "status": "passed"
+        },
+        "old_client_certificate_rejected_before_http": {
+          "client_connection_error": false,
+          "client_connection_established": true,
+          "client_detail": "",
+          "client_response_status": null,
+          "expected": "reject-before-application-handler",
+          "http_requests_reached_server": 0,
+          "server_http_status": null,
+          "server_verified_client_spiffe_id": "",
+          "status": "passed"
+        },
+        "old_server_certificate_rejected_before_http": {
+          "client_connection_error": true,
+          "client_connection_established": false,
+          "client_detail": "SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)",
+          "client_response_status": null,
+          "expected": "reject-old-server-during-certificate-verification",
+          "http_requests_reached_old_server": 0,
+          "status": "passed"
+        }
+      },
+      "schema_version": "adae.live-spire-ca-rotation.probe.v1",
+      "status": "passed"
+    },
+    "postgres_mtls_traffic": {
+      "accepted": 1870,
+      "accepted_after_ancestor_revocation": 0,
+      "ancestor_revocation_epoch": 1,
+      "connections": 5,
+      "decisions": {
+        "active_accepted": 1850,
+        "limited_accepted": 20,
+        "revoked": 1800,
+        "spend_ceiling_exceeded": 2330
+      },
+      "duplicate_durable_action_ids": 0,
+      "duration_s": 120.00214155100002,
+      "during_new_root_overlap": 5875,
+      "lab_process_fd_delta": 0,
+      "latency_ms": {
+        "p50": 31.641085000046587,
+        "p95": 135.0234219999038,
+        "p99": 190.53254400023434
+      },
+      "limited_spend_minor": 20,
+      "limits": "Both endpoints run in the lab harness process; FD check excludes SPIRE and PostgreSQL. The soak uses existing TLS sessions through root overlap. Fresh handshakes after pruning are separate probes.",
+      "overlap_decisions": {
+        "active_accepted": 1725,
+        "limited_accepted": 20,
+        "revoked": 1800,
+        "spend_ceiling_exceeded": 2330
+      },
+      "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "rate_per_second": 49.99910770300749,
+      "requests": 6000,
+      "scope": "signed v4 acceptance over persistent mTLS; credentials issued to separate SPIRE workload UIDs",
+      "status": "passed"
+    },
+    "schema_version": "adae.live-spire-ca-rotation.evidence.v1",
+    "status": "passed",
+    "upstream_authority": {
+      "new_local_authority_id": "5c435767e0be0352ef5ca810084c317529048160",
+      "new_subject_key_id": "34cdc7f788f177240d0899505d2736bbd5c4ea4f",
+      "old_authority_revoked": true,
+      "old_authority_tainted": true,
+      "old_subject_key_id": "e74e4a515275629986ace26482c9153925cd5b69",
+      "overlap_trust_root_count": 2,
+      "post_prune_trust_root_count": 1
+    }
+  },
+  "durable_certificate_revocation": {
+    "client_identity": {
+      "leaf_serial": "172913593587843671846463703439845308892",
+      "sha256": "7afb34394d0f752033354744b1a5c0c2aa605f0cf2320aa53cd5b90486b2ffb6",
+      "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+    },
+    "identity_provider": "SPIRE Workload API",
+    "limitations": [
+      "Proves ADAE durable certificate-fingerprint revocation and push teardown with real SPIRE-issued SVIDs.",
+      "Does not prove native SPIRE Workload API CRL publication or TLS-layer CRL rejection; this SPIRE 1.16.0 lab published zero CRLs.",
+      "A fresh TLS handshake succeeds after revocation but ADAE denies the request before protected application code runs."
+    ],
+    "mutual_tls": true,
+    "requests": [
+      {
+        "body": "{\"authorized\":true}",
+        "request": 1,
+        "status": 200
+      },
+      {
+        "body": "{\"authorized\":true}",
+        "request": 2,
+        "status": 200
+      },
+      {
+        "connection": "close",
+        "reason": "connection_revoked",
+        "request": 3,
+        "status": 403
+      }
+    ],
+    "revocation": {
+      "active_connection_closed_immediately": true,
+      "committed_epoch": 1,
+      "fresh_application_request_denied_before_handler": true,
+      "fresh_tls_handshake_after_revocation": true,
+      "protected_application_calls": 2,
+      "subject_digest": "6e8fd0320937d2eea7db5c2bf1a2b921e1312772e182255197ad4e2e2c784be0",
+      "subject_type": "x509_certificate_sha256_thumbprint"
+    },
+    "same_keepalive_socket_before_revocation": true,
+    "schema_version": "adae.live-spire-durable-certificate-revocation.v1",
+    "server_identity": {
+      "leaf_serial": "337029465092767043989248554078191591865",
+      "sha256": "81bcbfe756ae81c7b437a8d3930dd0bdf68c4aed743dced5fe7bfef147e422dc",
+      "spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server"
+    },
+    "status": "passed",
+    "tenant_id": "be4c9525-5eee-41b4-97ec-5e3c8d7149f1",
+    "traffic": {
+      "accepted": 2,
+      "latency_ms": {
+        "p50": 1.895707000130642,
+        "p95": 5.150852000042505,
+        "p99": 5.150852000042505
+      },
+      "rate_per_second": 283.56602998294744
+    },
+    "trust_domain": "example.org",
+    "workload_api": {
+      "client_crls_published": 0,
+      "native_crl_publication_or_leaf_revocation_tested": false,
+      "server_crls_published": 0
+    }
+  },
+  "environment": {
+    "client_process_uid": 2202,
+    "customer_or_hosted_systems_used": false,
+    "server_process_uid": 2201,
+    "temporary_lab_preserved_for_debug": false,
+    "temporary_lab_removed_after_run": true,
+    "trust_domain": "example.org",
+    "type": "disposable local SPIRE server and agent"
+  },
+  "generated_at": "2026-12-15T04:24:31+00:00",
+  "go_cross_layer": {
+    "after_ca_rotation": {
+      "client": {
+        "application_principal": "agent:c",
+        "binding_digest": "c1d85128dac172a66ffab4b8fefeb61bd8b73322a4c2774e52f143a82c79b5d4",
+        "delegation_chain_digest": "0718fef707843181a415108b6a391ead88283afea1b0115e626bb56f879e1aea",
+        "delegation_ids": [
+          "node-0",
+          "node-1",
+          "node-2"
+        ],
+        "forged_identity_headers_sent_and_ignored": true,
+        "http_status": 200,
+        "jwt_service_audience": "adae-gateway",
+        "mode": "client",
+        "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "status": "passed"
+      },
+      "server": {
+        "client_auth": "RequireAndVerifyClientCert",
+        "port": 35775,
+        "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "status": "ready"
+      }
+    },
+    "application_authentication": "fixed trusted lab principal; production host supplies validated OAuth subject",
+    "client": {
+      "application_principal": "agent:c",
+      "binding_digest": "3fb40a051ae0e164f51c98d66d043db54f7cc0e416c0a0c8f4adfb75fba953b2",
+      "delegation_chain_digest": "0718fef707843181a415108b6a391ead88283afea1b0115e626bb56f879e1aea",
+      "delegation_ids": [
+        "node-0",
+        "node-1",
+        "node-2"
+      ],
+      "forged_identity_headers_sent_and_ignored": true,
+      "http_status": 200,
+      "jwt_service_audience": "adae-gateway",
+      "mode": "client",
+      "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "status": "passed"
+    },
+    "forged_identity_headers_ignored": true,
+    "live_workload_api_used": true,
+    "separate_server_client_uids": [
+      2201,
+      2202
+    ],
+    "server": {
+      "client_auth": "RequireAndVerifyClientCert",
+      "port": 47217,
+      "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "status": "ready"
+    },
+    "status": "passed"
+  },
+  "limitations": {
+    "ca_rollover_in_this_run": true,
+    "live_spire_crl_publication_or_revocation_tested": false,
+    "workload_api_crls_published": 0
+  },
+  "pq_tls_proxy": {
+    "backend": {
+      "durable_nonce_replay_denied": true,
+      "durable_nonce_store": "postgresql",
+      "last_verified_request": {
+        "durable_nonce_replay_denied": true,
+        "durable_nonce_store": "postgresql",
+        "edge_authorization_verified": true,
+        "observer_kid": "adae-live-pq-proxy-observer",
+        "observer_negotiated_group": "SecP384r1MLKEM1024",
+        "observer_tls_version": "TLSv1.3",
+        "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "policy_digest": "sha256:dc765e6118f8736ddabf2ef76cd7daacff9d491efe52c6a64f2a33ac446c425d",
+        "proxy_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "request_body_sha256": "sha256:f5afa3b576099a810237a507627d4b1ed11304afccf84b0a33eac4b2edd41f55",
+        "request_digest": "sha256:11520aa764241db93cc59bd3a2dfe916b7e725fafcb9c3082caaf7b4b6eb1399",
+        "status": "passed"
+      },
+      "policy_loaded_from_postgresql": true,
+      "requests": 1,
+      "status": "passed"
+    },
+    "classical_fallback_error": "Post \"https://localhost:60587/pqc-live-check?stage=post-ca-rotation\": remote error: tls: handshake failure",
+    "classical_only_fallback_denied": true,
+    "client": {
+      "asgi_verification": {
+        "durable_nonce_replay_denied": true,
+        "durable_nonce_store": "postgresql",
+        "edge_authorization_verified": true,
+        "observer_kid": "adae-live-pq-proxy-observer",
+        "observer_negotiated_group": "SecP384r1MLKEM1024",
+        "observer_tls_version": "TLSv1.3",
+        "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+        "policy_digest": "sha256:dc765e6118f8736ddabf2ef76cd7daacff9d491efe52c6a64f2a33ac446c425d",
+        "proxy_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+        "request_digest": "sha256:11520aa764241db93cc59bd3a2dfe916b7e725fafcb9c3082caaf7b4b6eb1399",
+        "status": "passed"
+      },
+      "classical_fallback_denied": true,
+      "classical_fallback_error": "Post \"https://localhost:60587/pqc-live-check?stage=post-ca-rotation\": remote error: tls: handshake failure",
+      "curve_id": 4589,
+      "http_status": 200,
+      "negotiated_group": "SecP384r1MLKEM1024",
+      "server_name": "localhost",
+      "status": "passed",
+      "tls_version": "TLSv1.3"
+    },
+    "client_process_uid": 2202,
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "durable_nonce_replay_denied": true,
+    "durable_nonce_store": "postgresql",
+    "edge_authorization_verified": true,
+    "environment": "disposable local SPIRE 1.16.0 Workload API after CA rollover",
+    "ephemeral_test_keys_only": true,
+    "limitations": [
+      "The direct ASGI path uses the PostgreSQL atomic consume RPC and rejects replay of the identical signed proof.",
+      "Temporary ML-DSA test keys are not customer or release keys and are not held in KMS/HSM.",
+      "This test proves the proxy path in a disposable local SPIRE lab, not FIPS validation or CNSA 2.0 compliance.",
+      "SPIRE 1.16.0 Workload API CRLs are empty in this lab; native CRL publication and handshake revocation remain untested."
+    ],
+    "negotiated_group": "SecP384r1MLKEM1024",
+    "observer_algorithm": "ML-DSA-65",
+    "observer_attestation_verified_independently": true,
+    "peer_svid_chain_verified_independently": true,
+    "policy_algorithm": "ML-DSA-65",
+    "schema_version": "adae.live-spire-pq-tls-proxy.evidence.v1",
+    "server_process_uid": 2201,
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "signed_request_binding_verified": true,
+    "status": "passed",
+    "tls_version": "TLSv1.3"
+  },
+  "release_archive": {
+    "name": "spire-1.16.0-linux-amd64-musl.tar.gz",
+    "sha256": "7bcf5e167151a1fc58293768462b44e155ba8784214582aefa6adf18c633d1d5",
+    "sha256_verified_before_execution": true
+  },
+  "run": {
+    "client": {
+      "body": "ADAE-LIVE-SPIRE-INDEPENDENT-WORKLOADS-OK",
+      "client_certificate_fingerprint": "8d9447566107359add751b7e245a499e223c9aae5c7b82a45c4e476be2962f40",
+      "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+      "http_status": 200,
+      "identity_generation": 1,
+      "peer_certificate_sha256": "911a55712ca6f3e96e6d8ef995dd319a34bc91bcbdca33aeafff07c3a62b12a0",
+      "peer_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "role": "client",
+      "status": "passed"
+    },
+    "client_exit_code": 0,
+    "client_process_uid": 2202,
+    "client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client",
+    "crl_file": null,
+    "expected_revocation_test": false,
+    "identity_provider": "official SPIRE Workload API",
+    "same_identity_used_for_both_roles": false,
+    "schema_version": "adae.live-spire-outbound.v1",
+    "server": {
+      "crls_published_by_workload_api": 0,
+      "http_request_received_after_peer_verification": true,
+      "role": "server",
+      "server_certificate_serial": "199661738622598377914185796594338825998",
+      "server_certificate_sha256": "911a55712ca6f3e96e6d8ef995dd319a34bc91bcbdca33aeafff07c3a62b12a0",
+      "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+      "status": "passed",
+      "trust_bundle_generation": 1,
+      "trust_bundle_root_count": 1,
+      "verified_client_certificate_serial": "250822888548028245066843811897134790962",
+      "verified_client_certificate_sha256": "8d9447566107359add751b7e245a499e223c9aae5c7b82a45c4e476be2962f40",
+      "verified_client_spiffe_id": "spiffe://example.org/ns/production/sa/adae-outbound-client"
+    },
+    "server_exit_code": 0,
+    "server_process_uid": 2201,
+    "server_spiffe_id": "spiffe://example.org/ns/production/sa/adae-inbound-server",
+    "status": "passed"
+  },
+  "schema_version": "adae.live-spire-independent-workloads.evidence.v1",
+  "spire_version": "1.16.0"
+}

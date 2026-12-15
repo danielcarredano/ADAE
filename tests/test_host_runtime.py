@@ -256,6 +256,9 @@ class FakeLedger:
     async def health_check(self):
         return True
 
+    async def transport_observer_nonce_rpc_ready(self):
+        return True
+
     async def get_principal_policy(self, **_kwargs): pass
     async def resolve_delegation_root_keys(self, **_kwargs): pass
     async def get_effective_revoked_subjects(self, **_kwargs): pass
@@ -528,3 +531,43 @@ async def test_production_runtime_owns_and_closes_optional_x509_workload_client(
     await runtime.close()
     assert x509_client.closed is True
     assert runtime.ledger.closed is True
+
+
+@pytest.mark.asyncio
+async def test_managed_host_fails_startup_when_observer_nonce_rpc_is_not_deployed_or_executable():
+    class UnreadyNonceLedger(FakeLedger):
+        async def transport_observer_nonce_rpc_ready(self):
+            return False
+
+    class PersistentReplayVerifier:
+        requires_persistent_replay = True
+
+    runtime = await create_production_runtime(
+        attestation=FakeAttestation(),
+        config=local_config(),
+        svid_provider=FakeSvidProvider(),
+        adapters=[FakeAdapter()],
+        token_verifier=FakeVerifier(),
+        receipt_signer=make_test_receipt_signer(),
+        ledger_factory=UnreadyNonceLedger,
+    )
+    app = ManagedRuntimeASGI(
+        lambda: runtime,
+        pq_tls_observation_verifier=PersistentReplayVerifier(),
+    )
+    incoming = asyncio.Queue()
+    outgoing = asyncio.Queue()
+
+    async def receive():
+        return await incoming.get()
+
+    async def send(message):
+        await outgoing.put(message)
+
+    serving = asyncio.create_task(app({"type": "lifespan"}, receive, send))
+    await incoming.put({"type": "lifespan.startup"})
+    startup = await asyncio.wait_for(outgoing.get(), timeout=5)
+    assert startup["type"] == "lifespan.startup.failed"
+    assert "HostStartupError" in startup["message"]
+    assert runtime.ledger.closed is True
+    await serving
