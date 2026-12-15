@@ -109,15 +109,16 @@ npm test
 `npm test` runs the Node.js unit tests, the Cloudflare Workers Vitest suite,
 and a cross-language Go verifier check. The Workers suite runs inside the
 local `workerd` runtime with `webcrypto_modern_algorithms` enabled. It exercises
-ML-DSA-65 support, signing and verification, tamper rejection,
+ML-DSA-65 and ML-DSA-87 support, signing and verification, tamper rejection,
 `timingSafeEqual`, non-extractable sign-only private keys, AKP JWK import/export,
 public-key bootstrap, and fail-closed rejection of extractable private keys.
 
-The cross-language check generates an ephemeral ML-DSA-65 key in `workerd`,
-asks the Worker handler to sign a short raw message, then passes only the public
-key, message and signature through a mode-0600 temporary file to ADAE's Go
-`filippo.io/mldsa` verifier. Go must accept the original signature and reject a
-tampered message. The private key is never exported or written to disk.
+The cross-language check generates ephemeral ML-DSA-65 and ML-DSA-87 keys in
+`workerd`, asks the Worker handler to sign a short raw message for each
+parameter set, then passes only the public key, message and signature through
+mode-0600 temporary files to ADAE's Go `filippo.io/mldsa` verifier. Go must
+accept each original signature and reject a tampered message. The private keys
+are never exported or written to disk.
 
 These local runtime tests use ephemeral test keys. The cross-language check
 proves workerd-to-Go signature-format interoperability for an ephemeral test
