@@ -42,14 +42,26 @@ if [ "$object_format" != "sha256" ]; then
 fi
 restore_object_format() {
   status=$?
-  trap - EXIT
+  trap - EXIT HUP INT TERM
   if ! git config --local extensions.objectformat "$object_format"; then
     echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
     exit 1
   fi
   exit "$status"
 }
+# An EXIT trap alone does not run when a POSIX sh is killed by a signal.
+# Restore on HUP, INT and TERM too, then exit with the conventional 128+N.
+restore_object_format_on_signal() {
+  trap - EXIT HUP INT TERM
+  if ! git config --local extensions.objectformat "$object_format"; then
+    echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
+  fi
+  exit "$1"
+}
 trap restore_object_format EXIT
+trap 'restore_object_format_on_signal 129' HUP
+trap 'restore_object_format_on_signal 130' INT
+trap 'restore_object_format_on_signal 143' TERM
 git config --local --unset extensions.objectformat
 
 # gitsign validates the signature, Fulcio chain, transparency proof, identity,
@@ -66,7 +78,7 @@ if ! git config --local extensions.objectformat "$object_format"; then
   echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
   exit 1
 fi
-trap - EXIT
+trap - EXIT HUP INT TERM
 
 if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
   echo "ERROR: could not refresh origin/main after signature verification" >&2
