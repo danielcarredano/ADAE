@@ -1,0 +1,30 @@
+# Sample Cerbos resource policy for MCP tool calls gated by ADAE delegation evidence.
+# Proof of concept for test environments only. ADAE is alpha and has no independent audit.
+#
+# The caller (examples/cerbos_delegation/cerbos_input.py) verifies the signed ADAE
+# delegation chain first and maps the verified claims into principal attributes.
+# This policy allows "call" only when all of these hold:
+#   - the evidence is marked verified
+#   - the tool is in the verified delegated tool scope
+#   - the MCP server is a delegated resource
+#   - the delegation has not expired at decision time
+# Anything else falls through to the Cerbos default deny.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: mcp_tool
+  rules:
+    - name: call-within-verified-delegated-scope
+      actions:
+        - call
+      effect: EFFECT_ALLOW
+      roles:
+        - adae_delegate
+      condition:
+        match:
+          all:
+            of:
+              - expr: P.attr.adae_verified == true
+              - expr: R.id in P.attr.delegated_tools
+              - expr: R.attr.server in P.attr.delegated_resources
+              - expr: now() < timestamp(P.attr.delegation_expires_at)
