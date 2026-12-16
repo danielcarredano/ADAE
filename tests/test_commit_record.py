@@ -402,3 +402,8 @@ def test_commit_record_schema_agrees_with_verifier():
     pytest.importorskip("jsonschema")
     checker = _load(ROOT / "tools" / "check_commit_record_schema.py")
     assert checker.main() == 0
+
+
+def test_commit_preceded_revocations_rejects_empty_list():
+    with pytest.raises(CommitRecordError):
+        commit_preceded_revocations([])

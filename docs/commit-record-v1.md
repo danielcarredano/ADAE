@@ -81,7 +81,7 @@ Any of the following raises `CommitRecordError`. None of them falls back to a we
 
 A commit record with `null` precision is not bad evidence. It is valid and gives `unresolved` unless the log places the commit first.
 
-A caller that needs a yes or no answer uses `commit_preceded_revocations`. It is true only when every revocation in scope orders the commit before it. `unresolved` is not authorized.
+A caller that needs a yes or no answer uses `commit_preceded_revocations`. It is true only when every revocation in scope orders the commit before it. `unresolved` is not authorized. An empty list is an error. A caller with no revocation in scope decides that case itself.
 
 ## 4. Relation to AMEP
 

@@ -404,8 +404,12 @@ def commit_preceded_revocations(orderings: Iterable[CommitOrdering]) -> bool:
     """True only when every ordering places the commit before its revocation.
 
     ``unresolved`` and ``commit_after_revocation`` are not authorized.
+    An empty list is an error. A caller with no revocation in scope must
+    decide that case itself and not pass an empty list here.
     """
     items = list(orderings)
+    if not items:
+        raise CommitRecordError("no orderings given")
     return all(item.order is CommitOrder.BEFORE for item in items)
 
 
