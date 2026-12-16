@@ -1,8 +1,10 @@
-# Independent Go and live SPIRE validation
+# Separately written Go verifier and live SPIRE CI test
+
+> **Scope note:** This is a self-run CI record produced by the maintainer. "Separately written" means the Go verifier was implemented without calling or wrapping the Python reference code; it was written by the same project, not by an independent third party. ADAE has not had an independent third-party audit.
 
 **Validation date:** 2026-12-06  
 **Repository revision:** `4ef8b5e208c2e46f5521877cd773dbaa316a7776cb7d476ea87a7783953a5f4d`  
-**Pull request:** [#36 — hosted and local model comparison](https://github.com/shshhsdans-alt/ADAE/pull/36)
+**Pull request:** [#36 — hosted and local model comparison](https://github.com/danielcarredano/ADAE/pull/36)
 
 ## GitHub Actions result
 
@@ -10,15 +12,15 @@ All three workflows completed successfully for the revision above:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| ADAE CI | [run 317](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036368) | **success** |
-| ADAE conformance & red-team | [run 53](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036560) | **success** |
-| CodeQL | [run 54](https://github.com/shshhsdans-alt/ADAE/actions/runs/47696036244) | **success** |
+| ADAE CI | [run 317](https://github.com/danielcarredano/ADAE/actions/runs/47696036368) | **success** |
+| ADAE conformance & red-team | [run 53](https://github.com/danielcarredano/ADAE/actions/runs/47696036560) | **success** |
+| CodeQL | [run 54](https://github.com/danielcarredano/ADAE/actions/runs/47696036244) | **success** |
 
-Every step in the main CI test job completed successfully, including the independent Go verifier, the dedicated revocation conformance/fuzz checks, live SPIRE, CA rollover, package verification, Cloudflare Durable Object tests, and official MCP server conformance. The proof-pack job, quickstart, and delegation walkthrough also passed. The separate conformance/red-team workflow passed with no failed attacks.
+Every step in the main CI test job completed successfully, including the separately written Go verifier, the dedicated revocation conformance/fuzz checks, live SPIRE, CA rollover, package verification, Cloudflare Durable Object tests, and official MCP server conformance. The proof-pack job, quickstart, and delegation walkthrough also passed. The separate conformance/red-team workflow passed with no failed attacks.
 
 The workflow artifacts were uploaded successfully. The main CI run contains `adae-security-evidence-95d263e21675ea1c736595c578d61cd88157cf6cd583e81bd0f2e236f83f5e2e` and `adae-proof-pack-95d263e21675ea1c736595c578d61cd88157cf6cd583e81bd0f2e236f83f5e2e`; the conformance run contains `adae-conformance-evidence-95d263e21675ea1c736595c578d61cd88157cf6cd583e81bd0f2e236f83f5e2e`. GitHub's workflow artifact retention is 14 days for these uploads.
 
-## Independent Go validation
+## Separately written Go verifier results
 
 The CI step ran `go mod verify`, `go test -count=1 -race -v ./...`, `go vet ./...`, and the standalone three-hop request verifier. The complete step passed.
 
@@ -32,7 +34,7 @@ The dedicated published revocation corpus checks passed:
 | Durable revocation epoch chain | 16 | **16/16 passed** |
 | **Total** | **106** | **106/106 passed** |
 
-The independent Go cross-layer integration test using live SPIFFE mTLS and JWT-SVIDs also passed. It verified that the separate workload identities and the application/delegation binding were accepted by the independent implementation.
+The separately written Go cross-layer integration test using live SPIFFE mTLS and JWT-SVIDs also passed. It verified that the separate workload identities and the application/delegation binding were accepted by the separately written Go implementation.
 
 Five bounded Go fuzz jobs completed without a failure:
 
@@ -54,7 +56,7 @@ The CI job downloaded the official SPIRE 1.16.0 Linux archive and verified its p
 - Inbound server: `spiffe://example.org/ns/production/sa/adae-inbound-server`, UID 2201.
 - Outbound client: `spiffe://example.org/ns/production/sa/adae-outbound-client`, UID 2202.
 
-The live test passed mutual TLS with server-side `RequireAndVerifyClientCert`, a three-hop delegation chain, application principal binding, and rejection/ignoring of forged identity headers. The independent Go cross-layer client passed against the live server, including after CA rotation.
+The live test passed mutual TLS with server-side `RequireAndVerifyClientCert`, a three-hop delegation chain, application principal binding, and rejection/ignoring of forged identity headers. The separately written Go cross-layer client passed against the live server, including after CA rotation.
 
 The CA rollover test prepared and activated a new local authority under a new upstream CA, verified an old/new trust overlap, tainted and revoked the old upstream authority, pruned the old root, re-attested the SPIRE node, re-parented both workload registrations, fetched fresh SVIDs, and passed post-rotation mTLS. The current run's machine-readable evidence reports `ca_rollover_in_this_run: true` and the Go cross-layer client/server statuses as passed.
 
@@ -74,6 +76,6 @@ That evidence proves ADAE's external CRL-provider path against a real SPIRE-issu
 
 The automated Go, PostgreSQL, conformance/red-team, package, quickstart, Cloudflare, MCP, and disposable live-SPIRE CI checks are green for this commit. This establishes a strong reproducible review baseline, not production certification or acceptance by IETF.
 
-Before calling a customer deployment production-ready, the operator still needs to validate its own SPIRE deployment and authoritative CRL distribution/freshness path, run multi-host/key-rotation/recovery drills in the target environment, and complete independent external security review. Live vendor executions against AWS Bedrock AgentCore, Microsoft Entra, Google Cloud Workload Identity Federation, and Aembit remain **not run**; the committed provider interoperability plans are not vendor integration results.
+Before calling a customer deployment production-ready, the operator still needs to validate its own SPIRE deployment and authoritative CRL distribution/freshness path, run multi-host/key-rotation/recovery drills in the target environment, and complete an independent, third-party security review (none has been performed for ADAE to date). Live vendor executions against AWS Bedrock AgentCore, Microsoft Entra, Google Cloud Workload Identity Federation, and Aembit remain **not run**; the committed provider interoperability plans are not vendor integration results.
 
 The test lab used synthetic identities, temporary keys, local services and disposable databases. No production/customer SPIRE, production CA, production credential, or customer system was used.

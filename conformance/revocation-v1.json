@@ -63,6 +63,22 @@
         "tenant_id": "other"
       },
       "expected": "deny"
+    },
+    {
+      "id": "dispatched-before-received-after-effective",
+      "note": "The descendant dispatched its action at epoch 5 before the ancestor key revocation took effect at epoch 10. The enforcement point received it at epoch 15. Revocation state is judged at receipt so the action is denied whatever its dispatch time. Raised by @aeoess on cosai-oasis/ws4-secure-design-agentic-systems#410.",
+      "input": {
+        "now_epoch": 15
+      },
+      "expected": "deny"
+    },
+    {
+      "id": "dispatched-and-received-before-effective",
+      "note": "Control for the case above. The action was dispatched at epoch 5 and received at epoch 9. The revocation takes effect at epoch 10 so it is not yet active at receipt and the action is allowed.",
+      "input": {
+        "now_epoch": 9
+      },
+      "expected": "allow"
     }
   ]
 }

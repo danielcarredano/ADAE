@@ -4,7 +4,7 @@ ADAE exposes an optional MCP resource-server adapter using the official Model Co
 
 ## What this adapter provides
 
-`adae_ledger.mcp_server.create_adae_mcp_server` creates an MCP server with two baseline tools and an optional third execution tool:
+`ada_ledger.mcp_server.create_adae_mcp_server` creates an MCP server with two baseline tools and an optional third execution tool:
 
 - `adae_authorize_action` sends one exact action request to a host-supplied ADAE authorization backend.
 - `adae_check_revocation` checks the complete supplied delegation chain through that backend.

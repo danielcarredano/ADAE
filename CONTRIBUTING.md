@@ -54,10 +54,6 @@ Contributions are accepted under Apache-2.0 (section 5 of the license), includin
 
 Requirements: Python 3.11.4 or later, and Docker (or a local PostgreSQL 17 instance) for the database tests.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:8e07c0194a895219017cce5f2a5278cda92164efd21a2a0745f8bdaf7dbdde75 -->
-
 ```bash
 python -m venv .venv && . .venv/bin/activate
 make install
@@ -66,8 +62,6 @@ make test
 ```
 
 For database integration, set `ADA_TEST_DATABASE_URL` to an empty, disposable PostgreSQL 17 database before running `make test`, or pass the URL as `TEST_DB_URL` to `make test-pg`. The quickstart migrates its `adae` database for the demo; use a separate database for tests. The Supabase layout check in [CI](.github/workflows/ci.yml) provisions and tests a separate migrated schema using `ADA_TEST_BASE_DATABASE_URL`.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 See the [README quickstart](README.md#quickstart) for the full local environment.
 
@@ -81,6 +75,10 @@ See the [README quickstart](README.md#quickstart) for the full local environment
 - **Honest docs.** If something is a library capability but not enforced on the default request path, say so. Update `docs/threat-model.md` when you change a trust boundary or mitigation.
 - **Dependencies.** Avoid new runtime dependencies. If one is needed, explain why in the pull request; CI runs `pip-audit` and dependency review.
 - **No secrets or real identifiers** in code, tests, fixtures or docs.
+
+## AI assistance
+
+AI coding and review tools have assisted in developing ADAE, including code, tests and documentation. The maintainer reviews every change before it is merged and is responsible for the code, whatever tools helped write it. Contributors may use AI tools under the same rule: you must understand, test and be able to explain everything you submit, and your `Signed-off-by` line certifies it as your contribution. Do not commit tool-specific markers or agent planning files.
 
 ## Review and merge
 

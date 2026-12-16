@@ -90,13 +90,15 @@ With GitHub CLI and the Python Sigstore CLI installed, download the assets into 
 set -e
 repo=danielcarredano/ADAE
 tag=v0.21.1
-# v0.21.0 and v0.21.1 were signed under the former repository identity.
+# Releases up to and including v0.21.1 were built before the repository moved to
+# danielcarredano/ADAE, so their signing certificates name the previous owner.
+# For those tags keep signer_repo at the historical name; for later tags set it to "$repo".
 signer_repo=shshhsdans-alt/ADAE
 gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz' \
   --pattern sbom.cdx.json --pattern '*.sigstore.json'
 
 for file in *.whl *.tar.gz sbom.cdx.json; do
-  gh attestation verify "$file" --repo "$signer_repo" \
+  gh attestation verify "$file" --repo "$repo" \
     --signer-workflow "$signer_repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
   python -m sigstore verify github "$file" --bundle "$file.sigstore.json" \
     --repository "$signer_repo" --ref "refs/tags/$tag" \
@@ -104,9 +106,11 @@ for file in *.whl *.tar.gz sbom.cdx.json; do
 done
 ```
 
+The signer name is fixed inside each Sigstore certificate when the release is built, so it cannot be rewritten after the move. Any release tagged after the move is signed as `danielcarredano/ADAE`.
+
 For future releases, set `signer_repo="$repo"` to the current repository identity and use `.github/workflows/release-hardened.yml` as the signer workflow in both attestation and Sigstore certificate-identity checks.
 
-Install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
+On Python 3.11 or later, install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
 
 ## Future PyPI Trusted Publishing
 
@@ -115,9 +119,9 @@ Before adding PyPI publishing back to the workflow, configure the GitHub environ
 | PyPI field | Value |
 |---|---|
 | Project name | `agent-delegation-attestation-ledger` |
-| Owner | `shshhsdans-alt` |
+| Owner | `danielcarredano` |
 | Repository name | `ADAE` |
 | Workflow filename | `release-hardened.yml` |
 | Environment name | `pypi` |
 
-Use short-lived OIDC credentials when restoring the publishing job. Protect version tags from unintended updates and deletion using the repository tag ruleset.
+Use short-lived OIDC credentials when restoring the publishing job. Protect version tags from unintended creation, updates, and deletion using the repository tag rulesets.

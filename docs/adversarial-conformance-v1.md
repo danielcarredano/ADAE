@@ -4,13 +4,7 @@
 
 ## License boundary
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:ec7779f71a3ccc9b42cdc57422e7bd2445fa0f410d1bef4f4c431ee8762e91f3 -->
-
 This conformance specification and its named runner, test corpus and tests are licensed under Apache-2.0. See [conformance asset licensing](../CONFORMANCE-LICENSES.md) for the named assets and the [repository license](../LICENSE) for ADAE as a whole.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ## Purpose
 
@@ -32,13 +26,9 @@ The canonical corpus is `src/adae_conformance/spiffe_jwt_svid_v1.json`. The runn
 
 ## Run locally
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:b93fa182a374c4a9726ab4d694f05019e70ad731cd9c9109e2084f51900af996 -->
-
 The runner is a standalone package and does not import the ADAE reference verifier.
 
-<!-- /coderabbit-ai-generated:v1 --> From a repository checkout, install only its open runner dependencies and invoke it with your own adapter:
+From a repository checkout, install only its open runner dependencies and invoke it with your own adapter:
 
 ```bash
 python -m pip install -r conformance/requirements.txt
@@ -83,7 +73,6 @@ These need separate profiles and integration adapters. The separately versioned 
 ## Standards tracking
 
 Authoritative references: [SPIFFE JWT-SVID specification](https://spiffe.io/docs/latest/spiffe-specs/jwt-svid/), [IETF WIMSE working-group drafts](https://datatracker.ietf.org/group/wimse/documents/), and [OAuth 2.0 Token Exchange (RFC 8693)](https://datatracker.ietf.org/doc/html/rfc8693).
-
 
 The first profile is based on the stable SPIFFE JWT-SVID specification. WIMSE documents are tracked as versioned Internet-Drafts and are not treated as finalized standards. The WIMSE profile must identify exact draft revisions and carry its own suite/version identifier; draft changes must not silently alter a released test corpus.
 

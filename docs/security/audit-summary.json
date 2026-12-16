@@ -1,10 +1,12 @@
 {
   "schema_version": "1.0",
+  "review_type": "internal maintainer review; not an independent third-party audit",
+  "report": "docs/security/internal-security-review.md",
   "repository": "danielcarredano/ADAE",
   "branch": "main",
   "commit": "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b",
-  "audit_timestamp": "2026-12-05T16:45:00Z",
-  "verification_status": "audited_baseline_ci_and_conformance_passed_hardening_branch_pending_ci_and_admin_application",
+  "audit_timestamp": "Sat 2026-12-05 9:45 AM MST (UTC-07:00)",
+  "verification_status": "reviewed_baseline_ci_and_conformance_passed_hardening_branch_pending_ci_and_admin_application",
   "severity_counts": {
     "critical": 0,
     "high": 2,
@@ -69,7 +71,7 @@
     }
   ],
   "limitations": [
-    "This is an engineering audit, not independent penetration testing, certification, or proof of absence of vulnerabilities.",
+    "This is an internal engineering review, not independent penetration testing, certification, or proof of absence of vulnerabilities.",
     "GitHub rulesets, DCO web sign-off and immutable-release settings are not active until the hardening pull request is merged and the administrator script runs.",
     "Existing historical release tags are unsigned; immutable release mode applies only to future releases.",
     "Independent witness custody, production KMS/HSM custody, customer CA/CRL lifecycle, and provider-specific production integrations remain unproven.",

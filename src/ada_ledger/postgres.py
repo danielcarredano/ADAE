@@ -1214,7 +1214,7 @@ class PostgresLedger:
     ) -> RevocationEpochChainSnapshot:
         """Export epoch and event rows from one consistent PostgreSQL snapshot.
 
-        The result can be passed to the independent Go epoch-chain verifier.
+        The result can be passed to the separately written Go epoch-chain verifier.
         A full history snapshot is intentionally separate from the small
         freshness watermark query used on the protected-action hot path.
         """
@@ -1491,7 +1491,7 @@ class PostgresLedger:
                 else "a dependency of this request is revoked",
                 reason="revoked",
             )
-        liability = await self._verify_cross_org_liability(
+        liability = await self._verify_cross_org_responsibility(
             verified, liability_statements, now=int((now or datetime.now(UTC)).timestamp()))
         return await self._accept_verified(AcceptanceRequest(
             tenant_id=tenant_id,
@@ -1546,11 +1546,14 @@ class PostgresLedger:
             rows = await cursor.fetchall()
         return {(str(a), str(b)): str(c) for a, b, c in rows}
 
-    async def _verify_cross_org_liability(
+    async def _verify_cross_org_responsibility(
         self, chain: Any, statements: list[str] | tuple[str, ...], *, now: int
     ) -> list[dict[str, Any]]:
-        """Require and verify a dual-signed liability statement for every cross-org hop."""
-        from .liability import LiabilityStatementError, verify_liability_statement
+        """Require and verify a dual-signed responsibility statement for every cross-org hop."""
+        from .cross_org_responsibility import (
+            ResponsibilityStatementError,
+            verify_responsibility_statement,
+        )
 
         tenant_id = chain.tenant_id
         payloads = [item["payload"] for item in chain.envelopes]
@@ -1571,7 +1574,7 @@ class PostgresLedger:
             errors = []
             for statement in statements:
                 try:
-                    match = verify_liability_statement(
+                    match = verify_responsibility_statement(
                         statement, tenant_id=tenant_id, hop_index=hop, hop_digest=chain.digests[hop],
                         delegator_principal=payload["issuer"], delegatee_principal=payload["delegatee"],
                         delegator_org=issuer_org, delegatee_org=delegatee_org,
@@ -1579,7 +1582,7 @@ class PostgresLedger:
                         registered_terms=terms, currency=payload["currency"], now=now,
                     )
                     break
-                except LiabilityStatementError as exc:
+                except ResponsibilityStatementError as exc:
                     errors.append(str(exc))
             if match is None:
                 reason = "liability_statement_invalid" if statements else "liability_statement_required"

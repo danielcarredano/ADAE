@@ -171,6 +171,10 @@ def build_revocation_event_probes() -> list[Probe]:
             payload["exp"] = payload["iat"] + 601
             values["compact_jws"] = _sign_jws(authority_key, header, payload)
         elif mutation == "expiry_before_issued_at":
+            # Keep both times inside the accepted window so the ordering defect
+            # is the first failure: iat is 20s ahead (inside the 30s skew) and
+            # exp is iat minus 1, which is still in the future.
+            payload["iat"] = int((now + timedelta(seconds=20)).timestamp())
             payload["exp"] = payload["iat"] - 1
             values["compact_jws"] = _sign_jws(authority_key, header, payload)
         elif mutation == "short_signature":

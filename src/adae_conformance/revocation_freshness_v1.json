@@ -181,7 +181,7 @@
       "category": "event-binding",
       "severity": "high",
       "expected_decision": "reject",
-      "requirement": "The expected event digest must be lowercase SHA-256 hex.",
+      "requirement": "The host-supplied expected event digest must be lowercase SHA-256 hex. The signed acknowledgement carries the same malformed value, so the binding check passes and the format check rejects.",
       "mutation": "invalid_expected_digest"
     },
     {

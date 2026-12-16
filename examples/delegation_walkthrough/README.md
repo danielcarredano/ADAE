@@ -1,24 +1,12 @@
-<!-- coderabbit-ai-generated:v1 -->
-
 # Local delegation walkthrough
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:c9bd17f9120671361e6cdf6a118f26b2144c301cadea03e307ebcc66bf3dd4d2 -->
-
 From a checkout with a Linux x86-64 Docker Engine, Make, Bash, curl and `sha256sum`, run:
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 make delegation-walkthrough
 ```
 
 The first run downloads container dependencies and a checksum-verified SPIRE 1.16.0 archive. The example runs the SPIRE server and agent and a PostgreSQL 17 database in disposable, network-disabled containers. It cleans up the containers and volumes. Results appear in `build/delegation-walkthrough/`.
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:09f4c82fff9e6397ac2992d6a246d36e775d32ac9e4af3d9f1bf9e7b5d141a1c -->
 
 ## What the walkthrough verifies
 
@@ -54,4 +42,3 @@ Start with [the threat model](../../docs/threat-model.md). Trace one receipt fro
 
 This lab uses real transports inside one disposable container. UID-separated workers obtain credentials; the harness owns both endpoints, the local issuer key, and the synthetic witness. The single-client leaf pin does not implement production certificate rotation. Revocation administration is a test fixture, the adapter has no external effects, and no independent organization operates this issuer or witness. Passing the walkthrough does not constitute an independent audit or approval for production deployment.
 
-<!-- /coderabbit-ai-generated:v1 -->

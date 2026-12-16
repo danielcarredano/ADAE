@@ -38,7 +38,7 @@ python -m pip install -e ".[test]"
 adae-conformance --profile revocation-event --verbose
 ```
 
-For an independent Go implementation:
+For an separately written Go implementation:
 
 ```bash
 cd interop/go

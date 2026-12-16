@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/shshhsdans-alt/ADAE/interop/go"
+	"github.com/danielcarredano/ADAE/interop/go"
 )
 
 type response struct {

@@ -34,7 +34,7 @@ The chain digest is a compact commitment to the ordered epoch rows; it is not a 
 
 ## Independent implementations and tests
 
-The Python reference and independent Go verifier run the same 16 cases from `interop/go/testdata/revocation_epoch_chain_v1.json`. Accepted cases also compare the full Go result—including chain digest and head digest—against the Python reference output.
+The Python reference and separately written Go verifier run the same 16 cases from `interop/go/testdata/revocation_epoch_chain_v1.json`. Accepted cases also compare the full Go result—including chain digest and head digest—against the Python reference output.
 
 ```bash
 adae-conformance --profile revocation-epoch-chain --verbose

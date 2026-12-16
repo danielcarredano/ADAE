@@ -219,7 +219,7 @@ def _run_supabase_layout_tests(
             "tests/test_integrated_schema_security.py",
             "tests/test_revocation_authority.py",
             "tests/test_connection_guard.py",
-            "tests/test_liability.py",
+            "tests/test_cross_org_responsibility.py",
             "tests/test_provenance.py",
             "tests/test_verify_evidence_cli.py",
             "tests/test_conformance.py",

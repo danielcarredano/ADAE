@@ -64,9 +64,9 @@ adae-conformance --profile revocation-freshness --target my_adapter:build_target
 
 The adapter receives one isolated acknowledgement or watermark probe at a time and does not receive the expected verdict. Use only isolated test keys, synthetic tenants, synthetic consumers and fake status records.
 
-## Independent Go implementation
+## Separately written Go implementation
 
-The experimental independent Go implementation also verifies this same 35-case corpus through `interop/go/testdata/revocation_freshness_v1.json`. Run `go test -run '^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...` from `interop/go`, or submit a single expectation-free profile request to `go run ./cmd/adae-verify --profile revocation-freshness -input probe.json`. The Go verifier uses the standard Ed25519 implementation and does not import or call the Python reference implementation. The 2026-12-02 run passed 35/35 cases; the commit-bound Go test, race, fuzz and CLI evidence is in [`go-revocation-freshness-v1.json`](../docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). This is a second implementation of the **local acknowledgement and watermark verification profile only**, not of the distributed delivery or cascading-revocation service.
+The experimental, separately written Go implementation also verifies this same 35-case corpus through `interop/go/testdata/revocation_freshness_v1.json`. Run `go test -run '^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...` from `interop/go`, or submit a single expectation-free profile request to `go run ./cmd/adae-verify --profile revocation-freshness -input probe.json`. The Go verifier uses the standard Ed25519 implementation and does not import or call the Python reference implementation. The 2026-12-02 run passed 35/35 cases; the commit-bound Go test, race, fuzz and CLI evidence is in [`go-revocation-freshness-v1.json`](../docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). This is a second implementation of the **local acknowledgement and watermark verification profile only**, not of the distributed delivery or cascading-revocation service.
 
 ## Coverage limits
 
@@ -84,10 +84,5 @@ Those claims require a multi-process test harness with isolated PostgreSQL, inde
 
 ## Licensing
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:8e58a696891d5496f24a43e0882e20e9b9af35454b398276f2f10974bb69e4c6 -->
-
 See [conformance asset licensing](../CONFORMANCE-LICENSES.md) for the named assets and the [repository license](../LICENSE) for ADAE as a whole.
 
-<!-- /coderabbit-ai-generated:v1 -->

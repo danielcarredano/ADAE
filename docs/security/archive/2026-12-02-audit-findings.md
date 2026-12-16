@@ -1,7 +1,9 @@
-# ADAE security audit findings — PR A working report
+# ADAE internal security review — PR A working report (archived 2026-12-02)
+
+> **Historical internal review, not an audit.** This archived report was produced by the project maintainer before the repository moved to `danielcarredano/ADAE`; the repository name below is kept as recorded. It is not an independent or third-party security audit. The current report is [`../internal-security-review.md`](../internal-security-review.md).
 
 **Repository:** `shshhsdans-alt/New-project-`
-**Audit branch:** `milestone/audit-hardening-v1`
+**Review branch:** `milestone/audit-hardening-v1`
 **Base:** PR #9 head `5c007e8d6b53845b40b2bfc8e7ba807484f4fa1cc39ad7ce082d2a0a819c5e0e`
 **Verified source commit:** `5ec93a21b4942fd8a189a698b6568b8e473d6d40e7648ef6091600f8cb6ed758`
 **GitHub Actions:** run #161 (`46792739375`) completed successfully on branch head `fe7f9edbf47bb7672d67264eae7664607b4d59848f35d488b5f89add7bd4a124`.

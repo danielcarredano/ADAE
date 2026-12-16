@@ -1,4 +1,4 @@
-module github.com/shshhsdans-alt/ADAE/interop/go
+module github.com/danielcarredano/ADAE/interop/go
 
 go 1.26.0
 

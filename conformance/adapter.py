@@ -96,9 +96,9 @@ class LocalAdapter:
         )
 
     def _liability(self, data, now):
-        from ada_ledger.liability import verify_liability_statement
+        from ada_ledger.cross_org_responsibility import verify_responsibility_statement
 
-        verify_liability_statement(
+        verify_responsibility_statement(
             data["statement"], tenant_id=data["tenant_id"], hop_index=data["hop_index"], hop_digest=data["hop_digest"],
             delegator_principal=data["delegator_principal"], delegatee_principal=data["delegatee_principal"],
             delegator_org=data["delegator_org"], delegatee_org=data["delegatee_org"],

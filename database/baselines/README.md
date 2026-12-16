@@ -20,14 +20,8 @@ A rollback-only smoke test against the replayed schema verified atomic action ac
 
 ## Clean-install path
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:13ebfd7befc96f6b41ef9f0df5d45238c1173af7f909f7302e7c7b31336b4868 -->
-
 The snapshot predates migrations 002–006 and `20261130180033`. On a new, empty database, apply the platform prerequisites, then this snapshot, then each file in `../../migrations/` in filename order. `docker/postgres/migrate.sh` (used by `make quickstart`) records each file's original SHA-256 and commits each migration together with its tracking row.
 
 If an older Quickstart installation reports an existing v4 receipt trigger while `20261203044000_v4_attested_receipts.sql` is missing from the tracking table, the old runner may have applied the SQL before recording it. For a disposable Quickstart database, export any data you need and recreate the volume. For any database you must preserve, restore from a verified backup or reconcile its schema and migration records with a database administrator before rerunning. Do not edit the old migration file or insert a tracking row without verifying the schema.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 For a new Supabase project, review this snapshot, the migrations and the platform prerequisites before using them as the initial schema. Do not apply the snapshot to an existing project that already has ADAE objects.

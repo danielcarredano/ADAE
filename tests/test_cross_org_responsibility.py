@@ -1,4 +1,4 @@
-"""Item 6: cross-organization liability statements (COSE_Sign, dual-signed)."""
+"""Item 6: cross-organization responsibility statements (COSE_Sign, dual-signed; legacy wire profile adae-liability-statement/1)."""
 from __future__ import annotations
 
 import asyncio
@@ -10,19 +10,19 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from adae_testkit import KeySigner, build_chain
 
-from ada_ledger.delegation import delegation_digest
-from ada_ledger.liability import (
-    LiabilityStatementError,
+from ada_ledger.cross_org_responsibility import (
+    ResponsibilityStatementError,
     Tagged,
     _b64,
     _unb64,
     cbor_decode,
     cbor_encode,
-    sign_liability_statement,
+    sign_responsibility_statement,
     statement_payload,
     terms_digest,
-    verify_liability_statement,
+    verify_responsibility_statement,
 )
+from ada_ledger.delegation import delegation_digest
 from ada_ledger.trust import jwk_thumbprint
 
 TENANT = "00000000-0000-0000-0000-0000000000dd"
@@ -41,7 +41,7 @@ def make(chain, hop=1, *, delegator=ACME, delegatee=GLOBEX, **overrides):
         currency="USD", jurisdiction="US-DE", effective_at=NOW - 60, expires_at=NOW + 3600,
     )
     payload.update(overrides)
-    return sign_liability_statement(payload, delegator_signer=delegator, delegatee_signer=delegatee)
+    return sign_responsibility_statement(payload, delegator_signer=delegator, delegatee_signer=delegatee)
 
 
 def verify(statement, chain, hop=1, **overrides):
@@ -54,19 +54,19 @@ def verify(statement, chain, hop=1, **overrides):
         "currency": "USD", "now": NOW,
     }
     kwargs.update(overrides)
-    return verify_liability_statement(statement, **kwargs)
+    return verify_responsibility_statement(statement, **kwargs)
 
 
 def test_deterministic_cbor_round_trip_and_rejections():
     value = Tagged(98, [b"\x01", {}, b"payload", [[cbor_encode({1: -8, 4: b"k"}), {}, b"s" * 64]]])
     assert cbor_decode(cbor_encode(value)) == value
-    with pytest.raises(LiabilityStatementError):
+    with pytest.raises(ResponsibilityStatementError):
         cbor_decode(b"\x9f\x01\xff")  # indefinite length
-    with pytest.raises(LiabilityStatementError):
+    with pytest.raises(ResponsibilityStatementError):
         cbor_decode(bytes([0xA2, 0x02, 0x00, 0x01, 0x00]))  # unsorted map keys
-    with pytest.raises(LiabilityStatementError):
+    with pytest.raises(ResponsibilityStatementError):
         cbor_decode(bytes([0x18, 0x05]))  # non-minimal integer
-    with pytest.raises(LiabilityStatementError):
+    with pytest.raises(ResponsibilityStatementError):
         cbor_decode(cbor_encode(1) + b"\x00")
 
 
@@ -81,7 +81,7 @@ def test_missing_second_signature_is_rejected():
     chain, _ = build_chain()
     raw = cbor_decode(_unb64(make(chain)))
     raw.value[3] = raw.value[3][:1]
-    with pytest.raises(LiabilityStatementError, match="exactly two signatures"):
+    with pytest.raises(ResponsibilityStatementError, match="exactly two signatures"):
         verify(_b64(cbor_encode(raw)), chain)
 
 
@@ -111,7 +111,7 @@ def test_statement_adversarial_cases(case):
         raw = cbor_decode(_unb64(make(chain)))
         raw.value[3] = raw.value[3][::-1]
         statement, extra = _b64(cbor_encode(raw)), {}
-    with pytest.raises(LiabilityStatementError):
+    with pytest.raises(ResponsibilityStatementError):
         verify(statement, chain, **extra)
 
 
@@ -202,3 +202,19 @@ def test_cross_org_hop_requires_a_logged_dual_signed_statement():
                                             (tenant,)).fetchall()]
     assert rows == [(1, "acme", "globex", TERMS)]
     assert kinds == ["adae-liability-statement", "adae-action-receipt", "adae-action-receipt"]
+
+
+def test_legacy_liability_names_are_aliases_and_wire_profile_is_frozen():
+    import ada_ledger
+    from ada_ledger import cross_org_responsibility as current
+    from ada_ledger import liability as legacy
+
+    # The 0.21 import path and names keep working and are the same objects.
+    assert legacy.LiabilityStatementError is current.ResponsibilityStatementError
+    assert legacy.VerifiedLiabilityStatement is current.VerifiedResponsibilityStatement
+    assert legacy.sign_liability_statement is current.sign_responsibility_statement
+    assert legacy.verify_liability_statement is current.verify_responsibility_statement
+    assert ada_ledger.LiabilityStatementError is ada_ledger.ResponsibilityStatementError
+    # The signed wire identifiers are unchanged so published vectors and stored statements stay valid.
+    assert current.PROFILE == "adae-liability-statement/1"
+    assert current.CONTENT_TYPE == "application/vnd.adae.liability-statement+json"

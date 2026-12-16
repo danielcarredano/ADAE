@@ -10,7 +10,7 @@ This corpus is independent of the Python runtime: each JSON vector contains its 
 - `revocation`: typed revocation request authorization and scope.
 - `receipts`: JWS receipt verification.
 - `checkpoints`: signed transparency checkpoints, witness quorum, inclusion and consistency proofs.
-- `liability`: cross-organization dual-signature and terms binding.
+- `liability` (legacy suite name): cross-organization responsibility statements, dual-signature and terms binding.
 
 The exact counts, filenames, SHA-256 fingerprints and vector identifiers are recorded in [`manifest.json`](manifest.json). `python tools/check_021_conformance_manifest.py` verifies that record; `python -m conformance.runner check-vectors` additionally proves that the committed vector corpus is reproducible from the generator.
 

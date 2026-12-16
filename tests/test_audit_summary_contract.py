@@ -7,6 +7,9 @@ def test_audit_summary_has_versioned_findings_and_explicit_limitations() -> None
     summary = json.loads((root / "docs/security/audit-summary.json").read_text())
     assert summary["schema_version"] == "1.0"
     assert summary["repository"] == "danielcarredano/ADAE"
+    assert "not an independent third-party audit" in summary["review_type"]
+    assert summary["report"] == "docs/security/internal-security-review.md"
+    assert (root / summary["report"]).exists()
     assert summary["branch"] == "main"
     assert len(summary["commit"]) == 64
     assert summary["findings"]
@@ -23,6 +26,7 @@ def test_superseded_audit_report_is_kept_as_history_not_current_status() -> None
     archived = root / "docs/security/archive/2026-12-02-audit-findings.md"
     assert archived.exists()
     assert "shshhsdans-alt/New-project-" in archived.read_text()
-    current = (root / "docs/security/audit-findings.md").read_text()
+    current = (root / "docs/security/internal-security-review.md").read_text()
     assert "danielcarredano/ADAE" in current
+    assert "not an audit" in current
     assert "superseded" not in current.lower() or "historical" in current.lower()

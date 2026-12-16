@@ -1,5 +1,3 @@
-<!-- coderabbit-ai-generated:v1 -->
-
 # External conformance: MCP and OASB
 
 MCP wire conformance and the ADAE authorization checks answer different questions. The official MCP runner verifies selected protocol behavior on a loopback host. The native checks verify ADAE's controls against synthetic identities and a disposable PostgreSQL ledger.

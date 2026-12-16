@@ -166,7 +166,7 @@ After pruning, three separate real TLS tests passed:
 2. The new client SVID/key completed mTLS, the server verified the expected client SPIFFE ID, and the protected probe returned HTTP 200.
 3. A new client, trusting only the new CA, connected to a server still presenting its old SVID. The client reported `SSLCertVerificationError` (`unable to get local issuer certificate`) and no HTTP request reached that old server.
 
-The independent Go cross-layer verifier was also run again after rotation using fresh Workload API credentials; the JWT-SVID, X.509-SVID, mTLS peer, three-hop ADAE chain and application-principal binding passed with HTTP 200. The fixed lab application principal remains `agent:c`; this is not a live OAuth exchange.
+The separately written Go cross-layer verifier was also run again after rotation using fresh Workload API credentials; the JWT-SVID, X.509-SVID, mTLS peer, three-hop ADAE chain and application-principal binding passed with HTTP 200. The fixed lab application principal remains `agent:c`; this is not a live OAuth exchange.
 
 Machine-readable evidence:
 - [Complete Go/SPIRE/CA-rotation run](benchmark-evidence/2026-12-02/live-spire-go-ca-rotation-v1.json)

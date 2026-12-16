@@ -11,9 +11,6 @@ The source suite is Tenuo's pinned `draft-niyikiza-oauth-attenuating-agent-token
 - Tenuo repository revision: `c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac`
 - Vector count: 229
 - Expected suite SHA-256: `b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b`
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:1d2b9e3323aa83c2bd7c9118db6ac06f06588cc4e11a3f8068c7d8764e888d6b -->
 
 - ADAE evaluation commit: `87d985d77627d5a946165f3ad400de3aa3a919cd938f50504f801da1438bfc2b`
 - AAT adapter source SHA-256: `a9e4a6ca427048791c962133a48ba45ad868ca867660b1673ce64ed00175483e`
@@ -68,8 +65,6 @@ These differences were not relaxed merely to make the comparator green.
 J.24.5 is now explicitly skipped because the property being tested is exponent notation in the original serialized AAT JSON (`2e0`). This adapter receives decoded objects and therefore cannot distinguish that wire spelling from an equivalent numeric value. It must not claim to test raw-token lexical behavior.
 
 The J.21.22 and J.21.23 cases use the same ordered two-anchor evaluator. J.21.22 is the negative control: the root names the primary issuer but is signed by the secondary key, so neither issuer/key pair accepts it. J.21.23 is the positive control: the root names and is signed by the secondary anchor; the first pair rejects and the second pair accepts. The adapter tests each issuer/key pair separately and does not change ADAE's one-expected-root-per-verifier-call trust contract.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ## Separate experimental application-constraint profile
 
