@@ -158,6 +158,6 @@ A staging acceptance is not production authorization. Production deployment requ
 
 ## 9. Commercial and change control
 
-The parties should agree the fee, evaluation period, named deliverables, support expectations, environment costs, data retention/deletion requirements, confidentiality, liability allocation, and change-control process in a separate signed statement of work. This technical protocol does not set a price or create a services commitment.
+The parties should agree the fee, evaluation period, named deliverables, support expectations, environment costs, data retention/deletion requirements, confidentiality, responsibility allocation, and change-control process in a separate signed statement of work. This technical protocol does not set a price or create a services commitment.
 
 Any request to add production data, live funds movement, production cloud APIs, another tenant/trust domain, multi-region resilience, custom PQC enforcement, or a new vendor integration is a scope change. Reassess risk, acceptance criteria, and effort before proceeding.
