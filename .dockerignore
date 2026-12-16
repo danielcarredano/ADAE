@@ -5,6 +5,12 @@
 !.github/workflows/
 .github/workflows/*
 !.github/workflows/ci.yml
+!.github/workflows/codeql.yml
+!.github/workflows/release-hardened.yml
+!.github/workflows/release.yml
+!.github/rulesets/
+!.github/rulesets/**
+!.github/CODEOWNERS
 .pytest_cache
 .hypothesis
 .ruff_cache

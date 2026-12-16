@@ -52,6 +52,12 @@ def validate_compose_database_urls(test_dsn: str, base_dsn: str) -> tuple[SplitR
     return test, base
 
 
+def build_benchmark_identity() -> tuple[str, str]:
+    """Return benchmark version and label from the installed ADAE package."""
+    package_version = version("agent-delegation-attestation-ledger")
+    return package_version, f"ADAE {package_version} reference implementation"
+
+
 def build_primary_verification_env(source: dict[str, str]) -> dict[str, str]:
     """Match CI's base test job: migration-only integration tests run separately."""
     env = source.copy()
@@ -280,8 +286,9 @@ def main(argv: list[str] | None = None) -> int:
         env = os.environ.copy()
         env["ADA_TEST_DATABASE_URL"] = test_dsn
         env["ADA_TEST_BASE_DATABASE_URL"] = base_dsn
-        env["ADAE_BENCHMARK_VERSION"] = version("agent-delegation-attestation-ledger")
-        env["ADAE_BENCHMARK_LABEL"] = "ADAE 0.21 reference implementation"
+        benchmark_version, benchmark_label = build_benchmark_identity()
+        env["ADAE_BENCHMARK_VERSION"] = benchmark_version
+        env["ADAE_BENCHMARK_LABEL"] = benchmark_label
         env["ADAE_BENCHMARK_REGION"] = "local-disposable"
         env["ADAE_BENCHMARK_ENVIRONMENT"] = "Docker Compose / PostgreSQL 17.12"
         env["ADAE_REPORT_DIR"] = str(report_dir / "benchmark")

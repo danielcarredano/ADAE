@@ -13,6 +13,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src
 
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git=1:2.39.5-0+deb12u3 \
+    && git --version \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements/ci.txt /tmp/adae-requirements.txt
 RUN python -m pip install --only-binary=:all: --require-hashes -r /tmp/adae-requirements.txt
 COPY . /app

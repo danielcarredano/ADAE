@@ -38,7 +38,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=1g
+      - /tmp:rw,nosuid,nodev,exec,size=1g
     init: true
     restart: "no"
 

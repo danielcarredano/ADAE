@@ -1,5 +1,7 @@
 # ADAE security-engineer evaluation
 
+For a customer considering a paid, customer-controlled staging engagement, see the [controlled staging evaluation protocol](pilot/controlled-staging-evaluation.md). It defines entry gates, customer prerequisites, acceptance tests, stop conditions, and closeout evidence. It is a proposed evaluation plan, not a statement that ADAE is deployed in a customer environment.
+
 This guide is for an engineer who wants to inspect and exercise ADAE on their own machine before discussing an integration. The default path runs locally in Docker; it does not require an ADAE account, a Supabase project, a Cloudflare account, AWS/Azure/Google credentials, or a customer SPIRE deployment.
 
 ## What this evaluation runs

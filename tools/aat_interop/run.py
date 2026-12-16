@@ -42,7 +42,7 @@ from ada_ledger.delegation import (
 ADAE_BASE_REVISION = "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b"
 AAT_REPOSITORY_REVISION = "c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac"
 ADAE_PROFILE = "adae-delegation/1"
-ADAE_VERSION = "0.21.2a1"
+ADAE_DISTRIBUTION = "agent-delegation-attestation-ledger"
 AAT_SPEC = "draft-niyikiza-oauth-attenuating-agent-tokens-02"
 EXPECTED_AAT_SUITE_SHA256 = "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b"
 TARGET_AUDIENCE = "https://tools.example.com"
@@ -518,6 +518,21 @@ def _package_version(name: str) -> str | None:
         return None
 
 
+def _adae_package_version() -> str:
+    """Return the installed ADAE distribution version or fail closed.
+
+    The distribution metadata is generated from pyproject.toml, so reports
+    cannot silently retain a stale hand-maintained version constant.
+    """
+    package_version = _package_version(ADAE_DISTRIBUTION)
+    if package_version is None:
+        raise RuntimeError(
+            "ADAE package metadata is unavailable; install the checkout with "
+            "`python -m pip install -e .` before generating an interop report"
+        )
+    return package_version
+
+
 def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
     raw = suite_path.read_bytes()
     suite = json.loads(raw)
@@ -599,7 +614,7 @@ def evaluate(suite_path: Path, out_dir: Path) -> dict[str, Any]:
         "aat_expected_verdict_counts": dict(Counter(v["expected"]["verdict"] for v in vectors)),
         "tenuo_repository_revision": AAT_REPOSITORY_REVISION,
         "adae_profile": ADAE_PROFILE,
-        "adae_package_version": ADAE_VERSION,
+        "adae_package_version": _adae_package_version(),
         "adae_verifier_source_revision": _git_revision(),
         "adae_base_revision": ADAE_BASE_REVISION,
         "adae_evaluation_commit": _git_revision(),
