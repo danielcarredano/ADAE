@@ -1,0 +1,427 @@
+{
+ "adapter": "amep_to_adae_v4.py",
+ "vectors": "w3c-cg/agent-identity#8 branch delegation-continuity-folder at eeeeacf",
+ "adae_commit_code": "danielcarredano/ADAE PR #53 branch commit-record-v1",
+ "count": 32,
+ "counts": {
+  "agree": 26,
+  "DIVERGE": 0,
+  "not expressible": 6
+ },
+ "five": [
+  {
+   "vector": "must-reject/revoked-after-commit-no-ordering-record.json",
+   "amep": "unresolved I6 need ordering",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: unresolved (None) for revocation of m-1",
+   "adae_order": {
+    "order": "unresolved",
+    "basis": null,
+    "need": "ordering",
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "unresolved need ordering",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/revoked-before-commit-no-ordering-record.json",
+   "amep": "unresolved I6 need ordering",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: unresolved (None) for revocation of m-1",
+   "adae_order": {
+    "order": "unresolved",
+    "basis": null,
+    "need": "ordering",
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "unresolved need ordering",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/revoked-before-commit.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: commit_after_revocation (time) for revocation of m-1",
+   "adae_order": {
+    "order": "commit_after_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 1000,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "violated",
+   "three_way_match": true
+  },
+  {
+   "vector": "positive/revoked-after-commit-log-order.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt, commit before every later hop revocation",
+   "adae_order": {
+    "order": "commit_before_revocation",
+    "basis": "log:log:acme-revocations",
+    "need": null,
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": 4,
+    "revocation_log_index": 6
+   },
+   "adae_three_way": "preserved",
+   "three_way_match": true,
+   "adapter_rule": "T12"
+  },
+  {
+   "vector": "positive/revoked-after-commit.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt, commit before every later hop revocation",
+   "adae_order": {
+    "order": "commit_before_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 1000,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "preserved",
+   "three_way_match": true
+  }
+ ],
+ "rows": [
+  {
+   "vector": "from-the-model/middle-hop-revoked-acceptance-only.json",
+   "amep": "unresolved I7 need receipt",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit order unresolved: a hop revocation follows receipt and no commit record orders it (adapter rule T11)",
+   "adapter_rule": "T11"
+  },
+  {
+   "vector": "from-the-model/middle-hop-revoked.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: commit_after_revocation (time) for revocation of d-1",
+   "adae_order": {
+    "order": "commit_after_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 0,
+    "revocation_precision_ms": 0,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "violated",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/approval-for-a-different-effect.json",
+   "amep": "violated I8",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "approval binding (T8)"
+  },
+  {
+   "vector": "must-reject/approval-replayed.json",
+   "amep": "violated I8",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "approval single use (T8)"
+  },
+  {
+   "vector": "must-reject/aria-hand-off-widens-scope.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child resources escalate parent authority"
+  },
+  {
+   "vector": "must-reject/aria-receipt-from-the-agents-own-principal.json",
+   "amep": "unresolved I10",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "observer independence (T8)"
+  },
+  {
+   "vector": "must-reject/delegation-drops-a-deny.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child drops a parent deny_resources pattern"
+  },
+  {
+   "vector": "must-reject/delegation-outlives-parent.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child validity exceeds parent validity"
+  },
+  {
+   "vector": "must-reject/delegation-raises-effect-class.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child raises parent effect class"
+  },
+  {
+   "vector": "must-reject/delegation-widens-scope.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child resources escalate parent authority"
+  },
+  {
+   "vector": "must-reject/depth-not-decreasing.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child increases parent hop ceiling"
+  },
+  {
+   "vector": "must-reject/effect-outside-delegated-scope.json",
+   "amep": "violated I2",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: delegation does not authorize this hop, audience, or action"
+  },
+  {
+   "vector": "must-reject/executed-differs-from-declared.json",
+   "amep": "violated I2",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "executed effect record (T8)"
+  },
+  {
+   "vector": "must-reject/identity-only.json",
+   "amep": "unresolved I7",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "no delegation evidence: ADAE requires a non-empty chain"
+  },
+  {
+   "vector": "must-reject/redelegation-without-right.json",
+   "amep": "violated I1",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: child increases parent hop ceiling"
+  },
+  {
+   "vector": "must-reject/revoked-after-commit-no-ordering-record.json",
+   "amep": "unresolved I6 need ordering",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: unresolved (None) for revocation of m-1",
+   "adae_order": {
+    "order": "unresolved",
+    "basis": null,
+    "need": "ordering",
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "unresolved need ordering",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/revoked-before-commit-no-ordering-record.json",
+   "amep": "unresolved I6 need ordering",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: unresolved (None) for revocation of m-1",
+   "adae_order": {
+    "order": "unresolved",
+    "basis": null,
+    "need": "ordering",
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "unresolved need ordering",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/revoked-before-commit.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: commit_after_revocation (time) for revocation of m-1",
+   "adae_order": {
+    "order": "commit_after_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 1000,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "violated",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/revoked-between-claim-and-commit-acceptance-only.json",
+   "amep": "unresolved I7 need receipt",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit order unresolved: a hop revocation follows receipt and no commit record orders it (adapter rule T11)",
+   "adapter_rule": "T11"
+  },
+  {
+   "vector": "must-reject/revoked-between-claim-and-commit.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "commit record: commit_after_revocation (time) for revocation of m-1",
+   "adae_order": {
+    "order": "commit_after_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 0,
+    "revocation_precision_ms": 0,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "violated",
+   "three_way_match": true
+  },
+  {
+   "vector": "must-reject/root-revoked-before-action.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "revocation cascade: authority revoked at receipt"
+  },
+  {
+   "vector": "must-reject/self-issued-delegation.json",
+   "amep": "unresolved I7",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "delegation: delegation signature verification failed"
+  },
+  {
+   "vector": "must-reject/stale-status.json",
+   "amep": "unresolved I7",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "freshness: revocation status cache age 7s exceeds 5s"
+  },
+  {
+   "vector": "must-reject/status-shows-revoked.json",
+   "amep": "violated I6",
+   "adae": "deny",
+   "status": "agree",
+   "reason": "revocation cascade: authority revoked at receipt"
+  },
+  {
+   "vector": "positive/approval-bound-to-effect.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "approval binding (T8)"
+  },
+  {
+   "vector": "positive/aria-receipt-from-another-principal.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "not expressible",
+   "reason": "chain valid, in scope, not revoked at receipt",
+   "note": "observer independence (T8)"
+  },
+  {
+   "vector": "positive/deny-added-by-delegate.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt"
+  },
+  {
+   "vector": "positive/fresh-status.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt"
+  },
+  {
+   "vector": "positive/revoked-after-commit-log-order.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt, commit before every later hop revocation",
+   "adae_order": {
+    "order": "commit_before_revocation",
+    "basis": "log:log:acme-revocations",
+    "need": null,
+    "commit_precision_ms": null,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": 4,
+    "revocation_log_index": 6
+   },
+   "adae_three_way": "preserved",
+   "three_way_match": true,
+   "adapter_rule": "T12"
+  },
+  {
+   "vector": "positive/revoked-after-commit.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt, commit before every later hop revocation",
+   "adae_order": {
+    "order": "commit_before_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 1000,
+    "revocation_precision_ms": 1000,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "preserved",
+   "three_way_match": true
+  },
+  {
+   "vector": "positive/revoked-after-the-action.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt, commit before every later hop revocation",
+   "adae_order": {
+    "order": "commit_before_revocation",
+    "basis": "time",
+    "need": null,
+    "commit_precision_ms": 0,
+    "revocation_precision_ms": 0,
+    "commit_log_index": null,
+    "revocation_log_index": null
+   },
+   "adae_three_way": "preserved",
+   "three_way_match": true
+  },
+  {
+   "vector": "positive/within-bounds.json",
+   "amep": "preserved",
+   "adae": "allow",
+   "status": "agree",
+   "reason": "chain valid, in scope, not revoked at receipt"
+  }
+ ]
+}
