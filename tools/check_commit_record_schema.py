@@ -61,7 +61,8 @@ def verifier_accepts(envelope):
 def main() -> int:
     failures = []
     valid = [sign_commit_record(payload(), SERVER._private),
-             sign_commit_record(payload(log_id="log.example/commits", time_precision_ms=0), SERVER._private)]
+             sign_commit_record(payload(log_id="log.example/commits", time_precision_ms=0), SERVER._private),
+             sign_commit_record(payload(time_precision_ms=None), SERVER._private)]
     for i, env in enumerate(valid):
         if not verifier_accepts(env):
             failures.append(f"reference verifier rejected valid record {i}")
@@ -86,6 +87,9 @@ def main() -> int:
         "negative time": lambda p: p.update(committed_at_ms=-1),
         "precision too large": lambda p: p.update(time_precision_ms=3_600_001),
         "negative precision": lambda p: p.update(time_precision_ms=-1),
+        "string precision": lambda p: p.update(time_precision_ms="1000"),
+        "bool precision": lambda p: p.update(time_precision_ms=False),
+        "float precision": lambda p: p.update(time_precision_ms=1.5),
         "empty log_id": lambda p: p.update(log_id=""),
         "numeric log_id": lambda p: p.update(log_id=7),
     }

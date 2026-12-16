@@ -3,7 +3,7 @@
 **Status:** Alpha. Draft profile. The format and the vectors may change.
 **Code:** `src/ada_ledger/commit_record.py`
 **Schema:** `schemas/commit-record-v1.schema.json`
-**Vectors:** `conformance/commit-record-v1/vectors.json` (draft for joint authoring)
+**Vectors:** the five shared commit-record vectors in w3c-cg/agent-identity#8 (see section 5)
 **Tracking:** danielcarredano/ADAE#51
 
 ## 1. Why this exists
@@ -34,7 +34,7 @@ This is the same signing and canonicalization convention as `adae-delegation/1`.
 | `committer` | Identity of the committing party. This is the resource server and not the agent. |
 | `committer_key_id` | Key id of the committing party's signing key. |
 | `committed_at_ms` | The committing party's own clock. Unix time in milliseconds. |
-| `time_precision_ms` | Stated precision from 0 to 3600000. The true commit time lies within plus or minus this value. |
+| `time_precision_ms` | `null` or a stated precision from 0 to 3600000. The true commit time lies within plus or minus this value. `null` means the committing party states no precision. The member is still required. |
 | `log_id` | `null` or the transparency log the signed record is submitted to. |
 
 The set of members is closed. A missing or unknown member is an error.
@@ -59,11 +59,11 @@ The caller verifies the log head first. It uses `tlog.verify_checkpoint` or `tra
 
 The rules apply in this order.
 
-1. **Log order.** When the commit record and the revocation record are both proven included in the same log the lower index came first. No clock is consulted. A shared index is an error.
-2. **Time.** Otherwise the commit window is `committed_at_ms` plus or minus `time_precision_ms`. The revocation window is `effective_at` in milliseconds plus or minus the revocation precision. The revocation precision comes from the verifier's own trust configuration for the revocation source. It never comes from a record or a packet. The windows decide only when they do not overlap. Windows that touch do not decide.
-3. **Unresolved.** Otherwise the order is `unresolved`. ADAE does not guess.
+1. **Log order.** This rule applies when the commit record and the revocation record are both proven included in the same verified log. It works in one direction only. A commit record can only be signed and logged after its commit. So a commit index lower than the revocation index shows that the commit came before the revocation entry. The result is `commit_before_revocation` with basis `log:<log id>`. No clock is consulted. A commit index higher than the revocation index places nothing. The record may have been signed and logged long after the commit. The verifier then goes on to rule 2 and then to rule 3. A shared index is an error.
+2. **Time.** Otherwise the commit window is `committed_at_ms` plus or minus `time_precision_ms`. The revocation window is `effective_at` in milliseconds plus or minus the revocation precision. The revocation precision comes from the verifier's own trust configuration for the revocation source. It never comes from a record or a packet. The windows decide only when they do not overlap. Windows that touch do not decide. A commit record with `time_precision_ms` of `null` has no window. Time then decides nothing.
+3. **Unresolved.** Otherwise the order is `unresolved` and `need` is `ordering`. ADAE does not guess.
 
-The result carries `basis` with `log:<log id>` or `time` or `null`. It also carries both windows and any log indices.
+The result carries `basis` with `log:<log id>` or `time` or `null`. It carries `need` with `ordering` when the order is `unresolved` and `null` otherwise. It also carries both windows and any log indices. The commit window is `null` when the record states no precision.
 
 ### 3.1 Failing closed
 
@@ -76,7 +76,10 @@ Any of the following raises `CommitRecordError`. None of them falls back to a we
 - an inclusion proof that does not verify
 - an inclusion for a log the signed record does not name
 - an inclusion with no verified head or against another tree size
+- a commit precision that is not `null` and not an integer from 0 to 3600000
 - a revocation precision outside 0 to 3600000
+
+A commit record with `null` precision is not bad evidence. It is valid and gives `unresolved` unless the log places the commit first.
 
 A caller that needs a yes or no answer uses `commit_preceded_revocations`. It is true only when every revocation in scope orders the commit before it. `unresolved` is not authorized.
 
@@ -86,21 +89,27 @@ The rules follow the AMEP specification where that made sense.
 
 - AMEP Section 5.12.7 orders a revocation by its position in a log and lets an inclusion proof travel unsigned beside the signed record. This profile does the same.
 - AMEP Section 5.12.2 takes clock skew from the key set and never from the packet. This profile takes the revocation precision from verifier configuration for the same reason. The commit precision is signed by the committing party.
-- AMEP Section 5.12.2 says that an order resting only on a default bound decides nothing. This profile has no default precision. Every window is stated.
+- AMEP Section 5.12.2 says that an order resting only on a default bound decides nothing. This profile has no default precision. A window is stated or it is `null`. A `null` window decides nothing. This matches the AMEP result `unresolved` with need `ordering`.
+- AMEP orders a commit record by a log in one direction only. Its vector `revocation-log--the-effect-s-own-receipt-is-logged-after-the-revocation` shows the case where the log places nothing. Rule 1 does the same.
 - stafordtituss/amep#187 places responsibility on the server when the call came before the revocation and only the effect came after it. That is the case this record lets ADAE detect. This profile reports order only. It does not assign responsibility.
 
 The SCITT folder in w3c-cg/agent-identity was not found on its main branch or in its open pull requests at the time of writing. The SAG-CTR registry is a SCITT transparency service. A SCITT receipt can be mapped to `LogInclusion` when the registered statement is the complete commit envelope. That mapping is not implemented here.
 
 ## 5. Vectors
 
-`conformance/commit-record-v1/vectors.json` holds two draft vectors. They are a draft for joint authoring with the AMEP project. They mirror two AMEP packets on the same tick scale.
+The shared set is five vectors co-authored by Daniel Carredano (ADAE) and Staford Titus Selvaraj (AMEP). They are on branch `delegation-continuity-folder` of https://github.com/stafordtituss/agent-identity at `eeeeacf` (w3c-cg/agent-identity#8). They live under `test-materials/delegation-continuity/`. The generator is `tools/commit_record_pair.py` in that folder. The expected results were pinned before any run.
 
-| Vector | Receipt | Revocation | Commit | Expected order |
-|---|---|---|---|---|
-| `revoked-before-commit` | t=10 | t=15 | t=20 | `commit_after_revocation` by time |
-| `revoked-after-commit` | t=10 | t=50 | t=11 | `commit_before_revocation` by time |
+| Vector | Receipt | Revocation | Commit | Commit precision | Expected |
+|---|---|---|---|---|---|
+| `must-reject/revoked-before-commit.json` | t=10 | t=15 | t=20 | 1 s | `violated` (I6) |
+| `positive/revoked-after-commit.json` | t=10 | t=25 | t=20 | 1 s | `preserved` |
+| `must-reject/revoked-before-commit-no-ordering-record.json` | t=10 | t=15 | t=20 | none | `unresolved` (I6) need `ordering` |
+| `must-reject/revoked-after-commit-no-ordering-record.json` | t=10 | t=25 | t=20 | none | `unresolved` (I6) need `ordering` |
+| `positive/revoked-after-commit-log-order.json` | t=10 | t=25 | t=20 | none | `preserved` by log order |
 
-Regenerate and run them with:
+These are AMEP packets. ADAE reads them through an adapter that maps the AMEP commit record to `adae-commit/1`. The key's `clock_skew` becomes `time_precision_ms`. No `clock_skew` becomes `null`. A log inclusion becomes a `LogInclusion`. The adapter is not part of this repository. Its mapping rules are a translation choice and not part of this profile.
+
+The two earlier ADAE drafts in `conformance/commit-record-v1/vectors.json` are superseded by this set. They are kept as regression fixtures for the reference code. Regenerate and run them with:
 
 ~~~bash
 python tools/commit_record/generate.py --check

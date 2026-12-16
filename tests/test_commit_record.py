@@ -73,6 +73,33 @@ def test_valid_record_verifies():
     assert verified.payload["committer"] == "service:calendar"
 
 
+def test_record_with_no_stated_precision_verifies():
+    env = sign_commit_record(payload(time_precision_ms=None), SERVER._private)
+    assert verify(env).payload["time_precision_ms"] is None
+
+
+@pytest.mark.parametrize("bad", [-1, 3_600_001, True, 1.5, "1000"])
+def test_bad_precision_is_refused(bad):
+    env = sign_commit_record(payload(time_precision_ms=bad), SERVER._private)
+    with pytest.raises(CommitRecordError, match="time_precision_ms"):
+        verify(env)
+
+
+def test_precision_member_is_still_required():
+    body = payload()
+    del body["time_precision_ms"]
+    env = sign_commit_record(body, SERVER._private)
+    with pytest.raises(CommitRecordError, match="missing or unknown"):
+        verify(env)
+
+
+def test_null_precision_cannot_be_swapped_in():
+    env = sign_commit_record(payload(), SERVER._private)
+    env["payload"]["time_precision_ms"] = None
+    with pytest.raises(CommitRecordError, match="signature"):
+        verify(env)
+
+
 @pytest.mark.parametrize("field,value", [
     ("committed_at_ms", (T + 1) * 1000), ("time_precision_ms", 0), ("chain_digests", ["a" * 64]),
     ("invocation_digest", "d" * 64), ("committer", "service:other"),
@@ -156,6 +183,20 @@ def test_same_instant_with_zero_precision_is_unresolved():
     assert order(16, 0, 15, 0).order is CommitOrder.AFTER
 
 
+def test_no_stated_precision_is_unresolved():
+    for commit_at, rev_at in ((20, 15), (11, 50), (15, 15)):
+        result = order(commit_at, None, rev_at, 1000)
+        assert result.order is CommitOrder.UNRESOLVED and result.basis is None
+        assert result.need == "ordering" and result.commit_window_ms is None
+        assert "no precision" in result.reason
+
+
+def test_decided_orders_need_nothing():
+    assert order(20, 1000, 15, 1000).need is None
+    assert order(11, 1000, 50, 1000).need is None
+    assert order(20, 3000, 15, 3000).need == "ordering"
+
+
 def test_revocation_precision_must_be_stated_and_bounded():
     env = sign_commit_record(payload(), SERVER._private)
     verified = verify(env)
@@ -193,8 +234,9 @@ def _log(records):
     return head, proofs
 
 
-def _logged(commit_at_s, rev_at_s, commit_first):
-    env = sign_commit_record(payload(committed_at_ms=commit_at_s * 1000, log_id=LOG), SERVER._private)
+def _logged(commit_at_s, rev_at_s, commit_first, precision_ms=1000):
+    env = sign_commit_record(payload(committed_at_ms=commit_at_s * 1000, time_precision_ms=precision_ms, log_id=LOG),
+                             SERVER._private)
     rev = revocation_record(rev_at_s)
     records = [env, rev] if commit_first else [rev, env]
     head, proofs = _log(records)
@@ -202,20 +244,51 @@ def _logged(commit_at_s, rev_at_s, commit_first):
     return env, HopRevocation(CHAIN[0], rev_at_s, 1000, rev, rev_inc), commit_inc, {LOG: head}
 
 
-def test_log_order_decides_when_clocks_overlap():
-    env, rev, inc, heads = _logged(T + 15, T + 15, commit_first=True)
-    result = order_commit_against_revocation(verify(env), env, rev, commit_inclusion=inc, log_heads=heads)
+def _order_logged(*args, **kwargs):
+    env, rev, inc, heads = _logged(*args, **kwargs)
+    return order_commit_against_revocation(verify(env), env, rev, commit_inclusion=inc, log_heads=heads)
+
+
+def test_commit_logged_before_revocation_is_before_when_clocks_overlap():
+    result = _order_logged(T + 15, T + 15, commit_first=True)
     assert result.order is CommitOrder.BEFORE and result.basis == f"log:{LOG}"
-    env, rev, inc, heads = _logged(T + 15, T + 15, commit_first=False)
-    result = order_commit_against_revocation(verify(env), env, rev, commit_inclusion=inc, log_heads=heads)
-    assert result.order is CommitOrder.AFTER and result.basis == f"log:{LOG}"
+    assert (result.commit_log_index, result.revocation_log_index) == (0, 1)
+    assert result.need is None
 
 
-def test_log_order_overrides_clock_order():
-    # Clocks say the commit came first. The log says the revocation was entered first.
-    env, rev, inc, heads = _logged(T + 11, T + 50, commit_first=False)
-    result = order_commit_against_revocation(verify(env), env, rev, commit_inclusion=inc, log_heads=heads)
-    assert result.order is CommitOrder.AFTER and result.basis.startswith("log:")
+def test_commit_logged_before_revocation_is_before_with_no_precision():
+    result = _order_logged(T + 15, T + 15, commit_first=True, precision_ms=None)
+    assert result.order is CommitOrder.BEFORE and result.basis == f"log:{LOG}"
+    assert result.commit_window_ms is None
+
+
+def test_commit_logged_before_revocation_overrides_clocks():
+    # The clocks say the commit came after. A commit record cannot be logged before its commit.
+    result = _order_logged(T + 20, T + 15, commit_first=True)
+    assert result.order is CommitOrder.BEFORE and result.basis == f"log:{LOG}"
+
+
+def test_commit_logged_after_revocation_with_overlapping_clocks_is_unresolved():
+    result = _order_logged(T + 15, T + 15, commit_first=False)
+    assert result.order is CommitOrder.UNRESOLVED and result.basis is None
+    assert result.need == "ordering"
+    assert (result.commit_log_index, result.revocation_log_index) == (1, 0)
+    assert "logged after" in result.reason
+
+
+def test_commit_logged_after_revocation_with_no_precision_is_unresolved():
+    for commit_at, rev_at in ((T + 20, T + 15), (T + 11, T + 50)):
+        result = _order_logged(commit_at, rev_at, commit_first=False, precision_ms=None)
+        assert result.order is CommitOrder.UNRESOLVED and result.basis is None
+        assert result.need == "ordering" and result.commit_window_ms is None
+
+
+def test_commit_logged_after_revocation_falls_through_to_time():
+    # The log places nothing here. Clean windows still decide either way.
+    result = _order_logged(T + 11, T + 50, commit_first=False)
+    assert result.order is CommitOrder.BEFORE and result.basis == "time"
+    result = _order_logged(T + 20, T + 15, commit_first=False)
+    assert result.order is CommitOrder.AFTER and result.basis == "time"
 
 
 def test_different_logs_fall_back_to_time():
@@ -236,6 +309,13 @@ def test_only_one_side_in_a_log_falls_back_to_time():
     bare = HopRevocation(rev.subject_digest, rev.effective_at, rev.precision_ms, rev.record, None)
     result = order_commit_against_revocation(verify(env), env, bare, commit_inclusion=inc, log_heads=heads)
     assert result.order is CommitOrder.AFTER and result.basis == "time"
+
+
+def test_bad_inclusion_proof_fails_closed_with_no_precision():
+    env, rev, inc, heads = _logged(T + 15, T + 15, commit_first=True, precision_ms=None)
+    wrong = LogInclusion(LOG, 1, inc.tree_size, inc.proof)
+    with pytest.raises(CommitRecordError, match="does not verify"):
+        order_commit_against_revocation(verify(env), env, rev, commit_inclusion=wrong, log_heads=heads)
 
 
 def test_bad_inclusion_proof_fails_closed():
@@ -290,6 +370,15 @@ def test_commit_preceded_revocations_requires_every_order_before():
     assert commit_preceded_revocations([before]) is True
     assert commit_preceded_revocations([before, unresolved]) is False
     assert commit_preceded_revocations([before, after]) is False
+    no_precision = order(11, None, 50, 1000)
+    assert no_precision.order is CommitOrder.UNRESOLVED
+    assert commit_preceded_revocations([no_precision]) is False
+    assert commit_preceded_revocations([before, no_precision]) is False
+
+
+def test_commit_logged_after_revocation_is_not_authorized_without_clean_time():
+    unresolved = _order_logged(T + 15, T + 15, commit_first=False)
+    assert commit_preceded_revocations([unresolved]) is False
 
 
 def _load(path):

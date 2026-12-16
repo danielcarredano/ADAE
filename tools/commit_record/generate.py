@@ -1,6 +1,8 @@
 """Regenerate conformance/commit-record-v1/vectors.json deterministically.
 
-Status: alpha. The two vectors are a draft for joint authoring.
+Status: alpha. Superseded. The shared set is the five commit-record vectors in
+w3c-cg/agent-identity under test-materials/delegation-continuity. These two are
+kept as regression fixtures for the reference code.
 
 Run: python tools/commit_record/generate.py [--check]
 With --check the script exits non-zero if the committed file differs.
@@ -66,7 +68,9 @@ def build() -> dict:
 
     return {
         "profile": COMMIT_RECORD_VERSION,
-        "status": "draft for joint authoring. Not final. Expected results may change.",
+        "status": ("superseded. The shared set is the five commit-record vectors in w3c-cg/agent-identity "
+                   "test-materials/delegation-continuity. These two are kept as regression fixtures for the "
+                   "reference code."),
         "note": ("Synthetic alpha vectors. Mirrors the AMEP delegation-continuity packets "
                  "revoked-between-claim-and-commit and revoked-after-the-action. One AMEP tick is one second "
                  "from receipt_time_unix minus 10. Private test keys are not included."),

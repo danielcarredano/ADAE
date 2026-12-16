@@ -165,7 +165,7 @@
   "required_action": "calendar.write",
   "required_resource": "calendar:interview/req-1042/slot-3",
   "revocation_precision_ms": 1000,
-  "status": "draft for joint authoring. Not final. Expected results may change.",
+  "status": "superseded. The shared set is the five commit-record vectors in w3c-cg/agent-identity test-materials/delegation-continuity. These two are kept as regression fixtures for the reference code.",
   "trusted_committer_keys": {
     "calendar-server-key": {
       "crv": "Ed25519",

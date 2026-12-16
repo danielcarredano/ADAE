@@ -44,7 +44,10 @@
         "committer": {"$ref": "#/$defs/nonEmptyString", "description": "Identity of the committing party. Not the agent."},
         "committer_key_id": {"$ref": "#/$defs/nonEmptyString"},
         "committed_at_ms": {"$ref": "#/$defs/uint53", "description": "The committing party's own clock. Unix time in milliseconds."},
-        "time_precision_ms": {"type": "integer", "minimum": 0, "maximum": 3600000, "description": "Stated precision of committed_at_ms. The true commit time lies within plus or minus this value."},
+        "time_precision_ms": {
+          "description": "null or the stated precision of committed_at_ms. The true commit time lies within plus or minus this value. With null time decides nothing.",
+          "oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0, "maximum": 3600000}]
+        },
         "log_id": {
           "description": "null or the transparency log the signed record is submitted to. The inclusion proof travels beside the envelope.",
           "oneOf": [{"type": "null"}, {"$ref": "#/$defs/nonEmptyString"}]

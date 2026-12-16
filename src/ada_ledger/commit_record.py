@@ -7,18 +7,25 @@ point receives an action. That says nothing about when the effect was
 committed. A commit record is signed by the party that committed the effect
 (for example the resource server), not by the agent. It binds the exact
 delegation chain and invocation by digest and states the committing party's
-own time with an explicit precision. It may name a transparency log, and an
-inclusion proof for the signed record can travel beside it.
+own time with a precision or with ``null`` when it states none. It may name a
+transparency log, and an inclusion proof for the signed record can travel
+beside it.
 
 ``order_commit_against_revocation`` places a verified commit against the
 revocation of one hop of its chain. It answers ``commit_before_revocation``,
 ``commit_after_revocation`` or ``unresolved``:
 
-1. When the commit record and the revocation are both proven included in the
-   same log, log order decides. No clock is consulted.
-2. Otherwise the two precision windows decide, but only when they do not
-   overlap. Touching windows do not decide.
-3. Otherwise the order is ``unresolved``. ADAE never guesses.
+1. Log order works in one direction only. A commit record can only be signed
+   and logged after its commit. When the commit record and the revocation are
+   both proven included in the same log and the commit record has the lower
+   index then the commit came first. No clock is consulted. A commit record
+   with the higher index places nothing. It may have been signed long after
+   the commit. The verifier goes on to rule 2.
+2. Otherwise the two precision windows decide. They decide only when both are
+   stated and they do not overlap. Touching windows do not decide. A commit
+   record with ``time_precision_ms`` of ``null`` has no window.
+3. Otherwise the order is ``unresolved`` with ``need`` set to ``ordering``.
+   ADAE never guesses.
 
 Every malformed record, bad signature, binding mismatch, untrusted key or
 inclusion proof that does not verify raises ``CommitRecordError``. Callers
@@ -115,13 +122,21 @@ class VerifiedCommit:
 
 @dataclass(frozen=True, slots=True)
 class CommitOrdering:
+    """The order and the evidence it rests on.
+
+    ``need`` names the missing evidence. It is ``"ordering"`` when the order is
+    ``unresolved`` and ``None`` otherwise. ``commit_window_ms`` is ``None``
+    when the commit record states no precision.
+    """
+
     order: CommitOrder
     basis: str | None
     reason: str
-    commit_window_ms: tuple[int, int]
+    commit_window_ms: tuple[int, int] | None
     revocation_window_ms: tuple[int, int]
     commit_log_index: int | None = None
     revocation_log_index: int | None = None
+    need: str | None = None
 
 
 def _encode(raw: bytes) -> str:
@@ -221,7 +236,8 @@ def _check_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     if body["outcome"] not in _OUTCOMES:
         raise CommitRecordError("outcome must be committed")
     _integer(body["committed_at_ms"], "committed_at_ms")
-    _integer(body["time_precision_ms"], "time_precision_ms", maximum=MAX_PRECISION_MS)
+    if body["time_precision_ms"] is not None:
+        _integer(body["time_precision_ms"], "time_precision_ms", maximum=MAX_PRECISION_MS)
     if body["log_id"] is not None:
         _string(body["log_id"], "log_id")
     return body
@@ -348,36 +364,47 @@ def order_commit_against_revocation(
 
     committed = commit.payload["committed_at_ms"]
     precision = commit.payload["time_precision_ms"]
-    commit_window = (committed - precision, committed + precision)
+    commit_window = None if precision is None else (committed - precision, committed + precision)
     rev_ms = effective_at * 1000
     revocation_window = (rev_ms - rev_precision, rev_ms + rev_precision)
 
-    if (
+    def result(order, basis, reason, need=None):
+        return CommitOrdering(order, basis, reason, commit_window, revocation_window,
+                              commit_index, revocation_index, need)
+
+    shared_log = (
         commit_index is not None and revocation_index is not None
         and commit_inclusion.log_id == revocation.inclusion.log_id
-    ):
+    )
+    if shared_log:
         if commit_index == revocation_index:
             raise CommitRecordError("commit and revocation claim the same log position")
-        order = CommitOrder.BEFORE if commit_index < revocation_index else CommitOrder.AFTER
-        return CommitOrdering(order, f"log:{commit_inclusion.log_id}",
-                              "both records are included in the same verified log",
-                              commit_window, revocation_window, commit_index, revocation_index)
+        if commit_index < revocation_index:
+            return result(CommitOrder.BEFORE, f"log:{commit_inclusion.log_id}",
+                          "the commit record is included in the verified log before the revocation")
+        # A commit record logged after the revocation places nothing. Fall through to time.
 
-    if commit_window[1] < revocation_window[0]:
-        return CommitOrdering(CommitOrder.BEFORE, "time",
-                              "commit window ends before the revocation window starts",
-                              commit_window, revocation_window, commit_index, revocation_index)
-    if commit_window[0] > revocation_window[1]:
-        return CommitOrdering(CommitOrder.AFTER, "time",
-                              "commit window starts after the revocation window ends",
-                              commit_window, revocation_window, commit_index, revocation_index)
-    return CommitOrdering(CommitOrder.UNRESOLVED, None,
-                          "no shared log order and the precision windows overlap",
-                          commit_window, revocation_window, commit_index, revocation_index)
+    if commit_window is not None:
+        if commit_window[1] < revocation_window[0]:
+            return result(CommitOrder.BEFORE, "time", "commit window ends before the revocation window starts")
+        if commit_window[0] > revocation_window[1]:
+            return result(CommitOrder.AFTER, "time", "commit window starts after the revocation window ends")
+    if commit_window is None:
+        reason = "the commit record states no precision"
+    else:
+        reason = "the precision windows overlap"
+    if shared_log:
+        reason += " and the commit record is logged after the revocation"
+    else:
+        reason += " and no shared log orders the commit first"
+    return result(CommitOrder.UNRESOLVED, None, reason, "ordering")
 
 
 def commit_preceded_revocations(orderings: Iterable[CommitOrdering]) -> bool:
-    """True only when every ordering places the commit before its revocation."""
+    """True only when every ordering places the commit before its revocation.
+
+    ``unresolved`` and ``commit_after_revocation`` are not authorized.
+    """
     items = list(orderings)
     return all(item.order is CommitOrder.BEFORE for item in items)
 
