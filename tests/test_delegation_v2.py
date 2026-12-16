@@ -67,6 +67,19 @@ def test_pattern_grammar():
     assert not pattern_contains("calendar:interview/req-1", "calendar:interview/*")
 
 
+def test_bare_star_matches_and_contains_everything():
+    assert pattern_matches("*", "calendar:interview/x")
+    assert pattern_matches("*", "")
+    assert pattern_contains("*", "calendar:*")
+    assert pattern_contains("*", "calendar:interview")
+    assert pattern_contains("*", "*")
+
+
+def test_prefix_pattern_does_not_contain_bare_literal():
+    assert not pattern_contains("calendar:interview/*", "calendar:interview")
+    assert not pattern_matches("calendar:interview/*", "calendar:interview")
+
+
 def test_within_bounds_accepts():
     chain, root = chain_of(ROOT, CHILD)
     assert verify(chain, root) == ("node-0", "node-1")

@@ -14,7 +14,7 @@ Status: alpha. Not independently reviewed.
 
 ## Pattern grammar
 
-A pattern is a literal or a literal prefix followed by one trailing `*`. A `*` anywhere else is rejected. `calendar:interview/*` matches every resource that starts with `calendar:interview/`. Containment in this grammar is exact by prefix comparison.
+A pattern is a literal or a literal prefix followed by one trailing `*`. A `*` anywhere else is rejected. `calendar:interview/*` matches every resource that starts with `calendar:interview/`. Containment in this grammar is exact by prefix comparison. A bare `*` is allowed. It is the widest grant the grammar can express and matches every resource. A prefix pattern matches only resources that start with its full prefix. So `calendar:interview/*` does not contain the literal `calendar:interview`.
 
 ## Rules at each hop
 
