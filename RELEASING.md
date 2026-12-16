@@ -23,6 +23,12 @@ The tag rules are deliberately split. `ADAE Release Tag Creation` restricts crea
 
 Because the version-tag ruleset prevents deleting or rewriting a created `v*` ref, a tag whose workflow fails is **consumed** even when no GitHub Release was published. Do not attempt to repair or delete that tag and do not bypass the ruleset. Correct the cause on `main`, increment the package version, and use a new signed version tag. Record the failed tag and workflow run in the release notes or incident log.
 
+## Deliberate choices and the standing exception
+
+- `require_code_owner_review` is off on purpose. CODEOWNERS routes review requests. It is not a merge gate. Each merge to `main` still requires one approving review and approval of the most recent push.
+- `scripts/verify_release_tag.sh` requires the tag to equal the current `origin/main` tip at verify time. A tag on an older commit cannot be verified. This is by design.
+- Tag creation has one named bypass account. It is the repository owner `danielcarredano`. This is the one standing exception in the rulesets. Signed-tag verification is the compensating control.
+
 ## Cut a release
 
 1. Verify the target is the current `main` tip and all required CI checks, including `pip-audit`, `govulncheck`, and CodeQL, passed.
