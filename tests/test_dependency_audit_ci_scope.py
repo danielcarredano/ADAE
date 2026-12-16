@@ -1,3 +1,4 @@
+import sys
 import tomllib
 from pathlib import Path
 
@@ -31,6 +32,11 @@ def _check_lock(path: str, inputs: list[Requirement]) -> None:
         name = canonicalize_name(req.name)
         assert name in pins, f'{path} missing {req}'
         assert pins[name] in req.specifier, f'{path}: {pins[name]} does not satisfy {req}'
+        if name == 'psycopg':
+            if 'pool' in req.extras:
+                assert 'psycopg-pool' in pins, path
+            if 'binary' in req.extras and sys.implementation.name != 'pypy':
+                assert 'psycopg-binary' in pins, path
 
     if 'psycopg-binary' in pins:
         assert pins['psycopg-binary'] == pins['psycopg'], path
