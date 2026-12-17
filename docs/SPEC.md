@@ -43,6 +43,7 @@ Each profile carries its own version identifier. An implementation MUST state wh
 | Signed argument constraints (experimental companion) | `adae-argument-constraints/1` | [Argument-constraints profile](protocol-profile-adae-argument-constraints-v1.md) | [`adae-argument-constraints-v1.schema.json`](../schemas/adae-argument-constraints-v1.schema.json) | `ada_ledger.argument_constraints` |
 | Cross-layer identity binding | `adae-cross-layer-binding/1` | [Cross-layer binding](cross-layer-binding-v1.md), [SPIRE Workload API](cross-layer-identity-and-spire-workload-api-v1.md) | [`cross-layer-binding-v1.schema.json`](../schemas/cross-layer-binding-v1.schema.json) | `ada_ledger.binding` |
 | Hardened request | `adae-hardened-request/1` | [0.21 profile §4](protocol-profile-adae-021-v1.md#4-request-acceptance-and-one-time-execution) | — | `ada_ledger.request_path` |
+| Caller binding (alpha, optional) | `adae-caller-binding/1` | [Caller binding](caller-binding-v1.md) | — | `ada_ledger.caller_binding` |
 | Terminal delegatee proof | `adae-delegatee-pop/1` | [0.21 profile §2.4](protocol-profile-adae-021-v1.md#24-terminal-delegatee-proof-of-possession) | — | `ada_ledger.binding` |
 | Request binding | `adae-request-binding/1` | [0.21 profile §1](protocol-profile-adae-021-v1.md#1-scope-and-protocol-layers) | — | `ada_ledger.binding` |
 | HTTP message signatures | RFC 9421 profile | [0.21 profile §2.5](protocol-profile-adae-021-v1.md#25-http-message-signatures) | — | `ada_ledger.http_signatures` |
