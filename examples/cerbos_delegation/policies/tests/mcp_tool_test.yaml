@@ -1,6 +1,6 @@
 # Cerbos policy tests. Run with: cerbos compile examples/cerbos_delegation/policies
 name: AdaeDelegatedMcpToolCall
-description: The call action is allowed only inside verified and unexpired delegated scope.
+description: The call action is allowed only for a bound caller inside verified and unexpired delegated scope.
 options:
   now: "2026-12-16T12:00:00Z"
 principals:
@@ -9,6 +9,18 @@ principals:
     roles: [adae_delegate]
     attr:
       adae_verified: true
+      caller_bound: true
+      delegator: agent:a
+      root_principal: org:example
+      delegated_tools: [create_issue]
+      delegated_resources: ["mcp://github"]
+      delegation_expires_at: "2026-12-16T13:00:00Z"
+  unbound_agent:
+    id: agent:b
+    roles: [adae_delegate]
+    attr:
+      adae_verified: true
+      caller_bound: false
       delegator: agent:a
       root_principal: org:example
       delegated_tools: [create_issue]
@@ -19,12 +31,14 @@ principals:
     roles: [adae_delegate]
     attr:
       adae_verified: false
+      caller_bound: false
       delegated_tools: []
   claims_without_verified_flag:
     id: agent:b
     roles: [adae_delegate]
     attr:
       adae_verified: false
+      caller_bound: true
       delegated_tools: [create_issue]
       delegated_resources: ["mcp://github"]
       delegation_expires_at: "2026-12-16T13:00:00Z"
@@ -33,6 +47,7 @@ principals:
     roles: [adae_delegate]
     attr:
       adae_verified: true
+      caller_bound: true
       delegated_tools: [create_issue]
       delegated_resources: ["mcp://github"]
       delegation_expires_at: "2026-12-16T11:00:00Z"
@@ -56,10 +71,11 @@ resources:
       tool: delete_repository
       server: "mcp://github"
 tests:
-  - name: Only verified unexpired in-scope calls are allowed
+  - name: Only bound verified unexpired in-scope calls are allowed
     input:
       principals:
         - verified_agent
+        - unbound_agent
         - unverified_agent
         - claims_without_verified_flag
         - expired_agent

@@ -2,9 +2,12 @@
 # Proof of concept for test environments only. ADAE is alpha and has no independent audit.
 #
 # The caller (examples/cerbos_delegation/cerbos_input.py) verifies the signed ADAE
-# delegation chain first and maps the verified claims into principal attributes.
+# delegation chain and the delegatee proof of possession first. It maps the
+# verified claims into principal attributes.
 # This policy allows "call" only when all of these hold:
 #   - the evidence is marked verified
+#   - the caller is bound: it proved possession of the last delegatee key with an
+#     adae-delegatee-pop/1 proof that the caller checked before calling Cerbos
 #   - the tool is in the verified delegated tool scope
 #   - the MCP server is a delegated resource
 #   - the delegation has not expired at decision time
@@ -25,6 +28,7 @@ resourcePolicy:
           all:
             of:
               - expr: P.attr.adae_verified == true
+              - expr: P.attr.caller_bound == true
               - expr: R.id in P.attr.delegated_tools
               - expr: R.attr.server in P.attr.delegated_resources
               - expr: now() < timestamp(P.attr.delegation_expires_at)
