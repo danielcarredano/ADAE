@@ -7,12 +7,17 @@ signature in ``X-Obot-Signature-256``. A 200 answer accepts the message and any
 other status rejects it. For ``tools/call`` this filter reads a signed ADAE
 delegation chain from ``params._meta["adae/delegation_chain"]``, verifies it
 against the configured root keys, audience and resource, and requires the
-action ``mcp.tools.call:<tool name>``. Every decision, accept or reject, is
-written as a signed record (compact JWS) to an append-only JSON Lines file.
+action ``mcp.tools.call:<tool name>``. It then requires an existing ADAE
+``adae-delegatee-pop/1`` proof from ``params._meta["adae/delegatee_proof"]``.
+The proof is checked with ``ada_ledger.binding.verify_delegatee_proof`` against
+the signing key the chain delegates to its last hop. It must cover this exact
+tool call and be fresh, and its ``jti`` is accepted once per process. Every
+decision, accept or reject, is written as a signed record (compact JWS) to an
+append-only JSON Lines file.
 
-What this does not do: revocation checks, nonce or call-count enforcement,
-binding the last delegatee to the Obot caller identity, or transparency log
-anchoring. The full ADAE gateway does those. See README.md.
+What this does not do: revocation checks, call-count or budget enforcement, a
+shared or durable replay store, binding the delegatee key to the Obot user
+identity, or transparency log anchoring. See README.md.
 
 Run: ``python filter.py --config config.json`` (stdlib HTTP server, port 8000).
 """
@@ -22,6 +27,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import threading
 import time
 import uuid
 from collections.abc import Mapping
@@ -30,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from ada_ledger.binding import CrossLayerBindingError, verify_delegatee_proof
 from ada_ledger.canonical_json import sha256_json
 from ada_ledger.delegation import (
     DelegationChainError,
@@ -37,9 +44,30 @@ from ada_ledger.delegation import (
     verify_delegation_chain,
 )
 from ada_ledger.receipts import sign_jws
+from ada_ledger.trust import jwk_thumbprint
 
 DECISION_TYP = "adae-obot-filter-decision+jws"
+DECISION_PROFILE = "adae-obot-filter-decision/1"
 CHAIN_META_KEY = "adae/delegation_chain"
+PROOF_META_KEY = "adae/delegatee_proof"
+TOOL_ACTION_PREFIX = "mcp.tools.call:"
+
+
+def tool_call_action(tool: str, arguments: Mapping[str, Any] | None, *,
+                     audience: str, resource: str) -> dict[str, Any]:
+    """The action claim a delegatee signs for one tool call.
+
+    The caller passes this to ``ada_ledger.binding.create_delegatee_proof`` and
+    the filter rebuilds it from the message to verify the proof.
+    """
+    return {
+        "action": TOOL_ACTION_PREFIX + tool,
+        "resource": resource,
+        "audience": audience,
+        "amount_minor": 0,
+        "currency": None,
+        "parameters": dict(arguments or {}),
+    }
 
 
 def valid_obot_signature(body: bytes, header: str | None, secret: str) -> bool:
@@ -54,7 +82,8 @@ class DelegationFilter:
     """Pure decision logic, kept apart from HTTP so it can be tested directly."""
 
     def __init__(self, *, secret: str | None, trusted_root_keys: Mapping[str, Mapping[str, Any]],
-                 root_issuer: str, audience: str, resource: str, signer: Any, record_path: Path) -> None:
+                 root_issuer: str, audience: str, resource: str, signer: Any, record_path: Path,
+                 tenant_id: str, pop_audience: str | None = None) -> None:
         self.secret = secret
         self.trusted_root_keys = dict(trusted_root_keys)
         self.root_issuer = root_issuer
@@ -62,9 +91,25 @@ class DelegationFilter:
         self.resource = resource
         self.signer = signer
         self.record_path = record_path
+        self.tenant_id = tenant_id
+        self.pop_audience = pop_audience or audience
+        # Replay guard: proof jti values seen by this process, kept until the proof expires.
+        # It is in memory only. It is not shared between replicas and is lost on restart.
+        self._seen_jti: dict[str, int] = {}
+        self._jti_lock = threading.Lock()
+
+    def _consume_jti(self, jti: str, exp: int, now_epoch: int) -> bool:
+        with self._jti_lock:
+            for key in [k for k, until in self._seen_jti.items() if until < now_epoch]:
+                del self._seen_jti[key]
+            if jti in self._seen_jti:
+                return False
+            self._seen_jti[jti] = exp + 1
+            return True
 
     def _record(self, *, decision: str, reason_code: str, tool: str | None,
-                arguments: Any, chain: Any) -> dict[str, str]:
+                arguments: Any, chain: Any, delegatee_key: Any = None,
+                pop_jti: str | None = None) -> dict[str, str]:
         digests = []
         if isinstance(chain, list):
             for env in chain:
@@ -72,14 +117,20 @@ class DelegationFilter:
                     digests.append(delegation_digest(env))
                 except (TypeError, ValueError):
                     digests.append("unhashable")
+        try:
+            key_thumbprint = jwk_thumbprint(delegatee_key) if isinstance(delegatee_key, Mapping) else None
+        except (TypeError, ValueError, KeyError):
+            key_thumbprint = None
         payload = {
-            "profile": "adae-obot-filter-decision/0",
+            "profile": DECISION_PROFILE,
             "record_id": f"adae-rec-{uuid.uuid4()}",
             "decision": decision,
             "reason_code": reason_code,
             "tool": tool,
             "arguments_sha256": sha256_json(arguments if isinstance(arguments, dict) else {}),
             "delegation_digests": digests,
+            "delegatee_key_thumbprint": key_thumbprint,
+            "pop_jti": pop_jti,
             "audience": self.audience,
             "resource": self.resource,
             "decided_at": int(time.time()),
@@ -108,19 +159,41 @@ class DelegationFilter:
         if not isinstance(tool, str) or not tool:
             return 403, self._record(decision="deny", reason_code="MISSING_TOOL_NAME",
                                      tool=None, arguments=arguments, chain=chain)
+        if arguments is not None and not isinstance(arguments, dict):
+            return 403, self._record(decision="deny", reason_code="MALFORMED_ARGUMENTS",
+                                     tool=tool, arguments=None, chain=chain)
         if not isinstance(chain, list) or not chain:
             return 403, self._record(decision="deny", reason_code="MISSING_DELEGATION_CHAIN",
                                      tool=tool, arguments=arguments, chain=chain)
+        current = now or datetime.now(UTC)
         try:
             verify_delegation_chain(
                 chain, trusted_root_keys=self.trusted_root_keys, expected_root_issuer=self.root_issuer,
-                expected_audience=self.audience, required_action=f"mcp.tools.call:{tool}",
-                required_resource=self.resource, now=now or datetime.now(UTC))
+                expected_audience=self.audience, required_action=TOOL_ACTION_PREFIX + tool,
+                required_resource=self.resource, now=current)
         except DelegationChainError as exc:
             return 403, self._record(decision="deny", reason_code="DELEGATION_CHECK_FAILED: " + str(exc),
                                      tool=tool, arguments=arguments, chain=chain)
-        return 200, self._record(decision="allow", reason_code="DELEGATION_VERIFIED",
-                                 tool=tool, arguments=arguments, chain=chain)
+        delegatee_key = chain[-1]["payload"]["delegatee_signing_key"]
+        proof = meta.get(PROOF_META_KEY) if isinstance(meta, dict) else None
+        if not isinstance(proof, str) or not proof:
+            return 403, self._record(decision="deny", reason_code="MISSING_DELEGATEE_PROOF", tool=tool,
+                                     arguments=arguments, chain=chain, delegatee_key=delegatee_key)
+        try:
+            pop = verify_delegatee_proof(
+                proof, delegatee_key=delegatee_key, audience=self.pop_audience, tenant_id=self.tenant_id,
+                action=tool_call_action(tool, arguments, audience=self.audience, resource=self.resource),
+                chain_digests=[delegation_digest(env) for env in chain], now=current)
+        except (CrossLayerBindingError, ValueError, TypeError, KeyError) as exc:
+            return 403, self._record(decision="deny", reason_code="DELEGATEE_PROOF_INVALID: " + str(exc),
+                                     tool=tool, arguments=arguments, chain=chain, delegatee_key=delegatee_key)
+        if not self._consume_jti(pop["jti"], pop["exp"], int(current.timestamp())):
+            return 403, self._record(decision="deny", reason_code="DELEGATEE_PROOF_REPLAYED", tool=tool,
+                                     arguments=arguments, chain=chain, delegatee_key=delegatee_key,
+                                     pop_jti=pop["jti"])
+        return 200, self._record(decision="allow", reason_code="DELEGATION_AND_POP_VERIFIED", tool=tool,
+                                 arguments=arguments, chain=chain, delegatee_key=delegatee_key,
+                                 pop_jti=pop["jti"])
 
 
 def serve(flt: DelegationFilter, port: int) -> None:
@@ -154,7 +227,8 @@ def main() -> None:
     flt = DelegationFilter(
         secret=cfg.get("webhook_secret"), trusted_root_keys=cfg["trusted_root_keys"],
         root_issuer=cfg["root_issuer"], audience=cfg["audience"], resource=cfg["resource"],
-        signer=signer, record_path=Path(cfg.get("record_path", "decisions.jsonl")))
+        signer=signer, record_path=Path(cfg.get("record_path", "decisions.jsonl")),
+        tenant_id=cfg["tenant_id"], pop_audience=cfg.get("pop_audience"))
     serve(flt, args.port)
 
 
