@@ -95,7 +95,7 @@ That test validates distinct client/server workload identities and mTLS against 
 
 ## Independent implementation cross-check (Go)
 
-The one-command Docker/PostgreSQL evaluator remains the Python/database assurance path. The separate Go implementation is intentionally exercised as a second executable, not imported into that Python runtime. On a host with Go 1.25 or later, run:
+The one-command Docker/PostgreSQL evaluator remains the Python/database assurance path. The separate Go implementation is intentionally exercised as a second executable, not imported into that Python runtime. On a host with Go 1.26.12 or a newer patched toolchain, run:
 
 ```bash
 cd interop/go
