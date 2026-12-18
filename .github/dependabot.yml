@@ -1,5 +1,8 @@
 version: 2
 updates:
+  # Dependabot cannot regenerate the uv universal hash locks in requirements/ and proof/.
+  # A limit of 0 stops Python version update PRs. Security alerts stay on.
+  # Refresh Python locks with tools/compile-dependency-locks.sh instead.
   - package-ecosystem: pip
     directory: /
     schedule:
@@ -7,7 +10,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Etc/UTC
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels: ["dependencies", "python"]
     commit-message:
       prefix: "deps"
