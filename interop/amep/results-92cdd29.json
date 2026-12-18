@@ -1,0 +1,197 @@
+[
+ {
+  "vector": "from-the-model/middle-hop-revoked-acceptance-only.json",
+  "amep": "unresolved I7",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "from-the-model/middle-hop-revoked.json",
+  "amep": "violated I6",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/approval-for-a-different-effect.json",
+  "amep": "violated I8",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "approval binding (T8)"
+ },
+ {
+  "vector": "must-reject/approval-replayed.json",
+  "amep": "violated I8",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "approval single use (T8)"
+ },
+ {
+  "vector": "must-reject/aria-hand-off-widens-scope.json",
+  "amep": "violated I1",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/aria-receipt-from-the-agents-own-principal.json",
+  "amep": "unresolved I10",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "observer independence (T8)"
+ },
+ {
+  "vector": "must-reject/delegation-drops-a-deny.json",
+  "amep": "violated I1",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/delegation-outlives-parent.json",
+  "amep": "violated I1",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "delegation: child validity exceeds parent validity"
+ },
+ {
+  "vector": "must-reject/delegation-raises-effect-class.json",
+  "amep": "violated I1",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/delegation-widens-scope.json",
+  "amep": "violated I1",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/depth-not-decreasing.json",
+  "amep": "violated I1",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "delegation: child increases parent hop ceiling"
+ },
+ {
+  "vector": "must-reject/effect-outside-delegated-scope.json",
+  "amep": "violated I2",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "delegation: delegation does not authorize this hop, audience, or action"
+ },
+ {
+  "vector": "must-reject/executed-differs-from-declared.json",
+  "amep": "violated I2",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "executed effect record (T8)"
+ },
+ {
+  "vector": "must-reject/identity-only.json",
+  "amep": "unresolved I7",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "no delegation evidence: ADAE requires a non-empty chain"
+ },
+ {
+  "vector": "must-reject/redelegation-without-right.json",
+  "amep": "violated I1",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "delegation: child increases parent hop ceiling"
+ },
+ {
+  "vector": "must-reject/revoked-between-claim-and-commit-acceptance-only.json",
+  "amep": "unresolved I7",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/revoked-between-claim-and-commit.json",
+  "amep": "violated I6",
+  "adae": "allow",
+  "status": "DIVERGE",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "must-reject/root-revoked-before-action.json",
+  "amep": "violated I6",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "revocation cascade: authority revoked at receipt"
+ },
+ {
+  "vector": "must-reject/self-issued-delegation.json",
+  "amep": "unresolved I7",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "delegation: delegation signature verification failed"
+ },
+ {
+  "vector": "must-reject/stale-status.json",
+  "amep": "unresolved I7",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "freshness: revocation status cache age 7s exceeds 5s"
+ },
+ {
+  "vector": "must-reject/status-shows-revoked.json",
+  "amep": "violated I6",
+  "adae": "deny",
+  "status": "agree",
+  "reason": "revocation cascade: authority revoked at receipt"
+ },
+ {
+  "vector": "positive/approval-bound-to-effect.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "approval binding (T8)"
+ },
+ {
+  "vector": "positive/aria-receipt-from-another-principal.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "not expressible",
+  "reason": "chain valid, in scope, not revoked at receipt",
+  "note": "observer independence (T8)"
+ },
+ {
+  "vector": "positive/deny-added-by-delegate.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "agree",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "positive/fresh-status.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "agree",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "positive/revoked-after-the-action.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "agree",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ },
+ {
+  "vector": "positive/within-bounds.json",
+  "amep": "preserved",
+  "adae": "allow",
+  "status": "agree",
+  "reason": "chain valid, in scope, not revoked at receipt"
+ }
+]
