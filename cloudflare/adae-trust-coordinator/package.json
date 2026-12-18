@@ -7,9 +7,9 @@
     "deploy:dry-run": "wrangler deploy --dry-run"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.2",
+    "@cloudflare/vitest-plugin": "1.11.3",
     "vitest": "4.1.12",
-    "wrangler": "4.170.0"
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "ws": "^8.23.0"
