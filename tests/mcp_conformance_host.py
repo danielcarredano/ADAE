@@ -122,7 +122,6 @@ def main() -> None:
         token_verifier=SyntheticTokenVerifier(),
         issuer_url=ISSUER_URL,
         resource_server_url=RESOURCE_URL,
-        version="0.20.0",
         allow_insecure_localhost=True,
     )
     add_conformance_fixtures(server)

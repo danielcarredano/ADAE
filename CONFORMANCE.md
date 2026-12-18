@@ -1,6 +1,6 @@
 # Open ADAE identity and delegated-authority conformance suites
 
-ADAE publishes five independently versioned adversarial conformance profiles. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
+ADAE publishes seven stable, independently versioned adversarial conformance profiles. Profiles 1 to 5 are described first. The revocation-request and revocation-epoch-chain profiles are described further down. The experimental argument-constraint profile is separate and is not counted. Each probe is generated with ephemeral signing keys, runs against a side-effect-free adapter, and keeps the expected verdict outside the target request.
 
 ## Profile 1: SPIFFE JWT-SVID
 
@@ -104,7 +104,7 @@ See [conformance asset licensing](CONFORMANCE-LICENSES.md) for the named assets 
 
 ## Repeatable verification and independent benchmarking
 
-For a full local run, including PostgreSQL integration tests and three warmed repetitions of all five profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
+For a full local run, including PostgreSQL integration tests and three warmed repetitions of all seven stable profiles, use `scripts/run_verification.sh` with `ADA_TEST_DATABASE_URL` pointing to a **fresh disposable PostgreSQL database**. The fixture applies migrations, so never use a customer or production database. Outputs are written under `build/verification/`; `scripts/summarize_conformance_benchmarks.py` aggregates the redacted per-run reports.
 
 The separate [competitive benchmark and red-team plan](docs/competitive-benchmark-plan-v1.md) maps ADAE to WIMSE AIMS, OAuth/OpenID, OWASP Agentic Top 10, official MCP protocol conformance, and fair vendor adapters. The current latency numbers are measurements of ADAE's in-process reference target only. No AWS, Google, Microsoft, Aembit or other commercial platform has yet been tested head-to-head, and no superiority claim is supported by these results.
 

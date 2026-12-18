@@ -18,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 start=$SECONDS
 git archive "$sha" | docker build --network "${PROOF_BUILD_NETWORK:-default}" -t "$img" -f proof/Dockerfile - >&2
-pg=postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+pg=postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
 # No database socket, input mounts, or credentials go into the verifier.
 offline_result=$(docker run --rm --network none "$img" python proof/measure.py --offline)
 docker volume create "$vol" >/dev/null

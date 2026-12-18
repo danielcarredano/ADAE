@@ -369,6 +369,7 @@ async def run(
             # Each receipt was accepted over mTLS. The host binds the lab caller,
             # never accepting principal or receipt fields from the model.
             from check import ApprovedAction, invoke_claude, invoke_openai
+
             from ada_ledger.mcp_server import McpPrincipal
 
             principal = McpPrincipal(tenant, CLIENT, "walkthrough-client", frozenset({"adae:execute"}))

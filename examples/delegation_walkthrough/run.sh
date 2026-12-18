@@ -29,7 +29,7 @@ docker build --network "${ADAE_WALKTHROUGH_BUILD_NETWORK:-default}" -f examples/
 docker volume create "$socket" >/dev/null
 docker volume create "$results" >/dev/null
 docker run -d --name "$name-pg" --network none -v "$socket:/var/run/postgresql" \
-  -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9 >/dev/null
+  -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49 >/dev/null
 ready=0
 for ((i=0;i<60;i++)); do
   if docker exec "$name-pg" pg_isready -q && [[ $(docker exec "$name-pg" cat /proc/1/comm) == postgres ]]; then ready=1; break; fi

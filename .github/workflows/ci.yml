@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -83,10 +83,10 @@ jobs:
           retention-days: 14
 
       - name: Lint
-        run: ruff check src tests conformance scripts tools
+        run: ruff check src tests conformance scripts tools examples
 
       - name: Compile
-        run: python -m compileall -q src tests conformance scripts tools
+        run: python -m compileall -q src tests conformance scripts tools examples
 
       - name: Require PostgreSQL 17 test database
         shell: bash
@@ -363,6 +363,10 @@ jobs:
         working-directory: cloudflare/adae-trust-coordinator
         run: npm run deploy:dry-run
 
+      - name: Run Cloudflare edge Worker tests
+        working-directory: cloudflare/adae-edge
+        run: node --test worker.test.mjs
+
       - name: Run scoped official MCP server conformance
         shell: bash
         run: |
@@ -572,7 +576,7 @@ jobs:
           trap 'docker rm -fv "$dbname" >/dev/null 2>&1 || true' EXIT
           docker run -d --name "$dbname" --network none -v "$lab:/var/run/postgresql" \
             -e POSTGRES_HOST_AUTH_METHOD=trust \
-            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+            postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
           ready=false
           for ((i=0;i<60;i++)); do
             if [[ $(docker exec "$dbname" cat /proc/1/comm) == postgres ]] && docker exec "$dbname" pg_isready -q; then
@@ -631,3 +635,32 @@ jobs:
       - name: Scan Go source and tests for reachable vulnerabilities
         working-directory: interop/go
         run: govulncheck -test ./...
+
+  image-scan:
+    name: image-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the host image
+        run: docker build -t adae-host:scan .
+      - name: Restore the default Git object format for the Trivy installer checkout
+        run: git config --global --unset init.defaultObjectFormat
+      - name: Scan the host image for fixable HIGH and CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: adae-host:scan
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table

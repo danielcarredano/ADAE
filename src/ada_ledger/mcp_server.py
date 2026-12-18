@@ -389,7 +389,7 @@ def create_adae_mcp_server(
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
-    version: str = "0.20.0",
+    version: str | None = None,
     allow_insecure_localhost: bool = False,
     execution_gateway: Any | None = None,
     cross_layer_verifier: CrossLayerBindingVerifier | None = None,
@@ -401,6 +401,14 @@ def create_adae_mcp_server(
     introspection). Its AccessToken must contain a verified `subject`, `tenant_id`
     claim, client ID, scopes, and the exact resource-server URL.
     """
+    if version is None:
+        from importlib.metadata import PackageNotFoundError
+        from importlib.metadata import version as _dist_version
+
+        try:
+            version = _dist_version("agent-delegation-attestation-ledger")
+        except PackageNotFoundError:
+            version = "0+unknown"
     if require_cross_layer_binding and cross_layer_verifier is None:
         raise ValueError("production MCP server requires a cross-layer identity verifier")
     issuer = _safe_url(issuer_url, label="issuer_url", allow_insecure_localhost=allow_insecure_localhost)

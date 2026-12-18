@@ -13,6 +13,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src
 
 WORKDIR /app
+# Apply Debian security fixes released after the pinned base image was built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY requirements/ci.txt /tmp/adae-requirements.txt
 RUN python -m pip install --only-binary=:all: --require-hashes -r /tmp/adae-requirements.txt
 COPY . /app

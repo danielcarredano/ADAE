@@ -5,6 +5,8 @@ import os
 import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import Any, Protocol, Self
 from urllib.parse import parse_qs, urlsplit
@@ -33,6 +35,17 @@ from .spiffe_x509_workload_api import SpiffeX509WorkloadApiClient
 
 class HostIntegrationError(RuntimeError):
     """Production host configuration or identity integration is not ready."""
+
+
+PACKAGE_DISTRIBUTION = "agent-delegation-attestation-ledger"
+
+
+def package_version() -> str:
+    """Return the installed ADAE package version reported to MCP clients."""
+    try:
+        return _distribution_version(PACKAGE_DISTRIBUTION)
+    except PackageNotFoundError:
+        return "0+unknown"
 
 
 def _load_private_runtime_json(path_value: str, *, label: str, maximum_bytes: int = 1024 * 1024) -> Mapping[str, Any]:
@@ -568,7 +581,7 @@ async def create_production_runtime(
             execution_gateway=gateway,
             cross_layer_verifier=cross_layer_verifier,
             require_cross_layer_binding=config.require_cross_layer_binding,
-            version="0.20.0",
+            version=package_version(),
         )
         return ProductionHostRuntime(
             ledger=ledger,

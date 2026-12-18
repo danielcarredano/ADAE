@@ -35,7 +35,7 @@ The workflow verifies the annotated tag against the current tip of `main` before
 
 ## Verify a release
 
-With GitHub CLI and the Python Sigstore CLI installed, download the assets into an empty directory and verify the wheel, source distribution and SBOM. Replace the tag with the release you intend to install.
+With GitHub CLI, `jq` and the Python Sigstore CLI installed, download the assets into an empty directory and verify the wheel, source distribution and SBOM. Replace the tag with the release you intend to install.
 
 ```bash
 set -e
@@ -49,8 +49,12 @@ gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz'
   --pattern sbom.cdx.json --pattern '*.sigstore.json'
 
 for file in *.whl *.tar.gz sbom.cdx.json; do
-  gh attestation verify "$file" --repo "$repo" \
-    --signer-workflow "$signer_repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+  gh attestation verify "$file" --repo "$signer_repo" \
+    --signer-workflow "$signer_repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" \
+    --format json > "$file.attestation.json"
+  jq -e 'all(.[]; .verificationResult.signature.certificate
+    | .sourceRepositoryIdentifier == "1478489671"
+    and .sourceRepositoryOwnerIdentifier == "251787422")' "$file.attestation.json"
   python -m sigstore verify github "$file" --bundle "$file.sigstore.json" \
     --repository "$signer_repo" --ref "refs/tags/$tag" \
     --cert-identity "https://github.com/$signer_repo/.github/workflows/release.yml@refs/tags/$tag"
@@ -58,6 +62,8 @@ done
 ```
 
 The signer name is fixed inside each Sigstore certificate when the release is built, so it cannot be rewritten after the move. Any release tagged after the move is signed as `danielcarredano/ADAE`.
+
+Names can be renamed and reused. IDs cannot. So also check the numeric IDs in each signing certificate. The source repository ID must be `1478489671` and the source repository owner ID must be `251787422`. These are the Fulcio certificate extensions 1.3.6.1.4.1.57264.1.15 and 1.3.6.1.4.1.57264.1.17. The `jq` check above reads them from the `gh attestation verify` JSON output. A certificate that names `shshhsdans-alt/ADAE` but carries other IDs did not come from this repository. Reject it.
 
 On Python 3.11 or later, install the verified wheel in a virtual environment with `python -m pip install ./*.whl`. For the production host, use the wheel's `host` extra and follow the [host configuration guide](docs/production-host-integration-v1.md).
 

@@ -124,7 +124,7 @@ def test_compose_evaluator_database_is_private_ephemeral_and_unpublished() -> No
     assert 'security_opt: ["no-new-privileges:true"]' in compose
     assert "read_only: true" in compose
     assert "- /tmp:rw,nosuid,nodev,size=1g" in compose
-    assert "postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9" in compose
+    assert "postgres:17.12@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49" in compose
     dockerfile = (ROOT / "Dockerfile.security-eval").read_text(encoding="utf-8")
     assert "python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64" in dockerfile
     assert "ports:" not in compose.split("  postgres:", 1)[1].split("  evaluator:", 1)[0]

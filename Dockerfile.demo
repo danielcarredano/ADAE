@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
+# Apply Debian security fixes released after the pinned base image was built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 # The package's wheel metadata force-includes conformance, schema and migration
 # assets; copying the full source context keeps the demo image build reproducible.
 COPY requirements/host.txt /tmp/adae-requirements.txt

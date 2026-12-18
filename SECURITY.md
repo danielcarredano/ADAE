@@ -10,7 +10,7 @@ ADAE is **alpha** software. It has not had an independent security audit. Do not
 
 | Version | Supported |
 |---|---|
-| Latest tagged release | Supported for security fixes, according to its published support window. |
+| Latest tagged release | Supported for security fixes. Only the most recent tagged release is supported. Support for a release ends when the next one is tagged. |
 | `main` branch | Development line; security reports are accepted and fixes may land here first. |
 | Unreleased milestone branches | Not production-supported releases. Security reports are welcome, but no release SLA applies until a supported release is tagged. |
 | Older unsupported releases | No. Upgrade to the latest supported tagged release. |

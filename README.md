@@ -28,7 +28,7 @@ Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, syn
 
 - **Release artifacts:** [GitHub Releases](https://github.com/danielcarredano/ADAE/releases) (for example [v0.21.1](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1)) ship the Python wheel and source distribution with a **CycloneDX SBOM** (`sbom.cdx.json`) and a **Sigstore bundle** (`*.sigstore.json`) for each file. The package is not on PyPI.
 - **Build provenance:** the [release workflow](.github/workflows/release.yml) records a GitHub build-provenance attestation for each artifact. Verify artifacts, signatures and provenance with the [release verification steps](RELEASING.md#verify-a-release) before installing.
-- **CI controls:** every GitHub Action is pinned to a commit SHA; CI runs `pip-audit`, `govulncheck`, dependency review, CodeQL (Python, Go and JavaScript/TypeScript) and [OpenSSF Scorecard](.github/workflows/scorecard.yml), whose results are published to the badge above. [Dependabot](.github/dependabot.yml) opens weekly version-update pull requests for Python (`pip`, repository root), GitHub Actions, Go modules (`interop/go`), npm (`cloudflare/adae-trust-coordinator`) and Docker base images (the root Dockerfiles, `examples/delegation_walkthrough` and `proof`). The Quickstart `docker-compose.yml` image (`postgres:17`) is not covered.
+- **CI controls:** every GitHub Action is pinned to a commit SHA; CI runs `pip-audit`, `govulncheck`, dependency review, a Trivy scan of the host image, CodeQL (Python, Go and JavaScript/TypeScript) and [OpenSSF Scorecard](.github/workflows/scorecard.yml), whose results are published to the badge above. [Dependabot](.github/dependabot.yml) opens weekly version-update pull requests for GitHub Actions, Go modules (`interop/go`), npm (`cloudflare/adae-trust-coordinator`) and Docker base images (the root Dockerfiles, `examples/delegation_walkthrough` and `proof`). Python version-update pull requests are off on purpose, because Dependabot cannot regenerate the hash locks. Dependabot security alerts for Python stay on. Python locks are refreshed with `tools/compile-dependency-locks.sh`. The Quickstart `docker-compose.yml` image is pinned by digest, but Dependabot does not update it.
 
 ## For reviewers
 
@@ -85,4 +85,4 @@ ADAE is a project-specific protocol proposal. It is not an IETF standard, an IET
 
 ## AI assistance
 
-AI coding and review tools assisted in writing this code and documentation. The maintainer reviews every change and is responsible for the code. See [CONTRIBUTING.md](CONTRIBUTING.md#ai-assistance).
+AI coding and review tools assisted in writing this code and documentation. ADAE has a single maintainer, who is responsible for the code. Changes must pass CI before they merge. Independent human review of changes is not yet in place. See [CONTRIBUTING.md](CONTRIBUTING.md#ai-assistance).

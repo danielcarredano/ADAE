@@ -10,4 +10,11 @@
   hardened deployment (PostgreSQL), every one of which must be blocked.
 """
 
-__version__ = "0.18.0"
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _distribution_version
+
+try:
+    # The suite ships inside the ADAE wheel, so it reports the package version.
+    __version__ = _distribution_version("agent-delegation-attestation-ledger")
+except PackageNotFoundError:
+    __version__ = "0+unknown"

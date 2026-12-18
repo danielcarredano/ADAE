@@ -33,7 +33,7 @@ class ApprovedAction:
             return "replay_denied"
         except (ExecutionDenied, LedgerRejected):
             return "denied"
-        except Exception:
+        except Exception:  # noqa: BLE001
             # An external effect may already have occurred. Reconcile before retry.
             return "unknown_reconcile"
         return {
