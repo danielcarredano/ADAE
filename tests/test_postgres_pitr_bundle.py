@@ -196,3 +196,32 @@ def test_bundle_creation_rejects_mismatched_signing_pair(pitr_fixture, tmp_path:
 def test_wal_inventory_rejects_cross_timeline_segments():
     with pytest.raises(ValueError, match="mix WAL timelines"):
         validate_wal_range([WAL[0], "000000020000000000000002"], SEGMENT_SIZE)
+
+
+def test_restore_copies_bytes_without_applying_tar_metadata(tmp_path: Path):
+    import io
+
+    archive = tmp_path / "base.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("base/PG_VERSION")
+        info.mode = 0o4777
+        info.size = 2
+        tar.addfile(info, io.BytesIO(b"17"))
+    _safe_extract(archive, tmp_path / "restore")
+    result = tmp_path / "restore/base/PG_VERSION"
+    assert result.read_bytes() == b"17"
+    assert result.stat().st_mode & 0o7777 == 0o600
+
+
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
+def test_restore_rejects_non_regular_entries_before_copy(tmp_path: Path, kind: bytes):
+    archive = tmp_path / "base.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.addfile(tarfile.TarInfo("first"))
+        info = tarfile.TarInfo("second")
+        info.type = kind
+        info.linkname = "first"
+        tar.addfile(info)
+    with pytest.raises(ValueError, match="unsafe member"):
+        _safe_extract(archive, tmp_path / "restore")
+    assert not (tmp_path / "restore/first").exists()
