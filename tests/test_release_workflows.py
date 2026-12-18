@@ -31,7 +31,7 @@ def test_required_security_checks_run_on_main_pull_requests():
 
 
 def test_release_verification_precedes_build_and_publication():
-    jobs = workflow("release.yml")["jobs"]
+    jobs = workflow("release-hardened.yml")["jobs"]
     steps = jobs["build"]["steps"]
     verify = next(s for s in steps if s.get("id") == "verify")
     assert 'sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"' in verify["run"]
