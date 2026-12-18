@@ -78,7 +78,7 @@ See the [README quickstart](README.md#quickstart) for the full local environment
 
 ## AI assistance
 
-AI coding and review tools have assisted in developing ADAE, including code, tests and documentation. The maintainer reviews every change before it is merged and is responsible for the code, whatever tools helped write it. Contributors may use AI tools under the same rule: you must understand, test and be able to explain everything you submit, and your `Signed-off-by` line certifies it as your contribution. Do not commit tool-specific markers or agent planning files.
+AI coding and review tools have assisted in developing ADAE, including code, tests and documentation. The maintainer is responsible for every merged change, whatever tools helped write it. Changes must pass CI. Independent review is not yet in place. Contributors may use AI tools under the same rule: you must understand, test and be able to explain everything you submit, and your `Signed-off-by` line certifies it as your contribution. Do not commit tool-specific markers or agent planning files.
 
 ## Review and merge
 
