@@ -13,14 +13,23 @@ permissions: read-all
 
 concurrency:
   group: codeql-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  # Preserve scan evidence for each main revision; supersede stale PR runs.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   analyze:
-    name: Analyze (python)
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            build-mode: none
+          - language: go
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
     permissions:
       contents: read
       actions: read
@@ -34,14 +43,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Go for the nested interop module
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: interop/go/go.sum
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
-          languages: python
-          build-mode: none
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+
+      - name: Build the Go implementation under CodeQL
+        if: matrix.language == 'go'
+        working-directory: interop/go
+        run: go build -a ./...
 
       - name: Analyze
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
-          category: "/language:python"
+          category: "/language:${{ matrix.language }}"
