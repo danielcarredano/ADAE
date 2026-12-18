@@ -34,6 +34,8 @@ PostgreSQL coverage see the [delegation walkthrough](../delegation_walkthrough/R
 Model requests can incur charges. Configure the respective SDK credentials
 locally, choose a model available to the account and run one provider at a time.
 Use a clean local environment with no workspace hooks or additional permissions.
+The Claude path sets `setting_sources=[]`, so the SDK does not load user,
+project or local settings files, hooks or CLAUDE.md.
 
 ```sh
 .venv/bin/python examples/agent_sdks/live.py openai --model "$OPENAI_MODEL"
@@ -48,6 +50,10 @@ decline a request. A failure to observe a payment fails the check.
 Create an ApprovedAction from a trusted authorization result for each run.
 Pass openai_tool(action) to Agent.tools or claude_server(action) under the
 adae key in ClaudeAgentOptions.mcp_servers. See live.py for the wiring.
+If you copy the Claude wiring, keep `setting_sources=[]`. Without it the SDK
+loads settings from the user's home directory and the working directory.
+Project settings can run hooks, which are shell commands, next to a tool
+that can trigger a payment.
 Keep each tool instance scoped to a single principal and approved operation.
 Treat exposing the tool as granting the agent the ability to trigger that
 operation. Obtain required human approval first. Never expose an unguarded

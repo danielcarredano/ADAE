@@ -8,6 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
 
 WORKDIR /app
+# Apply Debian security fixes released after the pinned base image was built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 
 COPY requirements/host.txt /tmp/adae-requirements.txt
 RUN python -m pip install --only-binary=:all: --require-hashes -r /tmp/adae-requirements.txt

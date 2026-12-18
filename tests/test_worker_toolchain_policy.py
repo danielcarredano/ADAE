@@ -8,7 +8,7 @@ WORKER = ROOT / 'cloudflare' / 'adae-trust-coordinator'
 
 
 def test_node_version_file_pins_the_ci_supported_runtime() -> None:
-    assert (ROOT / '.node-version').read_text().strip() == '22.23.5'
+    assert (ROOT / '.node-version').read_text().strip() == '22.24.0'
 
 
 def test_worker_manifest_and_lockfile_are_in_sync() -> None:

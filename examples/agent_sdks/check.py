@@ -5,6 +5,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from adapters import NAME, ApprovedAction, claude_server, openai_tool
 from agents import Agent
 from agents.tool_context import ToolContext
 from claude_agent_sdk import ClaudeAgentOptions
@@ -12,7 +13,6 @@ from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
 from ada_ledger.demo import EnterpriseDemo
-from adapters import NAME, ApprovedAction, claude_server, openai_tool
 
 
 def bind(demo, jti):
@@ -34,21 +34,23 @@ async def invoke_claude(action, arguments):
         allowed_tools=[f"mcp__adae__{NAME}"],
     )
     server = options.mcp_servers["adae"]["instance"]
-    async with create_client_server_memory_streams() as (client_io, server_io):
-        async with asyncio.TaskGroup() as group:
-            task = group.create_task(server.run(*server_io, server.create_initialization_options()))
-            try:
-                async with ClientSession(*client_io) as client:
-                    await client.initialize()
-                    assert [t.name for t in (await client.list_tools()).tools] == [NAME]
-                    result = await client.call_tool(NAME, arguments)
-                    text = result.content[0].text
-                    assert result.is_error == (text != "succeeded")
-                    if arguments and "validation" in text.lower():
-                        return "invalid_arguments"
-                    return text
-            finally:
-                task.cancel()
+    async with (
+        create_client_server_memory_streams() as (client_io, server_io),
+        asyncio.TaskGroup() as group,
+    ):
+        task = group.create_task(server.run(*server_io, server.create_initialization_options()))
+        try:
+            async with ClientSession(*client_io) as client:
+                await client.initialize()
+                assert [t.name for t in (await client.list_tools()).tools] == [NAME]
+                result = await client.call_tool(NAME, arguments)
+                text = result.content[0].text
+                assert result.is_error == (text != "succeeded")
+                if arguments and "validation" in text.lower():
+                    return "invalid_arguments"
+                return text
+        finally:
+            task.cancel()
 
 
 async def check(invoke):

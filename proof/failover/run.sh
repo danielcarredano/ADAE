@@ -7,7 +7,7 @@ case "$mode" in after-commit|during-commit|split-brain) ;; *) echo "Expected aft
 lab=$(mktemp -d)
 tag="adae-failover-${lab##*.}"
 primary="$tag-p"; standby="$tag-s"
-image=postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+image=postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
 cleanup() {
   docker rm -fv "$standby" "$primary" >/dev/null 2>&1 || :
   docker volume rm "$tag" >/dev/null 2>&1 || :

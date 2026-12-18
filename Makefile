@@ -37,8 +37,8 @@ install: ## Install the package with test tools into the current Python environm
 	$(PYTHON) -m pip install -e ".[test]" "ruff==0.17.6" "jsonschema==4.26.0"
 
 lint: ## Ruff + compile check
-	ruff check src tests conformance scripts tools
-	$(PYTHON) -m compileall -q src tests conformance scripts tools
+	ruff check src tests conformance scripts tools examples
+	$(PYTHON) -m compileall -q src tests conformance scripts tools examples
 
 schema-check: ## Check schemas/delegation-envelope-v1.schema.json against the reference code
 	$(PYTHON) tools/check_delegation_schema.py

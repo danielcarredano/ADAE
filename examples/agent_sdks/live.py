@@ -2,12 +2,12 @@
 import argparse
 import asyncio
 
+from adapters import NAME, claude_server, openai_tool
 from agents import Agent, Runner, set_tracing_disabled
+from check import bind
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from ada_ledger.demo import EnterpriseDemo
-from adapters import NAME, claude_server, openai_tool
-from check import bind
 
 PROMPT = f"Call the {NAME} tool once with no arguments. Report the returned status."
 
@@ -26,6 +26,7 @@ async def run(provider, model):
             mcp_servers={"adae": claude_server(action)},
             allowed_tools=[f"mcp__adae__{NAME}"],
             strict_mcp_config=True,
+            setting_sources=[],
             max_turns=3,
         )
         async for message in query(prompt=PROMPT, options=options):
