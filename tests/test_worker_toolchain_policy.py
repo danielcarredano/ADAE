@@ -23,5 +23,5 @@ def test_worker_manifest_and_lockfile_are_in_sync() -> None:
     assert 'npm install --global' not in workflow
     assert 'npm ci --no-fund' in workflow
     assert 'npm install --no-package-lock' not in workflow
-    assert lock['packages']['node_modules/wrangler']['version'] == '4.170.0'
+    assert lock['packages']['node_modules/wrangler']['version'] == '4.173.1'
     assert Version(lock['packages']['node_modules/ws']['version']) >= Version('8.23.0')
