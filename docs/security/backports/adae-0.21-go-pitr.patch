@@ -1,0 +1,116 @@
+diff --git a/interop/go/go.mod b/interop/go/go.mod
+index ef976553f3c307e33a358f74f8560be7e7a9511c18e9113111816cee4119270a..4aa5a86ca323f80b9c7d447607db69b36ef9c5e125eebad7bfb6fdad3bd2947f 100644
+--- a/interop/go/go.mod
++++ b/interop/go/go.mod
+@@ -1,16 +1,16 @@
+ module github.com/shshhsdans-alt/ADAE/interop/go
+
+-go 1.26.0
++go 1.26.12
+
+ require github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
+
+ require (
+-	github.com/Microsoft/go-winio v0.6.2 // indirect
+-	golang.org/x/net v0.60.0 // indirect
+-	golang.org/x/sys v0.48.0 // indirect
+-	golang.org/x/text v0.42.0 // indirect
+-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
+-	google.golang.org/grpc v1.85.0 // indirect
+-	google.golang.org/protobuf v1.36.12 // indirect
++	github.com/Microsoft/go-winio v0.6.2 // indirect
++	golang.org/x/net v0.64.0 // indirect
++	golang.org/x/sys v0.50.0 // indirect
++	golang.org/x/text v0.44.0 // indirect
++	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
++	google.golang.org/grpc v1.85.0 // indirect
++	google.golang.org/protobuf v1.36.12 // indirect
+ )
+
+diff --git a/interop/go/go.sum b/interop/go/go.sum
+index 9815f626562b6abbc185c28bcfa4dc7f021f32cf3955fe8021cafce8de08350b..640837ba68210cdb85e3617aea7a529027f5b5bac1ff568262f7cc1aac9fea25 100644
+--- a/interop/go/go.sum
++++ b/interop/go/go.sum
+@@ -14,12 +14,12 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
+ github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
+ go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
+ go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+-golang.org/x/net v0.60.0 h1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=
+-golang.org/x/net v0.60.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2PkBkwu743bVX5PIVg=
+-golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
+-golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+-golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=
+-golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JWVVYwZKenzujK0Zd0E=
++golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
++golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
++golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
++golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
++golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
++golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
+ gonum.org/v1/gonum v0.17.0 h1:VbpOemQlsSMrYmn7T2OUvQ4dqxQXU+ouZFQsZOx50z4=
+ gonum.org/v1/gonum v0.17.0/go.mod h1:El3tOrEuMpv2UdMrbNlKEh9vd86bmQ6vqIcDwxEOc1E=
+ google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 h1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=
+diff --git a/scripts/postgres_pitr_bundle.py b/scripts/postgres_pitr_bundle.py
+index 5da42d4036e4baa9bd12753770e7036a27f588d6fa8e95b8f5a9d91509911486..f01721cbef6af5bb7d4046805c4a3a96a94b6495ddb6bc2d8ea760510ce1a3ce 100644
+--- a/scripts/postgres_pitr_bundle.py
++++ b/scripts/postgres_pitr_bundle.py
+@@ -215,7 +215,21 @@ def _safe_extract(archive: Path, destination: Path) -> None:
+             target = (destination / Path(*name.parts)).resolve()
+             if target != root and root not in target.parents:
+                 raise ValueError("base backup archive escapes the restore directory")
+-        tar.extractall(destination, filter="data")
++        # Python 3.11.2 lacks extraction filters. Copy only validated regular
++        # file contents, never archive ownership, mode bits or link metadata.
++        # The restore contract requires an empty, private destination.
++        for member in tar.getmembers():
++            target = destination / member.name
++            if member.isdir():
++                target.mkdir(mode=0o700, parents=True, exist_ok=True)
++                continue
++            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
++            source = tar.extractfile(member)
++            if source is None:
++                raise ValueError("missing base backup file contents")
++            with source, target.open("xb") as output:
++                target.chmod(0o600)
++                shutil.copyfileobj(source, output)
+
+
+ def create_bundle(
+diff --git a/tests/test_postgres_pitr_bundle.py b/tests/test_postgres_pitr_bundle.py
+index 33d682106d1d41fe732d413bdb9b89e2c010e0a110ea25ba932e71d8ca67bc5b..39a9d9cfc05bd1a66cf448b10fa906ddf8f52f20a66bfba465ec3afcd1e5f91d 100644
+--- a/tests/test_postgres_pitr_bundle.py
++++ b/tests/test_postgres_pitr_bundle.py
+@@ -196,3 +196,32 @@ def test_bundle_creation_rejects_mismatched_signing_pair(pitr_fixture, tmp_path:
+ def test_wal_inventory_rejects_cross_timeline_segments():
+     with pytest.raises(ValueError, match="mix WAL timelines"):
+         validate_wal_range([WAL[0], "000000020000000000000002"], SEGMENT_SIZE)
++
++
++def test_restore_copies_bytes_without_applying_tar_metadata(tmp_path: Path):
++    import io
++
++    archive = tmp_path / "base.tar.gz"
++    with tarfile.open(archive, "w:gz") as tar:
++        info = tarfile.TarInfo("base/PG_VERSION")
++        info.mode = 0o4777
++        info.size = 2
++        tar.addfile(info, io.BytesIO(b"17"))
++    _safe_extract(archive, tmp_path / "restore")
++    result = tmp_path / "restore/base/PG_VERSION"
++    assert result.read_bytes() == b"17"
++    assert result.stat().st_mode & 0o7777 == 0o600
++
++
++@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
++def test_restore_rejects_non_regular_entries_before_copy(tmp_path: Path, kind: bytes):
++    archive = tmp_path / "base.tar.gz"
++    with tarfile.open(archive, "w:gz") as tar:
++        tar.addfile(tarfile.TarInfo("first"))
++        info = tarfile.TarInfo("second")
++        info.type = kind
++        info.linkname = "first"
++        tar.addfile(info)
++    with pytest.raises(ValueError, match="unsafe member"):
++        _safe_extract(archive, tmp_path / "restore")
++    assert not (tmp_path / "restore/first").exists()
