@@ -74,3 +74,8 @@ updates:
     labels: ["dependencies", "docker"]
     commit-message:
       prefix: "deps"
+    ignore:
+      # Python base images stay on their current minor line.
+      # A Python minor upgrade is a planned change and not an automatic bump.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
