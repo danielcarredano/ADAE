@@ -15,11 +15,15 @@ def verify(directory, policy):
         return json.loads((directory / name).read_text())
 
     evidence = load("evidence.json")
+    chain = load("delegation.json")
+    verify_record(evidence, load("signed-receipt.json")["jws"], chain, policy)
+
+
+def verify_record(evidence, jws, chain, policy):
     verify_execution_evidence_bundle(evidence)
-    signed = verify_receipt(load("signed-receipt.json")["jws"], policy["receipt_key"])
+    signed = verify_receipt(jws, policy["receipt_key"])
     context = evidence["receipt_context"]
     action = context["action_record_json"]
-    chain = load("delegation.json")
     root = policy["root_key"]
     verify_delegation_chain(
         chain,

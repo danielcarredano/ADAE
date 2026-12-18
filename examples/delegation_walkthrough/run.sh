@@ -39,11 +39,13 @@ done
 docker run --name "$name-demo" --network none -v "$socket:/var/run/postgresql" -v "$results:/out" -v "$scratch/spire.tar.gz:/opt/spire.tar.gz:ro" \
   -e ADA_TEST_BASE_DATABASE_URL='postgresql://postgres@localhost/postgres?user=postgres&host=/var/run/postgresql' \
   "$image" bash -eu -c '
+    python examples/agent_sdks/check.py
     export ADA_TEST_DATABASE_URL="$(python -c "import os; from supabase_layout import create_layout_database; print(create_layout_database(os.environ[\"ADA_TEST_BASE_DATABASE_URL\"], prefix=\"walkthrough\"))")"
     bash scripts/run_live_spire_independent_workloads.sh --walkthrough /out
   '
 echo 'Verifying the exported bundle in a separate network-disabled container:'
 docker run --rm --network none -v "$results:/out:ro" "$image" bash -eu -c '
+  python examples/delegation_walkthrough/verify_sdk.py /out --policy /out/delegation-policy.json
   adae-verify-evidence --consistency-only /out/evidence.json > /tmp/consistency.json
   adae-verify-evidence --trust /out/trust-policy.json /out/witnessed-evidence.json > /tmp/authenticated.json
   python - <<"PY"

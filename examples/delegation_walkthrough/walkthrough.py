@@ -365,13 +365,54 @@ async def run(
             )
             assert timeout_bundle["attempt"]["status"] == "indeterminate"
 
+            # Exercise both real SDK entry points against this same durable ledger.
+            # Each receipt was accepted over mTLS. The host binds the lab caller,
+            # never accepting principal or receipt fields from the model.
+            from check import ApprovedAction, invoke_claude, invoke_openai
+            from ada_ledger.mcp_server import McpPrincipal
+
+            principal = McpPrincipal(tenant, CLIENT, "walkthrough-client", frozenset({"adae:execute"}))
+
+            async def approved():
+                code, receipt = await request()
+                assert code == 200
+                return ApprovedAction(gateway, principal, receipt["action_jti"], receipt["action_digest"])
+
+            sdk_results = {}
+            for name, invoke, other in [
+                ("openai", invoke_openai, invoke_claude),
+                ("claude", invoke_claude, invoke_openai),
+            ]:
+                action = await approved()
+                before = payment.calls
+                outcome = await invoke(action, {})
+                assert outcome == "succeeded", (name, outcome)
+                duplicate = await other(action, {})
+                assert duplicate == "replay_denied", (name, duplicate)
+                assert payment.calls == before + 1
+                record = await ledger.get_execution_evidence_bundle(
+                    tenant_id=tenant, action_jti=action.action_jti
+                )
+                assert record["attempt"]["status"] == "succeeded"
+                sdk_results[name] = {
+                    "receipt_jws": captured[-1]["receipt_jws"],
+                    "status": outcome, "other_sdk": duplicate,
+                    "effect_count": payment.calls - before, "bundle": record,
+                }
+
             status, pending = await request()
             assert status == 200
             await revoke(admin, tenant, delegation_digest(chain[0]))
             await ack_all(admin, tenant, CLIENT, ack)
             assert not (await execute(pending))["executed"]
             assert await request() == (403, {"status": "denied", "reason": "revoked"})
-            assert payment.calls == payment.operation_count == 2
+            blocked = ApprovedAction(gateway, principal, pending["action_jti"], pending["action_digest"])
+            for name, invoke in [("openai", invoke_openai), ("claude", invoke_claude)]:
+                decision = await invoke(blocked, {})
+                assert decision == "denied", (name, decision)
+                sdk_results[name]["after_revocation"] = decision
+            assert payment.calls == payment.operation_count == 4
+            print("PASS: both SDKs, SPIRE, PostgreSQL, cross-provider replay and revocation")
 
         witness = KeySigner("walkthrough-witness")
         package = {
@@ -397,6 +438,7 @@ async def run(
         output.mkdir(parents=True, exist_ok=True)
         for name, obj in [
             ("evidence.json", bundle),
+            ("sdk-results.json", sdk_results),
             ("delegation.json", chain),
             ("witnessed-evidence.json", package),
             ("trust-policy.json", policy),
