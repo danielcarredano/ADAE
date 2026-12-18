@@ -86,3 +86,13 @@ def _verify_migration_recovery(base, dbname, tmp_path):
         replay = migrate()
         assert replay.returncode == 0, replay.stderr
         assert conn.execute(tracking, name).fetchone() == recorded
+
+        # Simulate a volume left behind by the old runner after its inner COMMIT.
+        conn.execute("DELETE FROM adae_quickstart.applied WHERE name = %s", name)
+        recovered = migrate()
+        assert recovered.returncode == 0, recovered.stderr
+        assert conn.execute(tracking, name).fetchone()[0] == recorded[0]
+        assert conn.execute(
+            "SELECT count(*) FROM pg_trigger WHERE tgname IN "
+            "('ada_guard_authorization', 'ada_guard_execution', 'ada_lock_legacy_revocation')"
+        ).fetchone() == (3,)

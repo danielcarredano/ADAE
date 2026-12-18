@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
+      tag_object: ${{ steps.verify.outputs.tag_object }}
     permissions:
       contents: read
     steps:
@@ -52,7 +53,10 @@ jobs:
         env:
           ADAE_RELEASE_SIGNING_IDENTITY: ${{ vars.ADAE_RELEASE_SIGNING_IDENTITY }}
           ADAE_RELEASE_SIGNING_OIDC_ISSUER: ${{ vars.ADAE_RELEASE_SIGNING_OIDC_ISSUER }}
-        run: sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
+        id: verify
+        run: |
+          sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
+          echo "tag_object=$(git rev-parse --verify "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
 
       - name: Verify package version and classify the release
         id: version
@@ -172,9 +176,12 @@ jobs:
         working-directory: source
         env:
           TAG: ${{ github.ref_name }}
+          VERIFIED_TAG: ${{ needs.build.outputs.tag_object }}
         run: |
           git config --global init.defaultObjectFormat sha256
           git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          test -n "$VERIFIED_TAG"
+          test "$(git rev-parse --verify "$GITHUB_REF")" = "$VERIFIED_TAG"
           tag_commit="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
           main_commit="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"
           if [ "$tag_commit" != "$main_commit" ]; then

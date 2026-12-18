@@ -35,7 +35,9 @@ apply() {
       fi
       # Capture the body before invoking psql so a read/filter error cannot
       # result in a successful tracking insert with missing migration SQL.
-      body="$(sed '1d;$d' "$file")"
+      # Older runners could commit these triggers before recording the file.
+      # Reinstall the same definitions on retry in that untracked state.
+      body="$(sed '1d;$d;s/^CREATE TRIGGER /CREATE OR REPLACE TRIGGER /' "$file")"
       $PSQL --single-transaction -c "$body" -c "$record"
       ;;
     *)
