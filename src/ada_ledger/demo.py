@@ -59,6 +59,9 @@ class DemoLedger:
         oauth_client_id: str,
         executor_id: str,
         allowed_audiences: list[str],
+        request_peer: str | None = None,
+        peer_dependencies: list[str] | None = None,
+        peer_expires_at: int | None = None,
     ) -> dict[str, Any]:
         with self.lock:
             receipt = self.receipts.get(action_jti)
@@ -78,6 +81,16 @@ class DemoLedger:
                 raise LedgerRejected("demo execution identity or receipt binding rejected")
             if self.epoch != self.acknowledged_epoch:
                 raise LedgerRejected("demo execution revocation watermark is stale")
+            if request_peer is not None and (
+                not isinstance(request_peer, str)
+                or not request_peer.startswith("spiffe://")
+                or not isinstance(peer_dependencies, list)
+                or not peer_dependencies
+                or any(not isinstance(item, str) or len(item) != 64 for item in peer_dependencies)
+                or type(peer_expires_at) is not int
+                or peer_expires_at <= int(datetime.now(UTC).timestamp())
+            ):
+                raise LedgerRejected("demo peer attestation evidence is invalid or expired")
             if self.revoked_digests.intersection(context["delegation_digests"]):
                 raise LedgerRejected("demo delegation was revoked before execution")
             if action_jti in self.attempts:
