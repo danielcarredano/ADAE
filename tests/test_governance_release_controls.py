@@ -14,7 +14,7 @@ def test_supported_python_floor_matches_tarfile_data_filter_requirement() -> Non
 def test_make_install_includes_spiffe_workload_api_test_dependencies() -> None:
     makefile = (ROOT / "Makefile").read_text()
     extras = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["optional-dependencies"]
-    assert "grpcio==1.86.0" in extras["spire"]
+    assert "grpcio==1.86.1" in extras["spire"]
     assert '".[test,spire,host]"' in makefile
     assert any(item.startswith("anycorn==") for item in extras["host"])
 
