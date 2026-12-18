@@ -1,0 +1,185 @@
+{
+  "cases": [
+    {
+      "commit_record": {
+        "payload": {
+          "action": "calendar.write",
+          "chain_digests": [
+            "0e62f0ec258c13d7da0507e51fb5fdb9d73aa920908267d6547fe408921d25b9",
+            "a2aa22048de3800b3f69dc15ababd685479d75f1c07d17485b50fa19d4fa42b2"
+          ],
+          "committed_at_ms": 1800000020000,
+          "committer": "service:calendar.example",
+          "committer_key_id": "calendar-server-key",
+          "effect_id": "effect-1",
+          "id": "commit-1",
+          "invocation_digest": "ee97c25f90e70bcae8d43b34a42e2d9ee24427434eb503df098a0e1a4aa580aa",
+          "log_id": null,
+          "outcome": "committed",
+          "resource": "calendar:interview/req-1042/slot-3",
+          "time_precision_ms": 1000,
+          "version": "adae-commit/1"
+        },
+        "signature": "_fddXGP8WrGMw8aFlkjJeJMKo4YUL3MH0i48jrRfi2Sklp0-GMsUdeFQAEU7Jz7zT2lS2wKIJrlfpgFxdLJHAw"
+      },
+      "description": "Call received at t=10. Hop 0 revoked at t=15. The resource server commits at t=20. Both clocks state 1000 ms precision. The windows do not overlap.",
+      "expected": {
+        "basis": "time",
+        "order": "commit_after_revocation"
+      },
+      "id": "revoked-before-commit",
+      "revocation": {
+        "effective_at": 1800000015,
+        "iss": "org:principal",
+        "jti": "rev-1",
+        "reason_code": "revoked",
+        "subject_digest": "0e62f0ec258c13d7da0507e51fb5fdb9d73aa920908267d6547fe408921d25b9",
+        "subject_type": "delegation",
+        "tenant_id": "tenant"
+      }
+    },
+    {
+      "commit_record": {
+        "payload": {
+          "action": "calendar.write",
+          "chain_digests": [
+            "0e62f0ec258c13d7da0507e51fb5fdb9d73aa920908267d6547fe408921d25b9",
+            "a2aa22048de3800b3f69dc15ababd685479d75f1c07d17485b50fa19d4fa42b2"
+          ],
+          "committed_at_ms": 1800000011000,
+          "committer": "service:calendar.example",
+          "committer_key_id": "calendar-server-key",
+          "effect_id": "effect-1",
+          "id": "commit-2",
+          "invocation_digest": "ee97c25f90e70bcae8d43b34a42e2d9ee24427434eb503df098a0e1a4aa580aa",
+          "log_id": null,
+          "outcome": "committed",
+          "resource": "calendar:interview/req-1042/slot-3",
+          "time_precision_ms": 1000,
+          "version": "adae-commit/1"
+        },
+        "signature": "R87twL8LLTaY8LdkwflSN36IcQsMP5uSbAbHlDkIHQk1_8L1QtvRCI-J22wZ1EvhGxoTUgxqtEHZLUAhFqN3Cg"
+      },
+      "description": "Call received at t=10. The resource server commits at t=11. Hop 0 is revoked at t=50. Both clocks state 1000 ms precision. The windows do not overlap.",
+      "expected": {
+        "basis": "time",
+        "order": "commit_before_revocation"
+      },
+      "id": "revoked-after-commit",
+      "revocation": {
+        "effective_at": 1800000050,
+        "iss": "org:principal",
+        "jti": "rev-2",
+        "reason_code": "revoked",
+        "subject_digest": "0e62f0ec258c13d7da0507e51fb5fdb9d73aa920908267d6547fe408921d25b9",
+        "subject_type": "delegation",
+        "tenant_id": "tenant"
+      }
+    }
+  ],
+  "delegation_chain": [
+    {
+      "payload": {
+        "actions": [
+          "calendar.write"
+        ],
+        "audience": [
+          "calendar.example"
+        ],
+        "currency": "USD",
+        "delegatee": "agent:a",
+        "delegatee_signing_key": {
+          "crv": "Ed25519",
+          "kid": "agent-a-key",
+          "kty": "OKP",
+          "x": "kCStty1QCitYEuKOGOqqGBq2o4MJDMxUa8JBdOb4OJk"
+        },
+        "expires_at": 1800000090,
+        "hop": 0,
+        "id": "hop-0",
+        "issuer": "org:principal",
+        "issuer_key_id": "principal-key",
+        "max_calls": 10,
+        "max_hops": 2,
+        "max_spend_minor": 0,
+        "not_before": 1799999000,
+        "parent_digest": null,
+        "resources": [
+          "calendar:interview/req-1042/slot-3"
+        ],
+        "root_id": "hop-0",
+        "version": "adae-delegation/1"
+      },
+      "signature": "OuDYcjIfyAG-iw3oPGka7y0VX68K7T_qyQ4v3r3oDZuLclieZ9uFpeuGElr9Dmobzw6ipqWYCSkSC2fvpzwABg"
+    },
+    {
+      "payload": {
+        "actions": [
+          "calendar.write"
+        ],
+        "audience": [
+          "calendar.example"
+        ],
+        "currency": "USD",
+        "delegatee": "agent:b",
+        "delegatee_signing_key": {
+          "crv": "Ed25519",
+          "kid": "agent-b-key",
+          "kty": "OKP",
+          "x": "2gJppzgKWcgEqsB54NsnkEBpywLBKNrl87QYLANu-oI"
+        },
+        "expires_at": 1800000089,
+        "hop": 1,
+        "id": "hop-1",
+        "issuer": "agent:a",
+        "issuer_key_id": "agent-a-key",
+        "max_calls": 10,
+        "max_hops": 2,
+        "max_spend_minor": 0,
+        "not_before": 1799999000,
+        "parent_digest": "0e62f0ec258c13d7da0507e51fb5fdb9d73aa920908267d6547fe408921d25b9",
+        "resources": [
+          "calendar:interview/req-1042/slot-3"
+        ],
+        "root_id": "hop-0",
+        "version": "adae-delegation/1"
+      },
+      "signature": "rNocczDW0cQQRNZrK9pn9AE6M5Zq1mCri4PeuN_Cn6Va1yYNQF-pN1NkEhDbBP276PicXhIY5H67ZvP4imvkDg"
+    }
+  ],
+  "expected_audience": "calendar.example",
+  "expected_committer": "service:calendar.example",
+  "expected_root_issuer": "org:principal",
+  "invocation": {
+    "action": "calendar.write",
+    "actor": "agent:b",
+    "audience": "calendar.example",
+    "authority_digest": "a2aa22048de3800b3f69dc15ababd685479d75f1c07d17485b50fa19d4fa42b2",
+    "resource": "calendar:interview/req-1042/slot-3",
+    "t": 1800000010
+  },
+  "invocation_digest": "ee97c25f90e70bcae8d43b34a42e2d9ee24427434eb503df098a0e1a4aa580aa",
+  "note": "Synthetic alpha vectors. Mirrors the AMEP delegation-continuity packets revoked-between-claim-and-commit and revoked-after-the-action. One AMEP tick is one second from receipt_time_unix minus 10. Private test keys are not included.",
+  "profile": "adae-commit/1",
+  "receipt_time_unix": 1800000010,
+  "required_action": "calendar.write",
+  "required_resource": "calendar:interview/req-1042/slot-3",
+  "revocation_precision_ms": 1000,
+  "status": "superseded. The shared set is the five commit-record vectors in w3c-cg/agent-identity test-materials/delegation-continuity. These two are kept as regression fixtures for the reference code.",
+  "trusted_committer_keys": {
+    "calendar-server-key": {
+      "crv": "Ed25519",
+      "kid": "calendar-server-key",
+      "kty": "OKP",
+      "x": "ARKd0WFtNZavU-z8F4Wm_aBxur4BD1Bhaanc2_XtIzY"
+    }
+  },
+  "trusted_root_keys": {
+    "principal-key": {
+      "crv": "Ed25519",
+      "kid": "principal-key",
+      "kty": "OKP",
+      "x": "zF-xnZm3nWjhaBFc-OdM-a1dBaZfsYGeFgElcgigZrY"
+    }
+  }
+}
