@@ -215,7 +215,21 @@ def _safe_extract(archive: Path, destination: Path) -> None:
             target = (destination / Path(*name.parts)).resolve()
             if target != root and root not in target.parents:
                 raise ValueError("base backup archive escapes the restore directory")
-        tar.extractall(destination, filter="data")
+        # Python 3.11.2 lacks extraction filters. Copy only validated regular
+        # file contents, never archive ownership, mode bits or link metadata.
+        # The restore contract requires an empty, private destination.
+        for member in tar.getmembers():
+            target = destination / member.name
+            if member.isdir():
+                target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            source = tar.extractfile(member)
+            if source is None:
+                raise ValueError("missing base backup file contents")
+            with source, target.open("xb") as output:
+                target.chmod(0o600)
+                shutil.copyfileobj(source, output)
 
 
 def create_bundle(
