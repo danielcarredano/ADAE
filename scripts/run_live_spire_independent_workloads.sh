@@ -184,6 +184,7 @@ if [[ "$walkthrough" == 1 ]]; then
   cp "$repo_root/scripts/check_live_spire_ca_rotation.py" "$worker_root/scripts/"
   cp "$repo_root/tests/adae_testkit.py" "$worker_root/tests/"
   cp "$repo_root"/examples/delegation_walkthrough/*.py "$worker_root/examples/"
+  cp "$repo_root"/examples/agent_sdks/{adapters,check}.py "$worker_root/examples/"
   cp -a "$repo_root/src/." "$worker_root/src/"
   chmod -R a+rX "$worker_root"
   for role in server client; do

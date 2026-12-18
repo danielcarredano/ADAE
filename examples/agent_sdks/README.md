@@ -59,3 +59,59 @@ at the host boundary. This example covers local execution only. A successful
 claim can precede a later revocation. Reconcile uncertain results against the
 downstream system before any retry. Tool status text is informational. Use
 the ledger and downstream records for evidence.
+
+## Reproduce the PostgreSQL and SPIRE checks
+
+From the repository root on Linux x86-64 with Docker Engine, Bash, Make,
+curl and sha256sum, run `make delegation-walkthrough`. The existing CI
+delegation-walkthrough job runs this same command. Setup downloads the
+pinned dependencies. Runtime containers have no external network access.
+The harness creates disposable test identities and simulated effects.
+It neither needs API keys nor calls a hosted model.
+
+The first stage checks the real SDK handlers with the demo ledger. The
+second stage obtains local SPIRE identities, accepts signed requests over
+mutual TLS and executes protected payments on PostgreSQL 17. The host
+constructs the SDK principal from the fixed lab identity. Each SDK executes
+one receipt. The other SDK must reject replay of that receipt. Both must
+deny a separate pending receipt after ancestor revocation. Payment counts
+are asserted in the running test. A separate MCP transport test checks
+OAuth and certificate binding. The SDK calls themselves are in process.
+
+The command replaces build/delegation-walkthrough. Preserve that directory
+before rerunning. To recheck the exported SDK records from an installed
+ADAE environment without the database or model access, run
+
+```sh
+out=build/delegation-walkthrough
+python examples/delegation_walkthrough/verify_sdk.py "$out" --policy "$out/delegation-policy.json"
+```
+
+The verifier checks two distinct signed receipts against the supplied test
+trust policy, chain, action scope and execution event consistency. It rejects
+a swapped receipt. Provider labels, counts and denial observations are lab
+reports, not signed provider statements. The generated test policy is for
+reproduction only. Independent assurance requires separately trusted keys.
+New runs generate fresh keys, timestamps and IDs. Compare the outcomes.
+
+## Status handling
+
+Only `succeeded` confirms success. Treat `denied`, `invalid_arguments` and
+`replay_denied` as refusals. A replay denial says nothing about the first
+call's outcome. `failed_reconcile` records a known failure.
+`indeterminate_reconcile` indicates a possible effect and
+`unknown_reconcile` indicates no reliable terminal answer. Do not retry
+automatically. Use the host receipt and downstream records to reconcile.
+
+## Refreshing the Docker SDK lock
+
+The lab installs proof/requirements.txt first. The supplementary lock
+contains only SDK dependencies outside that base. Regenerate from the
+repository root with uv and review both locks together.
+
+```bash
+uv pip compile --python-version 3.11 --generate-hashes --no-header --no-annotate \
+  --no-emit-package pip $(sed -n 's/^\([^ ]*\)==.*/--no-emit-package \1/p' proof/requirements.txt) \
+  --constraint proof/requirements.txt examples/agent_sdks/requirements.txt \
+  -o examples/agent_sdks/walkthrough.lock
+```

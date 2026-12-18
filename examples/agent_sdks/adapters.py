@@ -36,7 +36,11 @@ class ApprovedAction:
         except Exception:
             # An external effect may already have occurred. Reconcile before retry.
             return "unknown_reconcile"
-        return "succeeded" if result.status == "succeeded" else "failed_reconcile"
+        return {
+            "succeeded": "succeeded",
+            "failed": "failed_reconcile",
+            "indeterminate": "indeterminate_reconcile",
+        }.get(result.status, "unknown_reconcile")
 
 
 def openai_tool(action: ApprovedAction):

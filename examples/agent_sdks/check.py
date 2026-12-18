@@ -2,6 +2,8 @@
 import asyncio
 import json
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from agents import Agent
 from agents.tool_context import ToolContext
@@ -54,6 +56,17 @@ async def check(invoke):
     action = bind(demo, demo.payment_jti)
     pending = bind(demo, demo.after_revoke_jti)
     executor = demo.ledger.payment_executor
+    for status, expected in [
+        ("failed", "failed_reconcile"),
+        ("indeterminate", "indeterminate_reconcile"),
+        ("unexpected", "unknown_reconcile"),
+    ]:
+        gateway = AsyncMock()
+        gateway.execute.return_value = SimpleNamespace(status=status)
+        assert await invoke(replace(action, gateway=gateway), {}) == expected
+    gateway = AsyncMock()
+    gateway.execute.side_effect = TimeoutError()
+    assert await invoke(replace(action, gateway=gateway), {}) == "unknown_reconcile"
     assert await invoke(action, {"amount": 1}) == "invalid_arguments"
     assert await invoke(replace(action, action_digest="0" * 64), {}) == "denied"
     assert executor.operation_count == 0
@@ -63,7 +76,7 @@ async def check(invoke):
     assert await invoke(pending, {}) == "denied"
     assert executor.operation_count == 1
     assert set(demo.ledger.attempts) == {demo.payment_jti}
-    print(invoke.__name__, "PASS: arguments, digest, success, replay, revocation; one simulated payment")
+    print(invoke.__name__, "PASS: outcome mapping, arguments, digest, success, replay, revocation; one simulated payment")
 
 
 async def main():

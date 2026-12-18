@@ -9,7 +9,7 @@ def test_ci_audits_the_full_installed_dependency_environment() -> None:
     assert 'requirements-audit.txt' in workflow
     assert 'pip-audit --strict --requirement' in workflow
     assert '--require-hashes -r requirements/ci.txt' in workflow
-    assert '\npip==26.3 ' in lock
+    assert '\npip==26.3.1 ' in lock
     assert 'set -euo pipefail' in workflow
     assert '\nsetuptools==84.2.1 ' in lock
     assert "grep -vE '^-e '" in workflow
