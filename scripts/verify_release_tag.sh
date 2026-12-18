@@ -13,7 +13,12 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 tag="$1"
+case "$tag" in
+  v?*) ;;
+  *) echo "ERROR: expected a version tag starting with v" >&2; exit 2 ;;
+esac
 tag_ref="refs/tags/$tag"
+git check-ref-format "$tag_ref"
 
 if [ "$(git cat-file -t "$tag_ref")" != "tag" ]; then
   echo "ERROR: release tags must be annotated signed tag objects" >&2

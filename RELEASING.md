@@ -2,18 +2,32 @@
 
 Pushing a version tag starts the [GitHub Release workflow](.github/workflows/release.yml). It builds the wheel and source distribution, generates a CycloneDX SBOM, attests and signs the artifacts, then publishes them to [GitHub Releases](https://github.com/danielcarredano/ADAE/releases). PyPI publishing is disabled.
 
+## Configure signed tags
+
+Before pushing a tag, set the repository Actions variables `ADAE_RELEASE_SIGNING_IDENTITY` and `ADAE_RELEASE_SIGNING_OIDC_ISSUER` to the exact approved Sigstore certificate identity and issuer. Confirm both independently with the release owner. Missing values stop the build. For GitHub OAuth the certificate issuer is `https://github.com/login/oauth`.
+
+Install the SHA-256 build of gitsign and put the Go binary directory on your PATH.
+
+```bash
+go install -tags sha256 github.com/sigstore/gitsign@v0.18.1
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+The workflow verifies the annotated tag against the current tip of `main` before building. It checks the same tag object and refreshes `main` again before publication. If either moves, publication stops.
+
 ## Cut a release
 
 1. Verify that the target commit is on `main` and that CI, including `pip-audit`, passed.
 2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate, run:
 
    ```bash
-   git fetch origin main
-   git tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
+   set -e
+   git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth git -c gpg.format=x509 -c gpg.x509.program=gitsign tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
    git push origin refs/tags/v0.21.2a1
    ```
 
-   Configure a trusted Git signing key before tagging. Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
+   Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
 
 3. The repository administrator should enable immutable releases and protect version tags against unauthorized creation, updates and deletion. Confirm that the release remains bound to the intended tag and commit.
 4. Check the Release workflow and confirm that the wheel, sdist, SBOM, and Sigstore bundles are attached to the GitHub release. Add release notes for security fixes and breaking changes.

@@ -1,4 +1,4 @@
-name: Release
+name: Verified Release
 
 # Builds, attests, signs and publishes GitHub release assets when a version tag is pushed.
 
@@ -19,16 +19,38 @@ jobs:
     timeout-minutes: 20
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
+      tag_object: ${{ steps.verify.outputs.tag_object }}
     permissions:
       contents: read
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
 
-      - name: Check out tagged source
+      - name: Check out trusted main and all tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Set up Go for pinned gitsign verification
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Install pinned gitsign verifier
+        run: go install -tags sha256 github.com/sigstore/gitsign@v0.18.1
+
+      - name: Verify the release tag signature and identity
+        env:
+          ADAE_RELEASE_SIGNING_IDENTITY: ${{ vars.ADAE_RELEASE_SIGNING_IDENTITY }}
+          ADAE_RELEASE_SIGNING_OIDC_ISSUER: ${{ vars.ADAE_RELEASE_SIGNING_OIDC_ISSUER }}
+        id: verify
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
+          echo "tag_object=$(git rev-parse --verify "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -141,6 +163,34 @@ jobs:
             ./dist/*.tar.gz
             ./dist/*.whl
             ./dist/sbom.cdx.json
+
+      - name: Match Git object format for the final publication gate
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out the tagged source for the final publication gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck current main immediately before publication
+        working-directory: source
+        env:
+          TAG: ${{ github.ref_name }}
+          VERIFIED_TAG: ${{ needs.build.outputs.tag_object }}
+        run: |
+          git config --global init.defaultObjectFormat sha256
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          test -n "$VERIFIED_TAG"
+          test "$(git rev-parse --verify "$GITHUB_REF")" = "$VERIFIED_TAG"
+          tag_commit="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          main_commit="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"
+          if [ "$tag_commit" != "$main_commit" ]; then
+            echo "main advanced after release verification; refusing publication" >&2
+            exit 1
+          fi
 
       - name: Create GitHub release with signed assets
         env:
