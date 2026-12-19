@@ -12,3 +12,4 @@ compile pyproject.toml requirements/ci.in --extra test --extra host --extra spir
   --extra aws-kms --extra aws-rds -o requirements/ci.txt
 compile requirements/release.in -o requirements/release.txt
 compile proof/requirements.in -o proof/requirements.txt
+compile pyproject.toml examples/contextforge_plugin/requirements.in -o examples/contextforge_plugin/requirements.txt
