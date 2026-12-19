@@ -1,0 +1,11 @@
+# Inputs for the hash-pinned lock in requirements.txt.
+# Refresh with bash tools/compile-dependency-locks.sh.
+cpex==0.1.4
+PyYAML>=6,<7
+pytest>=8,<10
+pytest-asyncio>=0.24,<2
+pip-audit==2.10.1
+hatchling>=1.26,<2
+editables==0.6
+pip==26.3.1
+setuptools==84.2.1
