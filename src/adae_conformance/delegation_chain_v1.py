@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -134,6 +135,33 @@ def _resign(envelope: Mapping[str, Any], key: Ed25519PrivateKey, **changes: Any)
     return sign_delegation(payload, key)
 
 
+_HOP_SIGNERS = {1: "agent_a", 2: "agent_b"}
+
+
+def _refresh_parent_digests(
+    chain: list[dict[str, Any]],
+    original: list[dict[str, Any]],
+    keys: Mapping[str, Ed25519PrivateKey],
+) -> None:
+    """Re-link each untouched hop below a mutated hop.
+
+    A mutation changes the digest of the envelope it touches. Without this
+    step the hop below would carry a stale parent_digest and fail a second
+    check. The first blocking check would then depend on evaluation order.
+    Only hops whose own payload the case did not mutate are refreshed.
+    """
+    for index in range(1, len(chain)):
+        if chain[index - 1] == original[index - 1]:
+            continue
+        if chain[index]["payload"] != original[index]["payload"]:
+            continue
+        chain[index] = _resign(
+            chain[index],
+            keys[_HOP_SIGNERS[index]],
+            parent_digest=delegation_digest(chain[index - 1]),
+        )
+
+
 def build_delegation_chain_probes() -> list[Probe]:
     """Build fresh, isolated multi-hop delegation attack/control probes."""
     now = datetime.now(UTC).replace(microsecond=0)
@@ -147,6 +175,7 @@ def build_delegation_chain_probes() -> list[Probe]:
     probes: list[Probe] = []
     for spec in manifest["cases"]:
         chain, root_jwk, keys = _fixture(now)
+        original = copy.deepcopy(chain)
         mutation = spec["mutation"]
         expected_audience = "payments-api"
         required_action = "payment:read"
@@ -213,6 +242,8 @@ def build_delegation_chain_probes() -> list[Probe]:
             max_chain_length = 2
         elif mutation not in {"valid_root", "valid_three_hop"}:
             raise ValueError(f"unknown delegation conformance mutation: {mutation}")
+
+        _refresh_parent_digests(chain, original, keys)
 
         selected_chain = chain[:1] if mutation == "valid_root" else chain
         request = {
