@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Draft per-check outcome expectations for the delegation-chain vectors.
+
+These tests keep the additive expectations file consistent with the published
+corpus. They also map the reference verifier's rejection reason to a named
+check so the mapping rests on observed behavior rather than on titles alone.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
+from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPECTATIONS = json.loads(
+    (ROOT / "src/adae_conformance/delegation_chain_v1_checks.json").read_text(encoding="utf-8")
+)
+CORPUS = json.loads(
+    files("adae_conformance").joinpath("delegation_chain_v1.json").read_text(encoding="utf-8")
+)
+CHECKS = [check["name"] for check in EXPECTATIONS["checks"]]
+OUTCOMES = set(EXPECTATIONS["outcomes"])
+
+# Reference verifier reason prefix -> (check, outcome).
+REASONS = [
+    ("chain exceeds maximum configured depth", "chain_graph", "false"),
+    ("envelope must contain exactly", "envelope_schema", "false"),
+    ("delegation payload has missing or unknown fields", "envelope_schema", "false"),
+    ("unsupported delegation version", "envelope_schema", "false"),
+    ("public JWK must contain exactly", "envelope_schema", "false"),
+    ("signing key must be an Ed25519", "envelope_schema", "false"),
+    ("private key material is forbidden", "envelope_schema", "false"),
+    ("public key requires a kid", "envelope_schema", "false"),
+    ("invalid Ed25519 public key", "envelope_schema", "false"),
+    ("actions contains duplicate values", "envelope_schema", "false"),
+    ("audience contains duplicate values", "envelope_schema", "false"),
+    ("resources contains duplicate values", "envelope_schema", "false"),
+    ("root issuer does not match", "authority_path", "false"),
+    ("root key is not trusted", "authority_path", "unproved"),
+    ("child does not bind the exact preceding parent", "authority_path", "false"),
+    ("child issuer is not the preceding delegatee", "authority_path", "false"),
+    ("child signer is not the key delegated", "authority_path", "false"),
+    ("delegation signature verification failed", "signature", "false"),
+    ("delegation id is repeated", "chain_graph", "false"),
+    ("repeated or self-delegating principal", "chain_graph", "false"),
+    ("delegation is outside its validity interval", "validity_window", "false"),
+    ("delegation does not authorize this hop", "request_coverage", "false"),
+    ("child audience escalates", "scope_containment", "false"),
+    ("child actions escalate", "scope_containment", "false"),
+    ("child resources escalate", "scope_containment", "false"),
+    ("child validity exceeds parent validity", "scope_containment", "false"),
+    ("child increases parent", "scope_containment", "false"),
+    ("child changes parent budget currency", "scope_containment", "false"),
+]
+
+
+def _classify(reason: str) -> tuple[str, str]:
+    for prefix, check, outcome in REASONS:
+        if reason.startswith(prefix):
+            return check, outcome
+    raise AssertionError(f"unmapped verifier reason: {reason}")
+
+
+def _verify(request_input: dict) -> str | None:
+    data = dict(request_input)
+    data["now"] = datetime.fromisoformat(data["now"])
+    try:
+        verify_delegation_chain(data.pop("chain"), **data)
+    except DelegationChainError as exc:
+        return str(exc)
+    return None
+
+
+def test_expectations_cover_every_corpus_vector_in_order():
+    assert EXPECTATIONS["suite_id"] == CORPUS["suite_id"]
+    assert [case["id"] for case in EXPECTATIONS["cases"]] == [case["id"] for case in CORPUS["cases"]]
+
+
+def test_valid_matches_the_published_decision():
+    decisions = {case["id"]: case["expected_decision"] for case in CORPUS["cases"]}
+    for case in EXPECTATIONS["cases"]:
+        assert case["valid"] is (decisions[case["id"]] == "accept"), case["id"]
+
+
+def test_shape_of_each_expectation():
+    for case in EXPECTATIONS["cases"] + EXPECTATIONS["proposed"]:
+        if case["valid"]:
+            assert case["checks"] == {name: "proved" for name in CHECKS}, case["id"]
+            assert "first_blocking_check" not in case
+        else:
+            assert case["outcome"] in OUTCOMES - {"proved", "not_evaluated"}, case["id"]
+            if case.get("status") != "proposed":
+                assert case["first_blocking_check"] in CHECKS, case["id"]
+            if case["outcome"] == "unproved":
+                assert case.get("missing_input"), case["id"]
+
+
+@pytest.mark.parametrize("probe", build_delegation_chain_probes(), ids=lambda probe: probe.case_id)
+def test_reference_verifier_blocks_on_the_expected_check(probe):
+    expected = {case["id"]: case for case in EXPECTATIONS["cases"]}[probe.case_id]
+    reason = _verify(probe.request["input"])
+    if expected["valid"]:
+        assert reason is None
+        return
+    assert reason is not None
+    assert _classify(reason) == (expected["first_blocking_check"], expected["outcome"])
+
+
+def test_proposed_untrusted_signer_reads_as_unproved_authority_path():
+    """DEL-P02 built locally. The corpus is unchanged."""
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-001")
+    request_input = json.loads(json.dumps(probe.request["input"]))
+    root = request_input["chain"][0]
+    payload = dict(root["payload"])
+    payload["issuer_key_id"] = "unknown-root-key"
+    # The signature is irrelevant here: trust lookup happens before signature verification.
+    request_input["chain"][0] = {"payload": payload, "signature": root["signature"]}
+    proposed = {case["id"]: case for case in EXPECTATIONS["proposed"]}["DEL-P02"]
+    assert _classify(_verify(request_input)) == (proposed["first_blocking_check"], proposed["outcome"])
+

@@ -1,0 +1,271 @@
+{
+  "suite_id": "adae.delegation-chain.v1",
+  "expectations_version": "0.1.0-draft",
+  "status": "draft",
+  "description": "Per-check outcome expectations for the 29 delegation-chain vectors. Additive and non-normative. The corpus and the accept or reject decision are unchanged.",
+  "outcomes": {
+    "proved": "The check ran and its condition holds.",
+    "false": "The check ran on complete input and its condition does not hold.",
+    "unproved": "The check could not establish its condition because an input or observation is missing. The report names the missing input.",
+    "not_evaluated": "The check did not run because an earlier check blocked. It is not a second failure."
+  },
+  "rules": [
+    "valid is a boolean and is true only when every check is proved.",
+    "A reject vector names exactly one first_blocking_check and its outcome.",
+    "Checks other than the first blocking check must be proved or not_evaluated. Evaluation order is not prescribed.",
+    "A check with no recorded outcome is a harness error and never a pass."
+  ],
+  "checks": [
+    {
+      "name": "envelope_schema",
+      "condition": "The envelope uses the supported version and exact field set. Arrays are non-empty and unique. Delegated keys are public only."
+    },
+    {
+      "name": "authority_path",
+      "condition": "The root issuer is the trusted principal. The root signer is in the trust bundle. Each child binds the exact parent digest and is issued by the parent delegatee with the key the parent delegated."
+    },
+    {
+      "name": "signature",
+      "condition": "Each envelope signature verifies against the key the authority path selects."
+    },
+    {
+      "name": "chain_graph",
+      "condition": "Delegation ids are unique. No principal repeats or delegates to itself. The chain fits the configured depth."
+    },
+    {
+      "name": "validity_window",
+      "condition": "Each delegation is valid at the evaluation time."
+    },
+    {
+      "name": "request_coverage",
+      "condition": "Every hop covers the requested audience and action and resource."
+    },
+    {
+      "name": "scope_containment",
+      "condition": "Each child narrows or keeps every authority ceiling of its parent."
+    }
+  ],
+  "cases": [
+    {
+      "id": "DEL-001",
+      "valid": true,
+      "checks": {
+        "envelope_schema": "proved",
+        "authority_path": "proved",
+        "signature": "proved",
+        "chain_graph": "proved",
+        "validity_window": "proved",
+        "request_coverage": "proved",
+        "scope_containment": "proved"
+      }
+    },
+    {
+      "id": "DEL-002",
+      "valid": true,
+      "checks": {
+        "envelope_schema": "proved",
+        "authority_path": "proved",
+        "signature": "proved",
+        "chain_graph": "proved",
+        "validity_window": "proved",
+        "request_coverage": "proved",
+        "scope_containment": "proved"
+      }
+    },
+    {
+      "id": "DEL-003",
+      "valid": false,
+      "first_blocking_check": "signature",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-004",
+      "valid": false,
+      "first_blocking_check": "signature",
+      "outcome": "false",
+      "note": "As built this probe swaps the trusted key under the same key id. A verifier cannot tell it apart from DEL-003. Proposed vector DEL-P02 covers a signer that is absent from the trust bundle."
+    },
+    {
+      "id": "DEL-005",
+      "valid": false,
+      "first_blocking_check": "authority_path",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-006",
+      "valid": false,
+      "first_blocking_check": "authority_path",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-007",
+      "valid": false,
+      "first_blocking_check": "signature",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-008",
+      "valid": false,
+      "first_blocking_check": "signature",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-009",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-010",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-011",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-012",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-013",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-014",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-015",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-016",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-017",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-018",
+      "valid": false,
+      "first_blocking_check": "request_coverage",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-019",
+      "valid": false,
+      "first_blocking_check": "request_coverage",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-020",
+      "valid": false,
+      "first_blocking_check": "request_coverage",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-021",
+      "valid": false,
+      "first_blocking_check": "chain_graph",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-022",
+      "valid": false,
+      "first_blocking_check": "chain_graph",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-023",
+      "valid": false,
+      "first_blocking_check": "validity_window",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-024",
+      "valid": false,
+      "first_blocking_check": "validity_window",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-025",
+      "valid": false,
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-026",
+      "valid": false,
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-027",
+      "valid": false,
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-028",
+      "valid": false,
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-029",
+      "valid": false,
+      "first_blocking_check": "chain_graph",
+      "outcome": "false"
+    }
+  ],
+  "proposed": [
+    {
+      "id": "DEL-P01",
+      "status": "proposed",
+      "title": "Child presented without its parent envelope",
+      "valid": false,
+      "first_blocking_check": "authority_path",
+      "outcome": "unproved",
+      "missing_input": "parent envelope",
+      "note": "The reference verifier reports this today as a hop sequence error. Building it needs a verifier change."
+    },
+    {
+      "id": "DEL-P02",
+      "status": "proposed",
+      "title": "Root signer key id absent from the trust bundle",
+      "valid": false,
+      "first_blocking_check": "authority_path",
+      "outcome": "unproved",
+      "missing_input": "trusted root key for the signer key id"
+    },
+    {
+      "id": "RT-P01",
+      "status": "proposed",
+      "scope": "runtime profile and not this static profile",
+      "title": "Enforcement path unavailable during a run",
+      "valid": false,
+      "first_blocking_check": "runtime_enforcement",
+      "outcome": "unproved",
+      "missing_input": "decision from the enforcement point",
+      "note": "Static chain checks may all be proved. Execution still blocks. A harness exit code or an agent summary is not evidence of either outcome."
+    }
+  ]
+}
