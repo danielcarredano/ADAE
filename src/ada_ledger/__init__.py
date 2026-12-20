@@ -60,6 +60,7 @@ from .evidence import (
 )
 from .execution import (
     CloudOperationReferenceExecutor,
+    EnforcementUnavailable,
     ExecutionDenied,
     ExecutionGateway,
     ExecutionOutcome,
@@ -233,6 +234,7 @@ __all__ = [
     "DelegationChainError",
     "Ed25519Signer",
     "EvidenceVerificationError",
+    "EnforcementUnavailable",
     "ExecutionDenied",
     "ExecutionGateway",
     "ExecutionOutcome",

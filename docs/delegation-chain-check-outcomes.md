@@ -55,7 +55,7 @@ Today a vector expects only accept or reject. A missing input and a scope escala
 
 The test `tests/test_delegation_check_expectations.py` runs the reference verifier on every probe. It maps the rejection reason to a check. It fails if the mapping drifts from the file.
 
-No published vector reads unproved today. DEL-004 swaps the trusted key under the same key id. A verifier cannot tell it apart from a forged signature. So it reads signature false.
+No published static vector reads unproved today. RT-001 in the runtime profile does. DEL-004 swaps the trusted key under the same key id. A verifier cannot tell it apart from a forged signature. So it reads signature false.
 
 ## Proposed vectors
 
@@ -65,11 +65,26 @@ These are not built into the corpus.
 |---|---|---|---|---|
 | DEL-P01 | Child presented without its parent envelope | authority_path | unproved | parent envelope |
 | DEL-P02 | Root signer key id absent from the trust bundle | authority_path | unproved | trusted root key |
-| RT-P01 | Enforcement path unavailable during a run | runtime_enforcement | unproved | decision from the enforcement point |
 
 DEL-P02 already reads unproved in the reference verifier. A test builds it locally. DEL-P01 does not. The reference verifier reports it as a hop sequence error today. Building it needs a verifier change.
 
-RT-P01 belongs in a runtime profile and not in this static profile. The static checks may all be proved. Execution still blocks. A harness exit code or an agent summary is not evidence of either outcome.
+## Runtime enforcement vectors (draft)
+
+The outage case was proposed as RT-P01. It is now built as RT-001 in a separate runtime profile. It is not part of the static chain profile. The expectations live in `src/adae_conformance/runtime_enforcement_v0_checks.json`.
+
+| Id | Case | First blocking check | Outcome | Executed |
+|---|---|---|---|---|
+| RT-001 | Replay coordinator unavailable during a run | runtime_enforcement | unproved | no |
+| RT-002 | Replay coordinator rejects a second claim | runtime_enforcement | false | no |
+| RT-003 | Replay coordinator grants the claim | none | all proved | once |
+
+The checks run in order. receipt_verification then runtime_enforcement then effect. A check after the first blocking check reads not_evaluated.
+
+Before this change the gateway recorded one reason code for both an outage and a rejection. Both read distributed_replay_claim_rejected. The gateway now records replay_coordinator_unavailable when the coordinator gives no decision. It still fails closed. No effect runs in either case.
+
+The test `tests/test_runtime_enforcement_expectations.py` drives the gateway with each coordinator behavior. It derives each outcome from the reason code the gateway records. It never derives it from the injected fault. An unmapped reason code is a harness error and never a pass.
+
+Limits. The outage is simulated in process. No network fault is injected. Only the replay coordinator is covered. Other enforcement dependencies are out of scope for now.
 
 ## Limits
 

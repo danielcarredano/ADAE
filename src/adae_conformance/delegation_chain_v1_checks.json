@@ -255,17 +255,7 @@
       "first_blocking_check": "authority_path",
       "outcome": "unproved",
       "missing_input": "trusted root key for the signer key id"
-    },
-    {
-      "id": "RT-P01",
-      "status": "proposed",
-      "scope": "runtime profile and not this static profile",
-      "title": "Enforcement path unavailable during a run",
-      "valid": false,
-      "first_blocking_check": "runtime_enforcement",
-      "outcome": "unproved",
-      "missing_input": "decision from the enforcement point",
-      "note": "Static chain checks may all be proved. Execution still blocks. A harness exit code or an agent summary is not evidence of either outcome."
     }
-  ]
+  ],
+  "runtime_profile": "The outage case once proposed here as RT-P01 is built as RT-001 in adae.runtime-enforcement.v0. See runtime_enforcement_v0_checks.json."
 }
