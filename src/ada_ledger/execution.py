@@ -162,7 +162,9 @@ class CloudOperationReferenceExecutor:
 
 def _is_enforcement_unavailable(exc: BaseException) -> bool:
     """Return True when an enforcement dependency gave no decision at all."""
-    from .cloudflare_trust import CloudflareTrustUnavailable  # local import avoids a cycle
+    from .cloudflare_trust import (
+        CloudflareTrustUnavailable,  # local import avoids a cycle
+    )
 
     return isinstance(exc, (EnforcementUnavailable, CloudflareTrustUnavailable, ConnectionError, TimeoutError))
 

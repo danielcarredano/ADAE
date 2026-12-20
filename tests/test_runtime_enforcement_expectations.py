@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from ada_ledger.cloudflare_trust import CloudflareTrustReplayDetected, CloudflareTrustUnavailable
+from ada_ledger.cloudflare_trust import (
+    CloudflareTrustReplayDetected,
+    CloudflareTrustUnavailable,
+)
 from ada_ledger.demo import EnterpriseDemo
 from ada_ledger.execution import EnforcementUnavailable
 
@@ -146,8 +149,9 @@ async def test_rt_003_grant_reads_all_proved_and_executes_once():
 
 def test_unmapped_reason_code_is_a_harness_error_and_never_a_pass():
     class _Fake:
-        status = "failed"
-        result = {"reason_code": "something_new"}
+        def __init__(self) -> None:
+            self.status = "failed"
+            self.result = {"reason_code": "something_new"}
 
     with pytest.raises(AssertionError, match="harness error"):
         _derive(_Fake(), 0)
