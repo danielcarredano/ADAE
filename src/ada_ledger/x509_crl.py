@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +12,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
+
+try:  # POSIX only. The package must still import on Windows.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on Windows
+    fcntl = None  # type: ignore[assignment]
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -136,6 +140,10 @@ class FileX509CrlStateStore:
             ) from exc
         try:
             self._validate_private_file(descriptor, "state lock")
+            if fcntl is None:
+                raise X509CrlValidationError(
+                    "CRL state lock requires POSIX file locking"
+                )
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             yield
         except X509CrlValidationError:
@@ -144,7 +152,8 @@ class FileX509CrlStateStore:
             raise X509CrlValidationError("CRL state lock operation failed") from exc
         finally:
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
+                if fcntl is not None:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
             finally:
                 os.close(descriptor)
 
