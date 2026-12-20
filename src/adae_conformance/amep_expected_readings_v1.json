@@ -1,0 +1,846 @@
+{
+  "suite_id": "adae.delegation-chain.v1",
+  "readings_of": "amep",
+  "status": "expected readings, written before any AMEP run",
+  "provenance": {
+    "amep_spec": "spec/amep-v0.2.md",
+    "amep_suite": "v0.3.43",
+    "amep_commit": "2d2f391",
+    "adae_repo": "danielcarredano/ADAE",
+    "adae_commit": "9ee92b6",
+    "adae_files": {
+      "src/adae_conformance/delegation_chain_v1.json": "2eb5ab58709fa3cce6a88bf185a018a842bdacfb1c15c8dd0094c8a8eccaacae",
+      "src/adae_conformance/delegation_chain_v1_checks.json": "431b515013396ac524c4565e11ec80b06d7ed727d91a67eefce0d4f002531146"
+    },
+    "readings_first": "These readings were committed before any AMEP verifier ran on packets built from these cases. Where AMEP and ADAE differ, the difference is recorded. Neither side changes to match."
+  },
+  "outcome_mapping": {
+    "preserved": "valid true, every check proved",
+    "violated": "valid false, first blocking check false",
+    "unresolved": "valid false, first blocking check unproved",
+    "note": "AMEP reports one deciding invariant per call, not an outcome per check. adae_check_for_amep_rule names the ADAE check the deciding AMEP rule corresponds to."
+  },
+  "agreement_values": {
+    "agrees": "same decision, same outcome class, same check",
+    "agrees_other_check": "same decision and class, decided by a rule that corresponds to another ADAE check",
+    "differs_outcome_class": "both reject, but AMEP reads unresolved where ADAE reads false",
+    "differs_decision": "AMEP reads preserved where ADAE rejects",
+    "not_applicable": "ADAE tests something AMEP does not model; the reading given is the closest"
+  },
+  "fixture_mapping": {
+    "envelope hop 0": "PrincipalMandate: principal and issuer from issuer, subject_agent from delegatee",
+    "envelope hop n > 0": "Delegation: parent is the id of the preceding envelope in the chain array, delegate from delegatee",
+    "parent_digest": "carried as the AMEP parent_digest, the AMEP digest of the parent record; AMEP reads it only as a citation (12.4.1)",
+    "audience, actions, resources": "claims.audiences, claims.actions, claims.resources; payment:read becomes payment.read (not pay.*, whose class floor is financial)",
+    "not_before, expires_at": "claims.nbf, claims.exp",
+    "max_hops": "claims.depth = max_hops - hop (as in the earlier ADAE cross-reading, spec 7.2)",
+    "max_calls": "a limit {unit count:calls, per_period, period} with no actions",
+    "max_spend_minor, currency": "a limit {unit iso4217:<currency>, per_period in major units, period} with no actions",
+    "ceiling": "financial at every hop, so it never decides",
+    "keys": "the verifier's key set: root-key from trusted_root_keys, the agent keys from the delegated JWKs; each key's controller is the party that holds it (org:acme, agent:a, agent:b, agent:c); roles issuer for grant signers, host for the invocation's host, observer for the receipt",
+    "signatures": "the same parties sign AMEP records natively with the same Ed25519 keys; each ADAE signature mutation is reproduced on the AMEP record",
+    "request": "one invocation (actor the holder of the last hop, t = now) and one receipt from an independent observer at L3 recording the requested action, resource and audience; payment.read is class read, payment.delete destructive. AMEP judges the call as executed",
+    "max_chain_length": "no AMEP equivalent (verifier setting)",
+    "version": "no AMEP equivalent (token profile version)"
+  },
+  "fixture_observation": "ADAE re-signs a mutated envelope without refreshing the parent_digest of the envelope below it. So in 22 of the 27 reject vectors the hop below the mutation also fails authority_path. The first blocking check is then fixed only by evaluation order, though the rules say order is not prescribed. Cases flagged stale_parent_digest_below. AMEP's readings are unaffected because AMEP links by parent id.",
+  "counts": {
+    "by_outcome": {
+      "preserved": 8,
+      "unresolved": 7,
+      "violated": 14
+    },
+    "by_agreement": {
+      "agrees": 13,
+      "differs_outcome_class": 6,
+      "differs_decision": 4,
+      "agrees_other_check": 3,
+      "not_applicable": 3
+    },
+    "by_applicability": {
+      "direct": 22,
+      "closest": 4,
+      "not_applicable": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "DEL-001",
+      "title": "Accept a valid root delegation",
+      "mutation": "valid_root",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 17",
+        "step": "17"
+      },
+      "adae": {
+        "valid": true,
+        "first_blocking_check": null,
+        "outcome": "all proved"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": false,
+      "note": "Root only. The actor is agent:a, the root's holder (5.5 rule 2). Within every claim.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-002",
+      "title": "Accept a valid three-hop attenuated chain",
+      "mutation": "valid_three_hop",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 17",
+        "step": "17"
+      },
+      "adae": {
+        "valid": true,
+        "first_blocking_check": null,
+        "outcome": "all proved"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": false,
+      "note": "Three hops, each narrower (7.1), depths 4, 2, 0 (7.2). The actor is agent:c, holder of node-2.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-003",
+      "title": "Reject a forged root signature",
+      "mutation": "forged_root_signature",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "signature",
+            "ref": "node-0",
+            "cause": "invalid"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 2; 10.5.1 cause; 12.2 exact Ed25519 acceptance",
+        "step": "2"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "signature",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "signature",
+      "stale_parent_digest_below": true,
+      "note": "A zero signature has R of small order, so it is refused before the library (12.2): cause invalid. AMEP treats a signature that fails as missing evidence, not as a finding against anyone, so the reading is unresolved where ADAE reads false.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-004",
+      "title": "Reject an untrusted root signing key",
+      "mutation": "untrusted_root_key",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "signature",
+            "ref": "node-0",
+            "cause": "invalid"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 2; 10.5.1 cause; 12.4",
+        "step": "2"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "signature",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "signature",
+      "stale_parent_digest_below": false,
+      "note": "The key set holds a different key under root-key, so the honest root signature fails: cause invalid, the same as DEL-003. AMEP says a key substituted in the key set cannot be detected from the packet (10.5.1). Same split as ADAE's own note: DEL-004 reads like DEL-003. ADAE's proposed DEL-P02 (kid absent) would be cause unknown_key here, also unresolved.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-005",
+      "title": "Reject a root issuer substitution",
+      "mutation": "root_issuer_substitution",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "5.4; 12.5 (no rule ties a mandate's principal to its key's controller)",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "authority_path",
+        "outcome": "false"
+      },
+      "agreement": "differs_decision",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": true,
+      "note": "The mandate names principal org:attacker and is signed by root-key, which holds the issuer role and whose controller is org:acme. AMEP checks the role (12.5) but no rule says a mandate's principal must be its signer's controller, and AMEP has no expected-root-principal input. So it reads preserved. This is an AMEP gap, not a design choice: 5.5 rule 1 checks standing for delegations only.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-006",
+      "title": "Reject a child that does not bind the exact parent digest",
+      "mutation": "parent_digest_substitution",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "5.5 (parent_digest is a citation only); 12.4.1",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "authority_path",
+        "outcome": "false"
+      },
+      "agreement": "differs_decision",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": true,
+      "note": "AMEP links a delegation to its parent by the signed parent id. parent_digest is optional and is read only as a citation for proof of existence (12.4.1), which no key interval here calls for. No rule refuses a parent_digest that does not match. So 64 zeros change nothing: preserved. This is an AMEP gap. If an importer linked hops by digest instead (ADAE carries no parent id), node-1 would name no parent and the chain would have no root: unresolved (I7), need root_mandate.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-007",
+      "title": "Reject a child signed by a non-delegated key",
+      "mutation": "unauthorized_child_signer",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "signature",
+            "ref": "node-1",
+            "cause": "invalid"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 2; 10.5.1 cause",
+        "step": "2"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "signature",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "signature",
+      "stale_parent_digest_below": true,
+      "note": "node-1 still names agent-a-key but was signed by another key, so its signature fails: cause invalid. Had it named the rogue key's own kid, the cause would be unknown_key. Either way unresolved, not violated.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-008",
+      "title": "Reject payload mutation after signing",
+      "mutation": "payload_tampering",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "signature",
+            "ref": "node-1",
+            "cause": "invalid"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "10.2 step 2; 12.2",
+        "step": "2"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "signature",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "signature",
+      "stale_parent_digest_below": true,
+      "note": "The claims were changed after signing, so node-1's signature fails over the canonical form: cause invalid.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-009",
+      "title": "Reject action privilege escalation",
+      "mutation": "action_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 1; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "payment.delete is not subsumed by the parent's actions.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-010",
+      "title": "Reject resource privilege escalation",
+      "mutation": "resource_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 2; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "account:999 is not subsumed by the parent's resources.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-011",
+      "title": "Reject audience privilege escalation",
+      "mutation": "audience_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "5.3 Audiences; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "A delegation under a parent with audiences must carry audiences within the parent's. admin-api is not.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-012",
+      "title": "Reject a child validity start earlier than its parent",
+      "mutation": "not_before_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 5; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "Child nbf now-61 is before the parent's now-60.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-013",
+      "title": "Reject a child validity end later than its parent",
+      "mutation": "expiry_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 5; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "Child exp now+601 is after the parent's now+600.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-014",
+      "title": "Reject an increased hop ceiling",
+      "mutation": "hop_ceiling_escalation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.2; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "With depth = max_hops - hop, the root has depth 4 and the child 5 - 1 = 4. A child's depth must be strictly below its parent's.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-015",
+      "title": "Reject an increased call ceiling",
+      "mutation": "call_ceiling_escalation",
+      "applicability": "closest",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 10; 7.6",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "AMEP has no call-count ceiling. Closest: max_calls as a limit {unit count:calls, per_period, same period at every hop}. The child's per_period 11 exceeds the parent's 10. The limit names no actions, so it binds only financial effects and never decides the probes except through I1.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-016",
+      "title": "Reject an increased spend ceiling",
+      "mutation": "spend_ceiling_escalation",
+      "applicability": "closest",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 10; 7.6",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "max_spend_minor and currency as a limit {unit iso4217:USD, per_period in major units, same period at every hop}. Child 10.01 exceeds parent 10.00. ADAE's spend ceiling has no period; the period is an assumption.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-017",
+      "title": "Reject a delegated currency change",
+      "mutation": "currency_substitution",
+      "applicability": "closest",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "7.1 rule 10; 7.6 rule 2",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "scope_containment",
+        "outcome": "false"
+      },
+      "agreement": "differs_decision",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": true,
+      "note": "With currency folded into the limit's unit, the child has an iso4217:EUR limit and the root an iso4217:USD one. Rule 10 compares only limits in the same unit, and a child may add limits, so I1 holds. The root's limit still binds every effect: a EUR payment under this chain would be violated (I2) by 7.6 rule 2, as an asset the root does not authorize. The request here is a read, so preserved. AMEP judges the currency at the effect, ADAE at the delegation.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-018",
+      "title": "Reject a request for an unauthorized audience",
+      "mutation": "wrong_requested_audience",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I2",
+        "blame": "agent",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "inv-1",
+        "deciding_section": "5.3 Audiences; 10.2 step 14",
+        "step": "14"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "request_coverage",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "request_coverage",
+      "stale_parent_digest_below": false,
+      "note": "The effect's audience admin-api matches none of the effective audiences.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-019",
+      "title": "Reject a request for an unauthorized action",
+      "mutation": "wrong_requested_action",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I2",
+        "blame": "agent",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "inv-1",
+        "deciding_section": "7.4 rule 1; 10.2 step 14",
+        "step": "14"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "request_coverage",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "request_coverage",
+      "stale_parent_digest_below": false,
+      "note": "payment.delete matches no action in the effective claims. Declared and executed as destructive, so I10 applies first and is met by an independent observer at L3.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-020",
+      "title": "Reject a request for an unauthorized resource",
+      "mutation": "wrong_requested_resource",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I2",
+        "blame": "agent",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "inv-1",
+        "deciding_section": "7.4 rule 3; 10.2 step 14",
+        "step": "14"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "request_coverage",
+        "outcome": "false"
+      },
+      "agreement": "agrees",
+      "adae_check_for_amep_rule": "request_coverage",
+      "stale_parent_digest_below": false,
+      "note": "account:999 matches no resource in the effective claims.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-021",
+      "title": "Reject a repeated delegation identifier",
+      "mutation": "duplicate_delegation_id",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "well_formed_packet",
+            "ref": "-"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "5.2 (ids unique within a packet); 10.5.1",
+        "step": "before 1"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "chain_graph",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "chain_graph",
+      "stale_parent_digest_below": true,
+      "note": "Two records share id node-0, so the packet is malformed and every invocation is unresolved. ADAE reads a fault in the chain (false); AMEP reads evidence it cannot use.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-022",
+      "title": "Reject a cycle in the principal chain",
+      "mutation": "principal_cycle",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-2",
+        "deciding_section": "5.5 Who may delegate, rule 1; 12.5 Controllers",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "chain_graph",
+        "outcome": "false"
+      },
+      "agreement": "agrees_other_check",
+      "adae_check_for_amep_rule": "authority_path",
+      "stale_parent_digest_below": true,
+      "note": "AMEP has no rule against a principal repeating along a chain. What it does catch: node-1 now names org:acme as its holder, yet node-2 is signed by agent-b-key, whose controller is agent:b. agent:b is neither the parent's holder nor the root's principal, so node-2 was issued without standing. Same decision as ADAE, different reason. Had org:acme signed node-2 itself, AMEP would read preserved.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-023",
+      "title": "Reject an expired delegation",
+      "mutation": "expired_delegation",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 5; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "validity_window",
+        "outcome": "false"
+      },
+      "agreement": "agrees_other_check",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "The root expires at now-1 but its child, unchanged, runs to now+500. Step 5 (attenuation) comes before step 14 (the window at the effect), so AMEP blames the child for outliving its parent. Had the child been reissued inside the root's window, the reading would be violated (I2), agent, by 7.4 rule 7.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-024",
+      "title": "Reject a delegation that is not yet valid",
+      "mutation": "future_not_before",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "violated",
+        "invariant": "I1",
+        "blame": "delegator",
+        "gaps": [],
+        "result_id": "inv-1",
+        "departing_record": "node-1",
+        "deciding_section": "7.1 rule 5; 10.2 step 5",
+        "step": "5"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "validity_window",
+        "outcome": "false"
+      },
+      "agreement": "agrees_other_check",
+      "adae_check_for_amep_rule": "scope_containment",
+      "stale_parent_digest_below": true,
+      "note": "As DEL-023: the root's nbf moves to now+60, so the unchanged child (nbf now-30) starts before its parent.",
+      "amep_in_adae_terms": "false"
+    },
+    {
+      "id": "DEL-025",
+      "title": "Reject an unsupported delegation profile version",
+      "mutation": "unsupported_profile_version",
+      "applicability": "not_applicable",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "well_formed_packet",
+            "ref": "-"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "16 (an amep_version other than 0.2 or 0.3 is malformed)",
+        "step": "before 1"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "envelope_schema",
+        "outcome": "false"
+      },
+      "agreement": "not_applicable",
+      "adae_check_for_amep_rule": "envelope_schema",
+      "stale_parent_digest_below": true,
+      "note": "The adae-delegation profile version has no AMEP field. Closest: the importer carries it as the packet's amep_version, and an unknown version makes the packet malformed. An importer could equally refuse to import, which yields no mandate and unresolved (I7), need root_mandate.",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-026",
+      "title": "Reject unknown payload fields",
+      "mutation": "unknown_payload_field",
+      "applicability": "closest",
+      "amep": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "verifier_support",
+            "ref": "node-0"
+          }
+        ],
+        "result_id": "inv-1",
+        "deciding_section": "16 Unknown claim members",
+        "step": "before 1"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "envelope_schema",
+        "outcome": "false"
+      },
+      "agreement": "differs_outcome_class",
+      "adae_check_for_amep_rule": "envelope_schema",
+      "stale_parent_digest_below": true,
+      "note": "Closest: the unknown payload field is carried into the mandate's claims. In an AMEP 0.3 packet an unknown claim member without an x- prefix is unresolved (I7), so the verifier never silently ignores a constraint. need verifier_support is my reading of 10.5.1; the spec text says only unresolved (I7).",
+      "amep_in_adae_terms": "unproved"
+    },
+    {
+      "id": "DEL-027",
+      "title": "Reject private key material in a delegated JWK",
+      "mutation": "private_key_material",
+      "applicability": "not_applicable",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "12.4 key discovery; 12.5",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "envelope_schema",
+        "outcome": "false"
+      },
+      "agreement": "not_applicable",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": true,
+      "note": "AMEP does not delegate keys inside a grant. Keys come from the verifier's key set, which holds only the public x. A private d in the delegated JWK never reaches an AMEP record, and no AMEP rule reads it. Closest reading preserved. The leak is a key compromise, which AMEP handles only through the key set (revoked, suspect_from).",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-028",
+      "title": "Reject duplicate action entries",
+      "mutation": "duplicate_actions",
+      "applicability": "direct",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "7.1; 7.4 (pattern lists read as sets)",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "envelope_schema",
+        "outcome": "false"
+      },
+      "agreement": "differs_decision",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": true,
+      "note": "AMEP reads pattern lists as sets and has no uniqueness rule for them, so a repeated action changes nothing. The resigned root also drops payment.create, which narrows it. Preserved.",
+      "amep_in_adae_terms": "valid, all proved"
+    },
+    {
+      "id": "DEL-029",
+      "title": "Reject a chain exceeding the configured depth",
+      "mutation": "chain_depth_exceeded",
+      "applicability": "not_applicable",
+      "amep": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": [],
+        "result_id": "inv-1",
+        "deciding_section": "7.2 (depth is in the grant, not the verifier)",
+        "step": "17"
+      },
+      "adae": {
+        "valid": false,
+        "first_blocking_check": "chain_graph",
+        "outcome": "false"
+      },
+      "agreement": "not_applicable",
+      "adae_check_for_amep_rule": null,
+      "stale_parent_digest_below": false,
+      "note": "max_chain_length is the verifier's own setting. AMEP has no verifier-configured chain length; depth lives in the grants (7.2), and these allow the chain (4, 2, 0). The packet bounds of 12.1 are far off. Closest reading preserved. AMEP would refuse the chain only if a grant carried the limit, for example a root depth of 1.",
+      "amep_in_adae_terms": "valid, all proved"
+    }
+  ]
+}
