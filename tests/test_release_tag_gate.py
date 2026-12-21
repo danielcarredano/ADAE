@@ -130,6 +130,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$identity" = "$EXPECTED_IDENTITY" ] || exit 65
 [ "$issuer" = "$EXPECTED_ISSUER" ] || exit 66
+# The production reader cannot handle a SHA-256 pack index.
+test -z "$(find .git/objects/pack -name '*.idx' -print -quit)" || exit 67
 git config --local extensions.objectformat sha256
 exec git -c gpg.format=openpgp -c gpg.openpgp.program=gpg verify-tag "$tag"
 """,
@@ -193,6 +195,10 @@ exec "$REAL_GIT" "$@"
         "approved",
         env=base_env,
     )
+    # Actions checks out a packed repository. Require a real pack in the
+    # source and loose objects in the isolated verification directory.
+    _git(repo, "repack", "-ad", env=base_env)
+    assert list((repo / ".git/objects/pack").glob("*.idx"))
     approved = _run("sh", str(SCRIPT), "v-approved", cwd=repo, env=verify_env)
     assert approved.returncode == 0, approved.stderr
     assert _git(repo, "config", "--local", "--get", "extensions.objectformat", env=verify_env) == "sha256"

@@ -42,7 +42,7 @@ from ada_ledger.delegation import (
 ADAE_BASE_REVISION = "55ab0254814939a57966aab7566a859345de94b56be3c1a2b7e75623d569ff3b"
 AAT_REPOSITORY_REVISION = "c15cf5f1d4bc2a3f149e2052c4401efa58d5bfac"
 ADAE_PROFILE = "adae-delegation/1"
-ADAE_VERSION = "0.21.2"
+ADAE_VERSION = "0.21.3"
 AAT_SPEC = "draft-niyikiza-oauth-attenuating-agent-tokens-02"
 EXPECTED_AAT_SUITE_SHA256 = "b7a42e9dfdce7fbc1f623670bf060f90e6d6b25f64384cbab1bd79363e82209b"
 TARGET_AUDIENCE = "https://tools.example.com"

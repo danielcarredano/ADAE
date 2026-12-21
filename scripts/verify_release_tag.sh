@@ -19,71 +19,53 @@ case "$tag" in
 esac
 tag_ref="refs/tags/$tag"
 git check-ref-format "$tag_ref"
+tag_oid=$(git rev-parse --verify "$tag_ref")
 
-if [ "$(git cat-file -t "$tag_ref")" != "tag" ]; then
+if [ "$(git cat-file -t "$tag_oid")" != "tag" ]; then
   echo "ERROR: release tags must be annotated signed tag objects" >&2
   exit 1
 fi
-tag_target_type="$(git cat-file -p "$tag_ref" | awk '$1 == "type" && !found { print $2; found = 1 }')"
+tag_target_type="$(git cat-file -p "$tag_oid" | awk '$1 == "type" && !found { print $2; found = 1 }')"
 if [ "$tag_target_type" != "commit" ]; then
   echo "ERROR: release tag must point directly to a commit" >&2
   exit 1
 fi
 
-tag_commit="$(git rev-parse --verify "$tag_ref^{commit}")"
+tag_commit="$(git rev-parse --verify "$tag_oid^{commit}")"
 head_commit="$(git rev-parse --verify 'HEAD^{commit}')"
 if [ "$tag_commit" != "$head_commit" ]; then
   echo "ERROR: release tag does not point to the checked-out commit" >&2
   exit 1
 fi
 
-# gitsign v0.18.1 uses go-git v5.19.x. Compile it with the sha256 build tag
-# (32-byte object IDs), then temporarily hide the objectformat extension from
-# go-git's v5 extension validator. Restore the exact local config value on exit.
-object_format="$(git config --local --get extensions.objectformat || true)"
-if [ "$object_format" != "sha256" ]; then
-  echo "ERROR: release verification requires a SHA-256 Git repository" >&2
-  exit 1
-fi
-restore_object_format() {
-  status=$?
-  trap - EXIT HUP INT TERM
-  if ! git config --local extensions.objectformat "$object_format"; then
-    echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
-    exit 1
-  fi
-  exit "$status"
-}
-# An EXIT trap alone does not run when a POSIX sh is killed by a signal.
-# Restore on HUP, INT and TERM too, then exit with the conventional 128+N.
-restore_object_format_on_signal() {
-  trap - EXIT HUP INT TERM
-  if ! git config --local extensions.objectformat "$object_format"; then
-    echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
-  fi
-  exit "$1"
-}
-trap restore_object_format EXIT
-trap 'restore_object_format_on_signal 129' HUP
-trap 'restore_object_format_on_signal 130' INT
-trap 'restore_object_format_on_signal 143' TERM
-git config --local --unset extensions.objectformat
-
-# gitsign validates the signature, Fulcio chain, transparency proof, identity,
-# and OIDC issuer. Git's generic verify-tag command does not enforce these claims.
-gitsign verify-tag \
-  --certificate-identity "$identity" \
-  --certificate-oidc-issuer "$issuer" \
-  "$tag"
-
-# Restore SHA-256 repository configuration before the network fetch. The
-# fetch below is the authoritative freshness check and runs after signature
-# verification, immediately before the tag/main comparison.
-if ! git config --local extensions.objectformat "$object_format"; then
-  echo "ERROR: failed to restore extensions.objectformat=sha256" >&2
-  exit 1
-fi
-trap - EXIT HUP INT TERM
+# The pinned go-git reader cannot parse SHA-256 pack indexes. Let native Git
+# read the objects, then verify the identical loose objects in a private repo.
+# Never change the checkout's object format or its pack files.
+test "$(git rev-parse --show-object-format)" = sha256
+verify_dir=$(mktemp -d)
+trap 'rm -rf -- "$verify_dir"' EXIT
+trap 'exit 1' HUP INT TERM
+git init -q --object-format=sha256 "$verify_dir"
+for kind in commit tag; do
+  case "$kind" in
+    commit) oid=$tag_commit ;;
+    tag) oid=$tag_oid ;;
+  esac
+  git cat-file "$kind" "$oid" > "$verify_dir/object"
+  copied=$(git -C "$verify_dir" hash-object -t "$kind" -w --stdin < "$verify_dir/object")
+  test "$copied" = "$oid"
+done
+(
+  cd "$verify_dir"
+  git update-ref "$tag_ref" "$tag_oid"
+  # The SHA-256 build of gitsign still uses go-git's v5 extension validator.
+  git config --local --unset extensions.objectformat
+  gitsign verify-tag \
+    --certificate-identity "$identity" \
+    --certificate-oidc-issuer "$issuer" \
+    "$tag"
+)
+test "$(git rev-parse --verify "$tag_ref")" = "$tag_oid"
 
 if ! git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main; then
   echo "ERROR: could not refresh origin/main after signature verification" >&2
