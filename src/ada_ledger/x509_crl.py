@@ -13,9 +13,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
-try:  # POSIX only. The package must still import on Windows.
+try:
     import fcntl
-except ImportError:  # pragma: no cover - exercised on Windows
+except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
 
 from cryptography import x509
@@ -70,6 +70,8 @@ class FileX509CrlStateStore:
         required_owner_uid: int | None = None,
         maximum_bytes: int = 256 * 1024,
     ) -> None:
+        if fcntl is None:
+            raise X509CrlValidationError("CRL state lock requires POSIX file locking")
         self.path = Path(path).expanduser().absolute()
         if not self.path.name or self.path.name in {".", ".."}:
             raise ValueError("CRL state path must name a file")
@@ -140,10 +142,6 @@ class FileX509CrlStateStore:
             ) from exc
         try:
             self._validate_private_file(descriptor, "state lock")
-            if fcntl is None:
-                raise X509CrlValidationError(
-                    "CRL state lock requires POSIX file locking"
-                )
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             yield
         except X509CrlValidationError:
@@ -152,8 +150,7 @@ class FileX509CrlStateStore:
             raise X509CrlValidationError("CRL state lock operation failed") from exc
         finally:
             try:
-                if fcntl is not None:
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
             finally:
                 os.close(descriptor)
 
