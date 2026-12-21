@@ -33,7 +33,9 @@ def test_sdist_manifest(tmp_path, case):
             data = b"edited" if case == "changed" else b"tracked"
             entry.size = len(data)
             tar.addfile(entry, io.BytesIO(data))
-    result = subprocess.run([sys.executable, CHECK, archive], cwd=tmp_path, capture_output=True)
+    result = subprocess.run(
+        [sys.executable, CHECK, archive], cwd=tmp_path, capture_output=True, check=False
+    )
     if case == "clean":
         assert result.returncode == 0, result.stderr
     else:
