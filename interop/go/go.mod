@@ -1,6 +1,6 @@
 module github.com/danielcarredano/ADAE/interop/go
 
-go 1.26.0
+go 1.26.12
 
 require github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
 

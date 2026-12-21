@@ -17,6 +17,46 @@ ADAE is **alpha** software. It has not had an independent security audit. Do not
 
 Before 1.0, a security fix may change a public API or a wire format when that is the safest fix. The release notes will say so.
 
+## Source corrections for v0.21.0 and v0.21.1
+
+The original source tags pin `golang.org/x/net v0.60.0` in `interop/go`.
+[GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) affects that HTTP/2
+dependency. Use a maintained, patched Go toolchain and rebuild Go executables
+with `x/net` v0.64.0 or newer. The Go module is separate from the Python wheel.
+The historical PostgreSQL recovery script also needs the extraction fix on
+Python builds without tar extraction filters, including Python 3.11.2.
+
+Prefer the corrected source on `main`. If you must maintain one of those two
+versions, use this [source patch](docs/security/backports/adae-0.21-go-pitr.patch)
+on a clean checkout. Verify the original release first. The original signatures
+cover the original bytes only. This backport changes the module and checksums,
+the restore helper and its tests. It does not replace a signed release.
+
+From a trusted checkout of the corrected branch, with a fresh Python virtual
+environment and Go 1.26.12 installed, run the following for either tag.
+
+```sh
+set -eu
+tag=v0.21.1  # or v0.21.0
+patch="$PWD/docs/security/backports/adae-0.21-go-pitr.patch"
+echo "88c334a8be9c1829765be7c6146523bfb94ecf71617213e0406bc2d46887f736  $patch" | sha256sum -c -
+git worktree add --detach "../adae-$tag" "refs/tags/$tag"
+cd "../adae-$tag"
+git apply --check "$patch"
+git apply "$patch"
+python -m pip install -e '.[test]' 'PyYAML>=6,<7'
+python -m pytest -q tests/test_postgres_pitr_bundle.py tests/test_postgres_pitr_archive.py
+cd interop/go
+go mod verify
+go test ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -test ./...
+go build ./cmd/adae-verify
+go build ./cmd/adae-spire-cross-layer
+```
+
+Replace deployed binaries through your normal deployment process. Check a
+restore in an isolated environment before relying on a backup.
+
 ## Reporting a vulnerability
 
 **Please do not open a public issue, discussion, or pull request for a security problem.**
