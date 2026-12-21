@@ -22,6 +22,7 @@ jobs:
       tag_object: ${{ steps.verify.outputs.tag_object }}
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Match Git object format to the repository
         run: git config --global init.defaultObjectFormat sha256
@@ -52,6 +53,20 @@ jobs:
           sh scripts/verify_release_tag.sh "$GITHUB_REF_NAME"
           echo "tag_object=$(git rev-parse --verify "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
 
+      - name: Require green main push workflows on the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          for workflow in ci.yml codeql.yml conformance.yml; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$sha&branch=main&event=push&per_page=1" |
+              jq -e --arg sha "$sha" '.workflow_runs[0] |
+                .head_sha == $sha and .head_branch == "main" and .event == "push" and
+                .status == "completed" and .conclusion == "success"' ||
+              { echo "::error::$workflow has no successful latest main push run for $sha"; exit 1; }
+          done
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -81,6 +96,7 @@ jobs:
       - name: Build sdist and wheel
         run: |
           python -m build --no-isolation --sdist --wheel --outdir dist .
+          python scripts/check_sdist.py dist/*.tar.gz
           python -m twine check --strict dist/*
 
       - name: Generate CycloneDX SBOM for the built wheel

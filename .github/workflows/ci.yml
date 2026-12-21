@@ -257,7 +257,9 @@ jobs:
         run: adae-redteam --bootstrap --report build/conformance/adae-021-redteam-report.json
 
       - name: Build wheel and source distribution
-        run: python -m build --no-isolation --wheel --sdist --outdir build/dist
+        run: |
+          python -m build --no-isolation --wheel --sdist --outdir build/dist
+          python scripts/check_sdist.py build/dist/*.tar.gz
 
       - name: Verify packaged migrations, schemas, CLIs and both conformance suites
         run: |

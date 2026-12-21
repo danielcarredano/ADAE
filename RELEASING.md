@@ -17,14 +17,14 @@ The workflow verifies the annotated tag against the current tip of `main` before
 
 ## Cut a release
 
-1. Verify that the target commit is on `main` and that CI, including `pip-audit`, passed.
-2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 alpha candidate, run:
+1. Verify that the target commit is on `main` and that the latest push runs for ADAE CI (including Windows and pip-audit), CodeQL and conformance all passed on that exact commit. Both CI and publication compare the source distribution against Git.
+2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 correction, run:
 
    ```bash
    set -e
    git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
-   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth git -c gpg.format=x509 -c gpg.x509.program=gitsign tag -s v0.21.2a1 origin/main -m "ADAE 0.21.2 alpha 1"
-   git push origin refs/tags/v0.21.2a1
+   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth git -c gpg.format=x509 -c gpg.x509.program=gitsign tag -s v0.21.2 origin/main -m "ADAE 0.21.2"
+   git push origin refs/tags/v0.21.2
    ```
 
    Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.

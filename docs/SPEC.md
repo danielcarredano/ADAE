@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Document version** | v0.21 draft (tracks the 0.21 release line; repository version 0.21.2a1) |
+| **Document version** | v0.21 draft (tracks the 0.21 release line; repository version 0.21.2) |
 | **Status** | Draft. Index and reading order for the normative profiles listed below. This file adds no new wire requirements. |
 | **Maturity** | Alpha reference implementation. ADAE has **not** had an independent third-party security audit or protocol review ([threat model R8](threat-model.md#7-residual-risks)). |
 | **Standards status** | ADAE is a project-specific protocol proposal. It is not an IETF standard or Working Group document, and it is not endorsed by SPIFFE/SPIRE, OpenID or NIST. |
