@@ -17,14 +17,16 @@ The workflow verifies the annotated tag against the current tip of `main` before
 
 ## Cut a release
 
+Version 0.21.2 was tagged but never published. Its signature is valid, but the pinned verifier could not read SHA-256 pack indexes on the runner. Version 0.21.3 uses native Git to copy the signed tag and target commit into an isolated repository, checks both object IDs, and verifies the original signature there. The original tag remains unchanged.
+
 1. Verify that the target commit is on `main` and that the latest push runs for ADAE CI (including Windows and pip-audit), CodeQL and conformance all passed on that exact commit. Both CI and publication compare the source distribution against Git.
-2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.2 correction, run:
+2. Confirm the tag matches the package version in `pyproject.toml`. For the 0.21.3 correction, run:
 
    ```bash
    set -e
    git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
-   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth git -c gpg.format=x509 -c gpg.x509.program=gitsign tag -s v0.21.2 origin/main -m "ADAE 0.21.2"
-   git push origin refs/tags/v0.21.2
+   GITSIGN_CONNECTOR_ID=https://github.com/login/oauth git -c gpg.format=x509 -c gpg.x509.program=gitsign tag -s v0.21.3 origin/main -m "ADAE 0.21.3"
+   git push origin refs/tags/v0.21.3
    ```
 
    Versions with an alpha, beta or release candidate suffix publish as GitHub prereleases without replacing the latest stable release. Publish a new version for corrections to an already signed release.
