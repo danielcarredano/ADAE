@@ -664,3 +664,36 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
+
+  windows-import:
+    runs-on: windows-latest
+    steps:
+      - name: Match Git object format to the repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install package and check native Windows behavior
+        run: |
+          python -m pip install .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $env:RUNNER_TEMP
+          @'
+          import sys
+          import unittest
+          from ada_ledger import delegation, x509_crl as crl
+
+          assert sys.platform == "win32"
+          assert crl.fcntl is None
+          with unittest.TestCase().assertRaisesRegex(crl.X509CrlValidationError, "POSIX"):
+              crl.FileX509CrlStateStore("state.json")
+          '@ | python -I -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          adae-conformance --help

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +12,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -66,6 +70,8 @@ class FileX509CrlStateStore:
         required_owner_uid: int | None = None,
         maximum_bytes: int = 256 * 1024,
     ) -> None:
+        if fcntl is None:
+            raise X509CrlValidationError("CRL state lock requires POSIX file locking")
         self.path = Path(path).expanduser().absolute()
         if not self.path.name or self.path.name in {".", ".."}:
             raise ValueError("CRL state path must name a file")
