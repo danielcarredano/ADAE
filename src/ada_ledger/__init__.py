@@ -60,6 +60,7 @@ from .evidence import (
 )
 from .execution import (
     CloudOperationReferenceExecutor,
+    EnforcementUnavailable,
     ExecutionDenied,
     ExecutionGateway,
     ExecutionOutcome,
@@ -232,6 +233,7 @@ __all__ = [
     "CrossLayerBindingError",
     "DelegationChainError",
     "Ed25519Signer",
+    "EnforcementUnavailable",
     "EvidenceVerificationError",
     "ExecutionDenied",
     "ExecutionGateway",

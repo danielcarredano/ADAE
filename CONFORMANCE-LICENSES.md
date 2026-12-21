@@ -10,6 +10,9 @@ The following files are made available under the Apache License, Version 2.0, re
 - `src/adae_conformance/spiffe_jwt_svid_v1.json`
 - `src/adae_conformance/delegation_chain_v1.py`
 - `src/adae_conformance/delegation_chain_v1.json`
+- `src/adae_conformance/delegation_chain_v1_checks.json` (draft per-check outcome expectations)
+- `docs/delegation-chain-check-outcomes.md`
+- `tests/test_delegation_check_expectations.py`
 - `src/adae_conformance/cross_layer_binding_v1.py`
 - `src/adae_conformance/cross_layer_binding_v1.json`
 - `src/adae_conformance/revocation_freshness_v1.py`

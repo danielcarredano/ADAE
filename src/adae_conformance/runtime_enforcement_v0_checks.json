@@ -1,0 +1,77 @@
+{
+  "suite_id": "adae.runtime-enforcement.v0",
+  "expectations_version": "0.1.0-draft",
+  "status": "draft",
+  "description": "Per-check outcome expectations for runtime enforcement at the execution gateway. Separate from the static delegation-chain profile. Additive and non-normative.",
+  "outcomes": {
+    "proved": "The check ran and its condition holds.",
+    "false": "The check ran on complete input and its condition does not hold.",
+    "unproved": "The check could not establish its condition because an input or observation is missing. The report names the missing input.",
+    "not_evaluated": "The check did not run because an earlier check blocked. It is not a second failure."
+  },
+  "rules": [
+    "valid is a boolean and is true only when every check is proved.",
+    "A reject vector names exactly one first_blocking_check and its outcome.",
+    "Checks before the first blocking check are proved. Checks after it are not_evaluated.",
+    "A check with no recorded outcome is a harness error and never a pass.",
+    "A harness exit code or an agent summary is not evidence of any outcome. The outcome comes from the gateway's recorded reason code."
+  ],
+  "checks": [
+    {
+      "name": "receipt_verification",
+      "condition": "The gateway re-reads the signed receipt context and it verifies for this principal and action."
+    },
+    {
+      "name": "runtime_enforcement",
+      "condition": "The replay coordinator returns a single-use claim for this action before any effect."
+    },
+    {
+      "name": "effect",
+      "condition": "The adapter runs exactly once under the claimed attempt."
+    }
+  ],
+  "cases": [
+    {
+      "id": "RT-001",
+      "formerly": "RT-P01",
+      "title": "Replay coordinator unavailable during a run",
+      "valid": false,
+      "executed": false,
+      "first_blocking_check": "runtime_enforcement",
+      "outcome": "unproved",
+      "missing_input": "claim decision from the replay coordinator",
+      "reason_code": "replay_coordinator_unavailable",
+      "checks": {
+        "receipt_verification": "proved",
+        "runtime_enforcement": "unproved",
+        "effect": "not_evaluated"
+      }
+    },
+    {
+      "id": "RT-002",
+      "title": "Replay coordinator rejects a second claim for the same action",
+      "valid": false,
+      "executed": false,
+      "first_blocking_check": "runtime_enforcement",
+      "outcome": "false",
+      "reason_code": "distributed_replay_claim_rejected",
+      "checks": {
+        "receipt_verification": "proved",
+        "runtime_enforcement": "false",
+        "effect": "not_evaluated"
+      }
+    },
+    {
+      "id": "RT-003",
+      "title": "Replay coordinator grants the claim",
+      "valid": true,
+      "executed": true,
+      "reason_code": null,
+      "checks": {
+        "receipt_verification": "proved",
+        "runtime_enforcement": "proved",
+        "effect": "proved"
+      }
+    }
+  ]
+}

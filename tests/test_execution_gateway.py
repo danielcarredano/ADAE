@@ -293,7 +293,7 @@ async def test_distributed_replay_guard_unavailable_fails_closed_before_adapter(
     )
 
     assert outcome.status == "failed"
-    assert outcome.result["reason_code"] == "distributed_replay_claim_rejected"
+    assert outcome.result["reason_code"] == "replay_coordinator_unavailable"
     assert demo.ledger.payment_executor.operation_count == 0
     assert demo.ledger.attempts[demo.payment_jti]["status"] == "failed"
 

@@ -14,6 +14,14 @@ from .canonical_json import sha256_json
 from .interop import VerifiedSpiffeJwtSvid, VerifiedSpiffeJwtSvidProvider
 
 
+class EnforcementUnavailable(RuntimeError):
+    """An enforcement dependency could not return a decision.
+
+    The gateway still fails closed. The distinct reason code lets evidence say
+    that the decision was missing rather than that it was a denial.
+    """
+
+
 class ExecutionDenied(RuntimeError):
     """Receipt verification, revocation, or execution policy denied an operation."""
 
@@ -150,6 +158,15 @@ class CloudOperationReferenceExecutor:
     @property
     def operation_count(self) -> int:
         return len(self._operations)
+
+
+def _is_enforcement_unavailable(exc: BaseException) -> bool:
+    """Return True when an enforcement dependency gave no decision at all."""
+    from .cloudflare_trust import (
+        CloudflareTrustUnavailable,  # local import avoids a cycle
+    )
+
+    return isinstance(exc, (EnforcementUnavailable, CloudflareTrustUnavailable, ConnectionError, TimeoutError))
 
 
 class ExecutionGateway:
@@ -386,14 +403,19 @@ class ExecutionGateway:
                     oauth_client_id=principal.client_id,
                     executor_id=self.executor_id,
                 )
-            except Exception:  # noqa: BLE001 - replay coordinator failure must fail closed before effects
-                result = {"status": "failed", "reason_code": "distributed_replay_claim_rejected"}
+            except Exception as exc:  # noqa: BLE001 - replay coordinator failure must fail closed before effects
+                reason_code = (
+                    "replay_coordinator_unavailable"
+                    if _is_enforcement_unavailable(exc)
+                    else "distributed_replay_claim_rejected"
+                )
+                result = {"status": "failed", "reason_code": reason_code}
                 completed = await self.ledger.complete_action_execution(
                     tenant_id=principal.tenant_id,
                     action_jti=action_jti,
                     status="failed",
                     result=result,
-                    failure_code="distributed_replay_claim_rejected",
+                    failure_code=reason_code,
                 )
                 return ExecutionOutcome(
                     status="failed",

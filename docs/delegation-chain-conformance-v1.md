@@ -61,6 +61,10 @@ The adapter factory must return an object with `evaluate(request)`, synchronous 
 
 Exit codes are 0 when all vectors match, 1 for one or more decision mismatches, and 2 for harness/adapter errors.
 
+## Per-check outcomes (draft)
+
+A draft maps each vector to a named check and outcome. See [delegation chain per-check outcomes](delegation-chain-check-outcomes.md). It does not change any decision in this profile.
+
 ## Coverage limits
 
 Passing this profile establishes only that the target matched these 29 static delegation-chain vectors. It does not validate:
