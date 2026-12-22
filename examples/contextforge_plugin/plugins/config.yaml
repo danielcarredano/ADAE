@@ -1,0 +1,35 @@
+# Sample ContextForge plugin config for the ADAE delegation plugin.
+# Test environments only. ADAE is alpha and has no independent audit.
+# Put examples/contextforge_plugin on PYTHONPATH so the kind below imports.
+# Replace every value under config with your own trust inputs.
+plugins:
+  - name: "AdaeDelegationGate"
+    kind: "adae_contextforge_plugin.AdaeDelegationPlugin"
+    description: "Blocks MCP tool calls that ADAE delegation evidence does not authorize"
+    version: "0.1.0"
+    author: "ADAE example"
+    hooks: ["tool_pre_invoke"]
+    tags: ["security", "authorization", "delegation"]
+    # enforce blocks on a violation. cpex 0.1.4 reads it as sequential.
+    mode: "enforce"
+    # A plugin error also blocks the call.
+    on_error: "fail"
+    # Run before other tool_pre_invoke plugins.
+    priority: 10
+    # Lets the plugin read the ADAE evidence headers from extensions.http.
+    capabilities: ["read_headers"]
+    config:
+      trusted_root_keys:
+        root-key:
+          kty: "OKP"
+          crv: "Ed25519"
+          kid: "root-key"
+          x: "REPLACE_WITH_BASE64URL_ED25519_PUBLIC_KEY"
+      root_issuer: "org:example"
+      audience: "adae://contextforge-gateway"
+      resource: "mcp://github"
+      tenant_id: "tenant-example"
+      require_argument_constraints: true
+      max_header_bytes: 32768
+
+plugin_dirs: []
