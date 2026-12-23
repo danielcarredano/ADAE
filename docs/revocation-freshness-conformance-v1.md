@@ -19,12 +19,12 @@ This profile uses ephemeral test keys and synthetic database-status records. It 
 - **Tests:** `tests/test_revocation_freshness_conformance.py`
 - **CI command:** `adae-conformance --profile revocation-freshness --verbose`
 
-The profile contains 35 vectors:
+The profile contains 38 vectors:
 
 | Area | Vectors | Coverage |
 |---|---:|---|
 | Signed acknowledgement | 22 | Valid positive control; EdDSA signature and trusted key; header and payload profile; exact tenant, consumer, event digest and epoch; freshness and clock skew; JTI, schema and compact-JWS validation |
-| Revocation watermark | 13 | Fresh non-empty and empty controls; lagging/ahead consumer; broken history; negative epochs; empty/malformed head digest; stale/future database check; timezone validation |
+| Revocation watermark | 16 | Fresh non-empty and empty controls; lagging/ahead consumer; broken history; negative epochs; empty/malformed head digest; stale/future database check; age boundary at max minus one, max and max plus one; timezone validation |
 
 Every acknowledgement probe generates a new Ed25519 private key and passes only its public JWK to the verifier. Expected decisions are held by the harness and are not sent to the target.
 
@@ -38,7 +38,7 @@ A conforming target must:
 4. Reject missing/unknown header or payload fields, malformed compact serialization, invalid signature size, and incompatible key metadata.
 5. Enforce acknowledgement issuance age and configured clock skew.
 6. Treat freshness as a trusted database-derived status, not caller-supplied authorization evidence.
-7. Reject incomplete, corrupt, inconsistent, lagging, ahead-of-head, stale or future-dated revocation status.
+7. Reject incomplete, corrupt, inconsistent, lagging, ahead-of-head, stale or future-dated revocation status. Freshness is the half-open interval `0 <= age < max`. A status-cache age equal to the maximum is stale. This aligns with section 3.5 of the individual Internet-Draft draft-ezell-wimse-delegation-interop-profile-01, which is not adopted by a working group.
 8. Require the acknowledged consumer epoch to equal the current durable head before treating the consumer state as fresh.
 
 The reference adapter calls ADAE's `verify_revocation_ack_jws` and `RevocationFreshnessStatus.assert_fresh` implementations with fixed test policy settings: 300 seconds maximum acknowledgement age, 30 seconds clock skew, and 5 seconds maximum status-cache age.
@@ -66,11 +66,11 @@ The adapter receives one isolated acknowledgement or watermark probe at a time a
 
 ## Separately written Go implementation
 
-The experimental, separately written Go implementation also verifies this same 35-case corpus through `interop/go/testdata/revocation_freshness_v1.json`. Run `go test -run '^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...` from `interop/go`, or submit a single expectation-free profile request to `go run ./cmd/adae-verify --profile revocation-freshness -input probe.json`. The Go verifier uses the standard Ed25519 implementation and does not import or call the Python reference implementation. The 2026-12-02 run passed 35/35 cases; the commit-bound Go test, race, fuzz and CLI evidence is in [`go-revocation-freshness-v1.json`](../docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). This is a second implementation of the **local acknowledgement and watermark verification profile only**, not of the distributed delivery or cascading-revocation service.
+The experimental, separately written Go implementation also verifies this same 38-case corpus through `interop/go/testdata/revocation_freshness_v1.json`. Run `go test -run '^TestPublishedRevocationFreshnessConformance$' -count=1 -v ./...` from `interop/go`, or submit a single expectation-free profile request to `go run ./cmd/adae-verify --profile revocation-freshness -input probe.json`. The Go verifier uses the standard Ed25519 implementation and does not import or call the Python reference implementation. The 2026-12-02 run passed 35/35 cases; the commit-bound Go test, race, fuzz and CLI evidence is in [`go-revocation-freshness-v1.json`](../docs/benchmark-evidence/2026-12-02/go-revocation-freshness-v1.json). This is a second implementation of the **local acknowledgement and watermark verification profile only**, not of the distributed delivery or cascading-revocation service.
 
 ## Coverage limits
 
-Passing the 35-vector profile means only that the target matched the published signature and status vectors. It does not prove:
+Passing the 38-vector profile means only that the target matched the published signature and status vectors. It does not prove:
 
 - That a consumer applied the revoked subject before acknowledging it.
 - That a production consumer key or identity is authentic, active, correctly rotated or hardware-protected.

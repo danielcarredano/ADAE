@@ -17,7 +17,7 @@ async def test_reference_revocation_target_matches_published_vectors():
     assert report["suite_id"] == "adae.revocation-freshness.v1"
     assert report["summary"]["fail"] == 0
     assert report["summary"]["error"] == 0
-    assert report["summary"]["pass"] == report["summary"]["total"] == 35
+    assert report["summary"]["pass"] == report["summary"]["total"] == 38
 
 
 def test_revocation_manifest_and_probe_ids_match():
@@ -55,4 +55,4 @@ async def test_revocation_conformance_report_does_not_disclose_probe_material():
     assert "signed-secret-token" not in rendered
     assert "synthetic-private-key" not in rendered
     assert "private_key" not in rendered
-    assert report["summary"]["fail"] == 3  # two positive freshness controls and one valid ack
+    assert report["summary"]["fail"] == 4  # three positive freshness controls and one valid ack
