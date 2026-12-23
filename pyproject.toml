@@ -35,6 +35,8 @@ host = ["mcp>=2.3,<3", "uvicorn[standard]>=0.31.1,<1", "anycorn==0.20.1"]
 spire = ["grpcio==1.86.1", "protobuf>=7.35.1,<8"]
 aws-kms = ["boto3>=1.40,<2"]
 aws-rds = ["boto3>=1.40,<2"]
+# Example only: examples/openai_agents_sdk. Not a core dependency.
+openai-agents = ["openai-agents==0.29.0"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
