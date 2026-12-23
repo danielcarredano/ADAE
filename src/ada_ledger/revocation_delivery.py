@@ -20,8 +20,43 @@ class RevocationDeliveryError(RuntimeError):
     """A revocation event or consumer acknowledgement failed verification/delivery."""
 
 
+REVOCATION_STALE = "revocation_stale"
+REVOCATION_UNREACHABLE = "revocation_unreachable"
+REVOCATION_STATUS_UNKNOWN = "status_unknown"
+REVOCATION_AVAILABILITY_CLASS = "availability"
+
+
 class RevocationFreshnessError(RevocationDeliveryError):
-    """A consumer's durable revocation view is incomplete, corrupt, or too old."""
+    """A consumer's durable revocation view is incomplete, corrupt, or too old.
+
+    Every freshness failure is fail closed and belongs to the availability
+    outcome class. ``reason_code`` separates a status that is too old
+    (``revocation_stale``) from one whose source could not be reached
+    (``revocation_unreachable``) and from one that is missing, malformed,
+    future-dated or internally inconsistent (``status_unknown``).
+    """
+
+    outcome_class = REVOCATION_AVAILABILITY_CLASS
+
+    def __init__(self, message: str, *, reason_code: str = REVOCATION_STATUS_UNKNOWN) -> None:
+        if reason_code not in {REVOCATION_STALE, REVOCATION_UNREACHABLE, REVOCATION_STATUS_UNKNOWN}:
+            raise ValueError("unsupported revocation freshness reason code")
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
+class RevocationStatusStaleError(RevocationFreshnessError):
+    """The revocation status is at or beyond its maximum age, or lags the durable head."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, reason_code=REVOCATION_STALE)
+
+
+class RevocationStatusUnreachableError(RevocationFreshnessError):
+    """The revocation status source could not be reached to refresh a stale view."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, reason_code=REVOCATION_UNREACHABLE)
 
 
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
@@ -148,16 +183,24 @@ class RevocationFreshnessStatus:
         max_cache_age_seconds: int = 5,
         now: datetime | None = None,
         clock_skew_seconds: int = 30,
+        refresh_reachable: bool = True,
     ) -> None:
         """Reject stale, incomplete, future-dated, or internally inconsistent state.
 
         The checked_at field must come directly from the trusted ledger query. Do
         not deserialize a client-provided status and treat it as authoritative.
+
+        Freshness is the half-open interval ``0 <= age < max_cache_age_seconds``.
+        An age equal to the maximum is stale. When the status is stale and the
+        caller reports that its refresh source was unreachable, the error carries
+        ``revocation_unreachable`` instead of ``revocation_stale``.
         """
         if isinstance(max_cache_age_seconds, bool) or not isinstance(max_cache_age_seconds, int) or max_cache_age_seconds < 0:
             raise ValueError("max_cache_age_seconds must be a non-negative integer")
         if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or clock_skew_seconds < 0:
             raise ValueError("clock_skew_seconds must be a non-negative integer")
+        if not isinstance(refresh_reachable, bool):
+            raise TypeError("refresh_reachable must be a boolean")
         current = now or datetime.now(UTC)
         if current.tzinfo is None:
             raise ValueError("now must be timezone-aware")
@@ -170,10 +213,13 @@ class RevocationFreshnessStatus:
         if self.acknowledged_epoch > self.current_epoch:
             raise RevocationFreshnessError("consumer watermark is ahead of the durable revocation head")
         if self.acknowledged_epoch != self.current_epoch:
-            raise RevocationFreshnessError(
+            message = (
                 f"consumer has acknowledged through epoch {self.acknowledged_epoch}; "
                 f"durable epoch {self.current_epoch} is not fully applied"
             )
+            if not refresh_reachable:
+                raise RevocationStatusUnreachableError(message)
+            raise RevocationStatusStaleError(message)
         if self.current_epoch == 0 and self.latest_event_digest is not None:
             raise RevocationFreshnessError("empty revocation history has a non-empty head digest")
         if self.current_epoch > 0:
@@ -184,10 +230,13 @@ class RevocationFreshnessStatus:
         age = (current.astimezone(UTC) - self.checked_at.astimezone(UTC)).total_seconds()
         if age < -clock_skew_seconds:
             raise RevocationFreshnessError("ledger freshness check is unexpectedly future-dated")
-        if age > max_cache_age_seconds:
-            raise RevocationFreshnessError(
-                f"revocation status cache age {int(age)}s exceeds {max_cache_age_seconds}s"
+        if age >= max_cache_age_seconds:
+            message = (
+                f"revocation status cache age {int(age)}s is not below {max_cache_age_seconds}s"
             )
+            if not refresh_reachable:
+                raise RevocationStatusUnreachableError(message)
+            raise RevocationStatusStaleError(message)
 
 
 @dataclass(frozen=True)

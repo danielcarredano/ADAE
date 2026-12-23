@@ -195,7 +195,10 @@ def test_empty_revocation_history_is_fresh_only_with_a_recent_database_check() -
         acknowledged_epoch=0, latest_event_digest=None, checked_at=now,
         history_integrity_ok=True, pending_epoch=None, last_ack_received_at=None,
     )
-    empty.assert_fresh(max_cache_age_seconds=0, now=now)
+    empty.assert_fresh(max_cache_age_seconds=1, now=now)
+    # Freshness is the half-open interval [0, max). A zero maximum admits no age.
+    with pytest.raises(RevocationFreshnessError, match="cache age"):
+        empty.assert_fresh(max_cache_age_seconds=0, now=now)
 
 
 class FakeConsumer:

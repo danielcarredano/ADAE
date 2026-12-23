@@ -292,8 +292,10 @@ func (status RevocationFreshnessStatus) AssertFresh() error {
 	if age < -float64(clockSkew) {
 		return errors.New("ledger freshness check is unexpectedly future-dated")
 	}
-	if age > float64(maxCacheAge) {
-		return errors.New("revocation status cache age exceeds configured maximum")
+	// Freshness is the half-open interval [0, max). An age equal to the
+	// maximum is stale.
+	if age >= float64(maxCacheAge) {
+		return errors.New("revocation status cache age is not below configured maximum")
 	}
 	return nil
 }

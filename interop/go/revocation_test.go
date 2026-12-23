@@ -243,6 +243,12 @@ func freshnessMutation(mutation string, now time.Time) map[string]any {
 		values["latest_event_digest"] = strings.Repeat("g", 64)
 	case "stale_check":
 		values["checked_at"] = now.Add(-10 * time.Second).Format(time.RFC3339Nano)
+	case "age_below_max":
+		values["checked_at"] = now.Add(-4 * time.Second).Format(time.RFC3339Nano)
+	case "age_at_max":
+		values["checked_at"] = now.Add(-5 * time.Second).Format(time.RFC3339Nano)
+	case "age_above_max":
+		values["checked_at"] = now.Add(-6 * time.Second).Format(time.RFC3339Nano)
 	case "future_check":
 		values["checked_at"] = now.Add(60 * time.Second).Format(time.RFC3339Nano)
 	case "naive_checked_at":
@@ -260,8 +266,8 @@ func TestPublishedRevocationFreshnessConformance(t *testing.T) {
 	if manifest.SuiteID != "adae.revocation-freshness.v1" || manifest.Protocol != revocationProbeProto {
 		t.Fatalf("unexpected manifest identity: %+v", manifest)
 	}
-	if len(manifest.Cases) != 35 {
-		t.Fatalf("expected 35 published cases, got %d", len(manifest.Cases))
+	if len(manifest.Cases) != 38 {
+		t.Fatalf("expected 38 published cases, got %d", len(manifest.Cases))
 	}
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	ackCount, freshCount := 0, 0
@@ -288,7 +294,7 @@ func TestPublishedRevocationFreshnessConformance(t *testing.T) {
 			}
 		})
 	}
-	if ackCount != 22 || freshCount != 13 {
+	if ackCount != 22 || freshCount != 16 {
 		t.Fatalf("published coverage mismatch: ack=%d freshness=%d", ackCount, freshCount)
 	}
 }
@@ -328,5 +334,31 @@ func TestRevocationAckRejectsDuplicateMembersAndPrivateJWK(t *testing.T) {
 	request.CompactJWS = parts[0] + "." + base64.RawURLEncoding.EncodeToString([]byte(duplicatePayload)) + "." + parts[2]
 	if _, err := VerifyRevocationAckJWS(request); err == nil {
 		t.Fatal("duplicate JSON member unexpectedly accepted")
+	}
+}
+
+func TestRevocationFreshnessHalfOpenBoundary(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	head := sha256.Sum256([]byte("head"))
+	digest := fmt.Sprintf("%x", head[:])
+	cases := []struct {
+		age   int64
+		fresh bool
+	}{{299, true}, {300, false}, {301, false}}
+	for _, tc := range cases {
+		status := RevocationFreshnessStatus{
+			TenantID: "tenant-1", ConsumerID: "consumer-a",
+			CurrentEpoch: 7, AcknowledgedEpoch: 7, LatestEventDigest: &digest,
+			CheckedAt:          now.Add(-time.Duration(tc.age) * time.Second).Format(time.RFC3339Nano),
+			HistoryIntegrityOK: true, Now: now.Format(time.RFC3339Nano),
+			MaxCacheAgeSeconds: 300, ClockSkewSeconds: 30,
+		}
+		err := status.AssertFresh()
+		if tc.fresh && err != nil {
+			t.Fatalf("age %d of 300 must be fresh: %v", tc.age, err)
+		}
+		if !tc.fresh && err == nil {
+			t.Fatalf("age %d of 300 must be stale", tc.age)
+		}
 	}
 }

@@ -30,7 +30,7 @@ ADAE publishes seven stable, independently versioned adversarial conformance pro
 - **Corpus:** `src/adae_conformance/revocation_freshness_v1.json`
 - **Builder:** `src/adae_conformance/revocation_freshness_v1.py`
 - **Specification:** [revocation freshness profile v1](docs/revocation-freshness-conformance-v1.md)
-- **Coverage:** 35 vectors for Ed25519 consumer acknowledgement JWS, exact tenant/consumer/event/epoch binding, trust key and timestamp validation, and database-derived revocation freshness/watermark invariants.
+- **Coverage:** 38 vectors for Ed25519 consumer acknowledgement JWS, exact tenant/consumer/event/epoch binding, trust key and timestamp validation, and database-derived revocation freshness/watermark invariants.
 
 ## Profile 5: Signed revocation event
 
