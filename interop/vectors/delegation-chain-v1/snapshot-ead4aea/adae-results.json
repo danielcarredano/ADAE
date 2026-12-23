@@ -1,0 +1,304 @@
+{
+  "verifier": "ada_ledger.delegation.verify_delegation_chain",
+  "verifier_tree": "main 864f59bbab806f6a087913d35a6f36e1a29b5184020c5ef9abadca8359914f34",
+  "snapshot": "snapshot-ead4aea",
+  "status": "alpha; one author run; not independently reviewed",
+  "summary": {
+    "total": 29,
+    "accept": 2,
+    "reject": 27,
+    "match": 29
+  },
+  "results": [
+    {
+      "case_id": "DEL-001",
+      "expected_decision": "accept",
+      "adae_decision": "accept",
+      "reason": null,
+      "first_blocking_check": null,
+      "outcome": null,
+      "expected_first_blocking_check": null,
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-002",
+      "expected_decision": "accept",
+      "adae_decision": "accept",
+      "reason": null,
+      "first_blocking_check": null,
+      "outcome": null,
+      "expected_first_blocking_check": null,
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-003",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation signature verification failed",
+      "first_blocking_check": "signature",
+      "outcome": "false",
+      "expected_first_blocking_check": "signature",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-004",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation signature verification failed",
+      "first_blocking_check": "signature",
+      "outcome": "false",
+      "expected_first_blocking_check": "signature",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-005",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "root issuer does not match trusted root principal",
+      "first_blocking_check": "authority_path",
+      "outcome": "false",
+      "expected_first_blocking_check": "authority_path",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-006",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child does not bind the exact preceding parent",
+      "first_blocking_check": "authority_path",
+      "outcome": "false",
+      "expected_first_blocking_check": "authority_path",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-007",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation signature verification failed",
+      "first_blocking_check": "signature",
+      "outcome": "false",
+      "expected_first_blocking_check": "signature",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-008",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation signature verification failed",
+      "first_blocking_check": "signature",
+      "outcome": "false",
+      "expected_first_blocking_check": "signature",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-009",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child actions escalate parent authority",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-010",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child resources escalate parent authority",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-011",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child audience escalates parent authority",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-012",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child validity exceeds parent validity",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-013",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child validity exceeds parent validity",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-014",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child increases parent hop ceiling",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-015",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child increases parent call ceiling",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-016",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child increases parent spend ceiling",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-017",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "child changes parent budget currency",
+      "first_blocking_check": "scope_containment",
+      "outcome": "false",
+      "expected_first_blocking_check": "scope_containment",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-018",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation does not authorize this hop, audience, or action",
+      "first_blocking_check": "request_coverage",
+      "outcome": "false",
+      "expected_first_blocking_check": "request_coverage",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-019",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation does not authorize this hop, audience, or action",
+      "first_blocking_check": "request_coverage",
+      "outcome": "false",
+      "expected_first_blocking_check": "request_coverage",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-020",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation does not authorize this hop, audience, or action",
+      "first_blocking_check": "request_coverage",
+      "outcome": "false",
+      "expected_first_blocking_check": "request_coverage",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-021",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation id is repeated within the chain",
+      "first_blocking_check": "chain_graph",
+      "outcome": "false",
+      "expected_first_blocking_check": "chain_graph",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-022",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "repeated or self-delegating principal",
+      "first_blocking_check": "chain_graph",
+      "outcome": "false",
+      "expected_first_blocking_check": "chain_graph",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-023",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation is outside its validity interval",
+      "first_blocking_check": "validity_window",
+      "outcome": "false",
+      "expected_first_blocking_check": "validity_window",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-024",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation is outside its validity interval",
+      "first_blocking_check": "validity_window",
+      "outcome": "false",
+      "expected_first_blocking_check": "validity_window",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-025",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "unsupported delegation version",
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false",
+      "expected_first_blocking_check": "envelope_schema",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-026",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "delegation payload has missing or unknown fields",
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false",
+      "expected_first_blocking_check": "envelope_schema",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-027",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "public JWK must contain exactly kty, crv, kid, and x",
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false",
+      "expected_first_blocking_check": "envelope_schema",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-028",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "actions contains duplicate values",
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false",
+      "expected_first_blocking_check": "envelope_schema",
+      "matches_published_expectation": true
+    },
+    {
+      "case_id": "DEL-029",
+      "expected_decision": "reject",
+      "adae_decision": "reject",
+      "reason": "chain exceeds maximum configured depth",
+      "first_blocking_check": "chain_graph",
+      "outcome": "false",
+      "expected_first_blocking_check": "chain_graph",
+      "matches_published_expectation": true
+    }
+  ]
+}

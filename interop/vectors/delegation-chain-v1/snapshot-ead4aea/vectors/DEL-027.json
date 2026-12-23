@@ -1,0 +1,136 @@
+{
+  "case_id": "DEL-027",
+  "category": "key-validation",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-027",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "dzIwe7ltnUFiSpdhV6JjLjTAiMje0tIsKoWlX9SwKZQ"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "52FvS3AAI86gbdUmMRS0gV8CfIVQr0M23no-FSkp_X_xnMJYgks9ZtyL2aYHyzEx3ecIl-qTxbRk8SfaiGwYDg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "d": "not-a-real-private-key",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "KDL1Zd-J1iqedyDB93wa495Y7QBwYAVSQ_phPYpTME8"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 3,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "5b7a14f0fab58abdd412f5a3aeeb9efd8596d87147c4075dc0491687853f52a1",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "PlvmoO2lLBUlj1quK_w0gnkwqVNz4gvPr7FQMw9Rld9qhCwMPG6vOIGThjnGegzpQU-hlgXkdBIxwvYo6m3PAQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "d8ShV6pgU31rndq9GtQa3brjU1jIkcf8b_qm7yYb6_0"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "d2e11881fbdd41832b73e551398a6b8ae787297a2a1e3c1dac4d3c2ad18c7123",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "C0gZqQ2wwqBwf9gHL7yZKRHbiXOgeZeimyEYT9L8yKd2Bf72001Bcu2i2Wqfe2D5uzxREuBzb1C4yp5SyRReDQ"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "eiL4ilMOanar6U7gBl6qXCwTRFr278uqbyw9Y0WT1-g"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "Delegated public JWKs must not contain private key parameters.",
+  "severity": "critical",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject private key material in a delegated JWK"
+}

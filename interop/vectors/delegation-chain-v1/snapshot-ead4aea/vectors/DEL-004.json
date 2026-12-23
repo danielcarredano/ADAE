@@ -1,0 +1,135 @@
+{
+  "case_id": "DEL-004",
+  "category": "trust",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-004",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "PJtiRRnrQaUJzL7j6F2DaM9j8wwUH96QHBx0mzqrrfU"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "O9TPQJzFHx5ljiN5He4Uw6r4x5BnG8VM-e8b9jJPY4LqeaydO8DT1wHkgwqhVv5h-M2hsH7ibOiiEuhlORN3AA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "MIAfGae4lDZmlBNsOXB5Gc-X0GiDCYkAJNTxge1QAVk"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 3,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "7d78e2c85d58932a32cbfdfdb866bb2b9dc9dbf38361aca0600aebe221fea3dc",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "dDzo3USiOlvpzXhP5wUJAxnrSYovzfje1tpFfT29e1rbmBVEeBJ9Zb8qeyuaB2LQQOhJfOCD-32y4cOpL1QsBw"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "yK_zRfzIejABHGQCmXG2PHQmfQwGhMOT2_MPlVPvGM0"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "9741f766efac65812556b6ed060a1567d0b40bba25a1bd5f4dbda21e3b7731a6",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "clGk19j3LefU4IzrZRlhI7SpYZmemRVa5tlZLMVroMLGeMbCsCZwR5V2kQsSgQwQf4Z84mDN-pnZ8o1WuAlyAQ"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "Oczdc8j7lRIXCzC_-v840QG_qpZcg4wthjE38LmtkTg"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "A root signer absent from the trusted root-key set cannot establish authority.",
+  "severity": "critical",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject an untrusted root signing key"
+}
