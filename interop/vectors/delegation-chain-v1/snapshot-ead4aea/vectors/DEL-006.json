@@ -1,0 +1,135 @@
+{
+  "case_id": "DEL-006",
+  "category": "chain-integrity",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-006",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "6L3gA7a6GA30D8OuWV-3x82SrhcKOlBNX8DpyNE7HBY"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2JqT8HceiryX3LDEbEdEfHwWYh4IW9YMdShSGuFyFtdj2GEdvRS8w21gZJEP2fTqiGwhplrxL0SZ4Wm6yOmtBw"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "z0BjQ8-A_Dod86QbYKoRdI3JrSClrFgYOANAuIEUrt8"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 3,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "7qyRVuxQxUVlpTsMsYxVzuJZlgUs_O-LkK0tplG3PhWwMk4clz0AsCnC6F8LlqVvnOjj6DxgiqSjARKnzVFUAQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "hdFZIhAowMoPnfOTPCa8_fWCFdmw-VSCnbVn-7kKq10"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "2901902b36f52660a35830f5d521c6c72c0f434f35280ffc0d21d41d19a540a4",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "HWgLHGhFizYB3SXM6Q2b17_8cYz68G8LkOfQHDOl-x1sJU8uz9xwJB6N2PX8NDPlw1sjv188dt7q85nLXUmvDw"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "DRVaYqLwQ__xhdl5mPuwKqUfZ_JiVDy2GCa37sVEUV4"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "A child must carry the digest of the complete preceding signed parent envelope.",
+  "severity": "critical",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject a child that does not bind the exact parent digest"
+}

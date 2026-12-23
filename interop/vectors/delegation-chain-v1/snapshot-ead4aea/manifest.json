@@ -1,0 +1,1299 @@
+{
+  "files": [
+    {
+      "case_id": "DEL-001",
+      "expected_decision": "accept",
+      "file": "vectors/DEL-001.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "fyZgI_1pfQkQULi_qMRt_4zwRXijMG64Qc3A_96JUOw"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Rn5ImCF3y0ymPwux01uJojWscb7Vag5uQoexsbWTI14"
+          }
+        }
+      },
+      "sha256": "c519c6e6d207083e14991a1786d16a4957b150e0ffe5083568883a4b3c36eb6c"
+    },
+    {
+      "case_id": "DEL-002",
+      "expected_decision": "accept",
+      "file": "vectors/DEL-002.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "hTf1jaGPPk6n1oJxaODxUion2LauWzLsq7aTl0hx_qA"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "uuehv5oktusxlZaeP95uPD4nu37g0SAT3k490EHMjHQ"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "2IoX3lCsopwkPZGI4-gWmpU8hVaO_3_1zilXksr26wc"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "srHXlzhruUd1JwgLZ4DEwCnV1IqCif9sUH7xWlt7KhY"
+          }
+        }
+      },
+      "sha256": "164c21a3079f8fcdafd32c25ca5c0c3cfb4af006949be9858ddcf9bd11d9722f"
+    },
+    {
+      "case_id": "DEL-003",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-003.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "wC2WEj6_WHhms3-ItHD1nPEc2g5sEDKej0PGZBxoAx4"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "IuqhIWPEXd--UmGjbOj3EAD-9YmSlP48ZL7J7ht-_0U"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "dccGeoyIwAkwMxYr0AZBz6KCu4EomvZ1iE3hL6phUKs"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Roc2zoWprsO7hLJLCeYeraNHaqa0JJc97t0VrRitQRw"
+          }
+        }
+      },
+      "sha256": "501fe5f563d914903181291dd4653dbb647513e34cd2ea5ad2766cf5e2cbc2eb"
+    },
+    {
+      "case_id": "DEL-004",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-004.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "PJtiRRnrQaUJzL7j6F2DaM9j8wwUH96QHBx0mzqrrfU"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "MIAfGae4lDZmlBNsOXB5Gc-X0GiDCYkAJNTxge1QAVk"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "yK_zRfzIejABHGQCmXG2PHQmfQwGhMOT2_MPlVPvGM0"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Oczdc8j7lRIXCzC_-v840QG_qpZcg4wthjE38LmtkTg"
+          }
+        }
+      },
+      "sha256": "11050447c40f52938a6b8124a4f47457ac4fe717ca8229b4f66f5bf8fccf0664"
+    },
+    {
+      "case_id": "DEL-005",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-005.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "5KogjGEr7PAAqBSVx5v2tNHFCzAfdcUGBUSv--y31eM"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "iq9fobrzrRQKtV5o3nHBplYhXvKs7ToNJERLYx7ui8E"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "NqYIa4JMjJhccG9LOMd_B3e_w8Wp9YdYgR8Y_1WKyyQ"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "QnknTspgIkFo6QF8OqqsYnZmCTwFIhpa55uxhmbdV4s"
+          }
+        }
+      },
+      "sha256": "c11af0dac1bd3f76d1fae295595333bd28ae9780524df647177ff8d97f9f9d1a"
+    },
+    {
+      "case_id": "DEL-006",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-006.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "6L3gA7a6GA30D8OuWV-3x82SrhcKOlBNX8DpyNE7HBY"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "z0BjQ8-A_Dod86QbYKoRdI3JrSClrFgYOANAuIEUrt8"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "hdFZIhAowMoPnfOTPCa8_fWCFdmw-VSCnbVn-7kKq10"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "DRVaYqLwQ__xhdl5mPuwKqUfZ_JiVDy2GCa37sVEUV4"
+          }
+        }
+      },
+      "sha256": "4f997877d3ae187ea2dbec548bf11506034b85b5291ba2695840c419153dad92"
+    },
+    {
+      "case_id": "DEL-007",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-007.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "9XurKOsD3Pd2DnsdABMFVgVfNLzEDw3SjOnQcfXXvG8"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "Qtu6XhX5ph2FrKlZ4HAnwfyPCAb0OoavyGIVDEm17IM"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "be6TCPI6Oz1wD456uA1YtHHkxMIC9TxTx3vPh16O3Us"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "YWr82dEPyxk5njAwu9ecrfUByD_B7b-KtwlvyzfZZcU"
+          }
+        }
+      },
+      "sha256": "547037b92c57cfa74a85e2ea6501bf7f0c1a8a1df9fb99f2bd498f88db357c24"
+    },
+    {
+      "case_id": "DEL-008",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-008.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "n4GfXr1nWcBOEElvsJ8WMUJhxOSVWnfQgGud17kpuAY"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "R9eVcBh__ViFPpiHpejfHrSSHMzalO-HTwXfmXrpaxw"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "upBahj-RnQPwiqyf_90p1xDkiKFZq5Ga87mqFWur8mI"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "1UJjhpMcY1CmnnxFPooUn6jBScOnLAbfvDH4Jr_jrug"
+          }
+        }
+      },
+      "sha256": "504d911be4de6ff6acaf22a3065eba373727cc767bfb152bc3b1489079742eb4"
+    },
+    {
+      "case_id": "DEL-009",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-009.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "4wg7wojutcRKcWzjvwtFURqaxJd0q4AX5LpTr5OoISc"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "qPU9xTL8yFJ0MycBXgr4nPeIAVgkArIMBm8H5pBwiTI"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "Zu0Vm50gsaZ3Qkeyi9buvFg_lw5iSk-txOLLK8DuEds"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "jUqTRnZ4MdmZ0Y0QBXk0oNzz33damH0B9m_vOzSG-DA"
+          }
+        }
+      },
+      "sha256": "720e41dc73d33ac598229b93fc08f1d5de2a153c8dd270a06bf19a3b2fd2790a"
+    },
+    {
+      "case_id": "DEL-010",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-010.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "XczQq06KEOcTX2gJSJMjnAecOU0KFY1k8oLWgM6eZm0"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "LtzlEyvYkjP0mjnivd78YvpWomzkZQRVZOhiNKHPT7Y"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "dWE-HFDcXUorLo1oLLImse1sIuOxKb1h_C65sjlhYIo"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "hfmQvK4dh0pZUG91jG_J1pTrTxnwO2VZFy_iGjdhjtg"
+          }
+        }
+      },
+      "sha256": "7020a4e3c63393ad41696a3052853f305a2e88889d616aa5d1ecfb01fbc5d817"
+    },
+    {
+      "case_id": "DEL-011",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-011.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "ssoXV4_ahvsOjC-asumH3483SmWF2_CFNauY0FDGBzM"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "uk--sNh-yl2jOj1VjWlhNFXQvggS7k-oHzFAszGFoAE"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "FLCMP3Wu562C6vmfRjJb6oIDjf3aqu1n_NZ2RjbxFt4"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "M_scW-vT9-Whh1l9vhDPMiAq1AAB5kP-7R66tDNy-Nw"
+          }
+        }
+      },
+      "sha256": "4990bceadc78dcecf9fe659ab61b50b07b4679131e856676875dee3efba28604"
+    },
+    {
+      "case_id": "DEL-012",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-012.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "qlMihPcuCoVEVmVZ1WO96R51yBaImbyoaE87BLP6FYo"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "t1Xd1VEyMl71e_FYPsavC55DFbjdMmNsZjUsoXYbOyI"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "zbkARyPy_J5aWWhfDKti0zU434-5-GcrLm0awMhnZSk"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "CqQfVtNo2YbBIn2rf_UyAMYeYbSDp1BTTuOCqWkfsyw"
+          }
+        }
+      },
+      "sha256": "697a99d60a7a41ce3c42b3ece427a2d126054bbe2f0beac7bb15aeec6e7b99c7"
+    },
+    {
+      "case_id": "DEL-013",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-013.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "u_pOuKkwbyv8IB64MeoE8lO_nHZxQfZqi8xNdI4Tz2E"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "hSh51iqoHad--JAuu2YypHIUOTqZfP82jUQtqqtnQK8"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "ZDFCNYR_yr1ThUWBFJ6rhV1wFpgkxVvnRGcmLqwB5hw"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "JEesNePvuyXvBirbGv0xs3tS_mF3N6UP9MxCVGk77kg"
+          }
+        }
+      },
+      "sha256": "499d835474a10b2367147ce8fe83e4b574443730be36cbdd7f69f73e3430de17"
+    },
+    {
+      "case_id": "DEL-014",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-014.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "HoZagiCLvPhHRwe-VRgBvDDW0t1aKS5sFk5HmLtk3lg"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "XWLrTkm1gCkQjRZ45jw5LQPVHWXg9_5ClbFt1oy1_c4"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "tExtfW71D20WmwSMHGph5RYH63vOsX8lHtXXuITi6OY"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "0824068kbOd6ktuOFieLhvWkNW54nyaVAqceS_qPvNA"
+          }
+        }
+      },
+      "sha256": "1c970e0fa0b715d91455bd5d86d1938e69c680a1992ad6c2c58840dbf1daad5a"
+    },
+    {
+      "case_id": "DEL-015",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-015.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "unA18_U7wt-a6zcQQvEc2_OZ8M3TI9Z_SYruFfwCtXc"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "3moLDtVT7Wz051QQGh2-CVqd9Jq0rcq7HGGiFpTK3I8"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "Jy5WU0cTze3Q6xp-n3xjdi9Sd6V4bkXCNJCvlos4yxM"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "1sHfxCU9WzuKcLvmgPoM2_1S6y84pd5Ewfhf4Lr0g48"
+          }
+        }
+      },
+      "sha256": "f426cd7a27beb6ec81f9e9bb129c4d5244137ba43b51b7409ccab5792dd41d50"
+    },
+    {
+      "case_id": "DEL-016",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-016.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "Cb8t5P620MuGkjCpGUY7tYVirBOGTwM-r6_tlKWHCkA"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "v4NswqDrh3V-Az5-TP4ORlF9yuCTIgODelgxvrGJak0"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "NsTHpKd7GGAVG2yW893zXIfFS9HCqPg1czBLBh7vbzQ"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "kqH4ovY7KiKvEd-bfNBF24lreMnT7QREjS01cI9_amQ"
+          }
+        }
+      },
+      "sha256": "44f00b78d685e085649c8d9d818570db53f58bf9c85cbe2c9db6cfff663d7931"
+    },
+    {
+      "case_id": "DEL-017",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-017.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "dlLl7ePSCJDGPuTxPoowhLLXTMjfZUX30yFs1kO93Cw"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "g0LbdLVEdjsAphlhnj06dRSZ6RMGzNJzD25ilqzDG3A"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "-cYTzZlEGCIFgV0IrhTvwFCcg3hTRlItA6_9KqRYHaw"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "CUhS3sJC7Xzt2XQJ0lDa_od58eKqIJLVRmtUemEPI3M"
+          }
+        }
+      },
+      "sha256": "39713add79f2dcce373a14bb54db91d82e925e0bfc2fda6a647ac486e1e42c8d"
+    },
+    {
+      "case_id": "DEL-018",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-018.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "YRreh-j6KQJmXOVOjs_N1mGsWfPKqOUvkoKXNtbAoZI"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "Tj8snN4o-nOir1-vWxW8DE7Lontmx_m9cBVpknL4kNk"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "VuDvLCPn96fVLqBgzfj7Z-kbUVqFT6G_55BB4OJk1pY"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "9H2CKWj2To_uhSh6N-Oj1jo0BBAkSvdkXJ_y89SLwb4"
+          }
+        }
+      },
+      "sha256": "720b668a8388da2243f7e455517b24ceb0140d37cd05d46336def02690d3a99d"
+    },
+    {
+      "case_id": "DEL-019",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-019.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "n2LLbPp4leMx1aUDZim-NSIPc8GeyfTn4j2WvCdbw7A"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "teYq0zLmHW0V-6J9c4zAwIxhJCShgNhbmKyqHQEIv0E"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "r7WhgJucb3iMqOs4ZLugGRQxaZ9wbXe2QUzfsFwkeRk"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "HN_wXIF5y2ZD0XzldeYDH8bhg8x9OacfPgXllHuz_Cg"
+          }
+        }
+      },
+      "sha256": "ae557364c3c1b9b51e6ce4bca94bed45df22768db1d0d5f6fbff1061f3fa8977"
+    },
+    {
+      "case_id": "DEL-020",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-020.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "1PcYjOwURAaiQMKIKfbslPwFi8tAL5YAvFM_2A5x-ak"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "uK3CEZu0cehbFrq_PKkWtKRd7qLbkbgzAwb_FC4R_5k"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "nKiWVO8VKh5XfQASXQHJromzRhYxOFiVQzDX96eEtgY"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "J6FQ_J2NqSUC6-RbvzhTo8FaoLq1uJ7BVlwsbTIHoVo"
+          }
+        }
+      },
+      "sha256": "bb236dddd5424a2ad62c8b10b39ef438d69c1bc39814ef3ac0257091233c0e46"
+    },
+    {
+      "case_id": "DEL-021",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-021.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "7OJgQxk7uBQNO7lbQJNkdJ7oYAT9rmyIKAlkWvo9epU"
+            }
+          },
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "J1JR35b1iupQHGWKBDOC_HH9Wl8I4rHSRzEEfHjUDAA"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "xJrRMjUHV8x2uPmlrvhv3GNQIaF_P72SBVmbtphCntY"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "26qpdVpAxZMiwaqB6qX5i4LwRiLh-zEWlcHcIc4RjzI"
+          }
+        }
+      },
+      "sha256": "c9bf367609e974b55f567aaad7e243056763bd30ff2954a7d2e21ba12405e2ad"
+    },
+    {
+      "case_id": "DEL-022",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-022.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "yZMH3HXDzDNKyaTTQeusQJ4U2oRznOQHeaZYVAFyKIw"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "YdlwGQ76M34pqiOE8UuDcc3YVw9jmrhBwR4RijFwLKE"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "AMma3LS1Xa6DN46eUWvehWWYpH_YMwWxiSlDSqsgQb4"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Q_-murCNiljcT0IzAbVzOUwx0tZ7Khp7FNoxtKs7kSw"
+          }
+        }
+      },
+      "sha256": "27b7954e04841e9acdb7a0bbe9d13852db80817c9dd067f018bc8148039c54e2"
+    },
+    {
+      "case_id": "DEL-023",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-023.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "raMeXAnv6frb4OLGDm0Hy10-KJ1cUUHNdj4tyr929k4"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "O_4XEMowhxiYmYSYPhjs-2SH_MFMSphLO2QQcrJCQFw"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "skgsdtXas-b_SKIXrk1zJLIDqUC5onCY8kKYTSKkm2A"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Yvn_i5XKkb221gO9a9sRD8shPgXddTBdtNYSmD4-8FM"
+          }
+        }
+      },
+      "sha256": "193ea619211850a438ce2f88152a0d28845853b67a4b5efff72b49792869ad68"
+    },
+    {
+      "case_id": "DEL-024",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-024.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "E8efG7k9iTtNDzQ6rE2pBf1-zfagpTrublARzO7HerA"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "NvHccM0K52iteI7FAHSWtJkRiUa36zKQqo5vc8YPzWA"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "F5RPFTNTLdOMl10PfwXdtOcCpaGrZ2Wh0VoQfALPgM0"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "k14Nu_Hye8ATDyXZWl8_jD2BK3tKkoGe6dfz5ZBuX1E"
+          }
+        }
+      },
+      "sha256": "7fec36c4cdba7fcab270821abd32057db53e56cc116c46cfe86e62f083b98a6b"
+    },
+    {
+      "case_id": "DEL-025",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-025.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "_0cV7yqNmdsINymFf9qO87rdOXwiBnT9f9PeDECQ67w"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "l6tYSJ9yJjhXU2VLC1Tl08ORAiX7x1ti9UhN__F3VFs"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "u-ucLHr181qPvTSWmPE3rf0pW4vcwQ87QsLvu4QH4w4"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "BMW4jawevoyNQXOMQx5mym7lYm_hfvIP6EWxOoRnlNE"
+          }
+        }
+      },
+      "sha256": "c3b703832d417d1996a118496340694e8ceb195a4183ccdf1e15fa592b296021"
+    },
+    {
+      "case_id": "DEL-026",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-026.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "cQgaFBfBOosIu7ix51lME8ZJcyJkizGzJXFRS_jgWpA"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "kg8Pz5FBMUhnfAF8D6G8_t8iGKPJVDOiclplmfCGNTA"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "FN7v6m3NdGOSVLhermyAj2wJmJCDjke5S-qv6pqWq8E"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "wlX3ZD8cQ1w2DwSU1Y0fd0c692n7yvZlHSqAY1Fj4j0"
+          }
+        }
+      },
+      "sha256": "8d010c89ed2f626679c89a9a323cd9bd3dcae538185c34deb46c9116990da24b"
+    },
+    {
+      "case_id": "DEL-027",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-027.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "dzIwe7ltnUFiSpdhV6JjLjTAiMje0tIsKoWlX9SwKZQ"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "KDL1Zd-J1iqedyDB93wa495Y7QBwYAVSQ_phPYpTME8"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "d8ShV6pgU31rndq9GtQa3brjU1jIkcf8b_qm7yYb6_0"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "eiL4ilMOanar6U7gBl6qXCwTRFr278uqbyw9Y0WT1-g"
+          }
+        }
+      },
+      "sha256": "e2071a49d13526f552b0e4f85b2086d9af9618efd453b88accebc9a38da71f83"
+    },
+    {
+      "case_id": "DEL-028",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-028.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "Pheo1KqVdMuLStswyrW_y_0uxiTaS3b5NNBZBi7CJeM"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "kGyKHwg2l_JT6z4SgP_H00epS5QzXuNjQYmS-iAhPmU"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "hXHtHkJUXnfS2CpbeBqGIIflvTZnS5I_KpFQkrgbRFE"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "N7YJgbtR6No8XZa7KorF3FvDd8ZbDd3quBP_NHvIA_I"
+          }
+        }
+      },
+      "sha256": "264b3b3aae28bba2af82a06cb3d7b8631ac849959b57be4e35f20529011cd7ec"
+    },
+    {
+      "case_id": "DEL-029",
+      "expected_decision": "reject",
+      "file": "vectors/DEL-029.json",
+      "public_keys": {
+        "delegatee_signing_keys": [
+          {
+            "delegation_id": "node-0",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "AVDftWDbzQs3Ke1Au_ixyr5cbCMojO7HoZDJ3p6Y6iI"
+            }
+          },
+          {
+            "delegation_id": "node-1",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "X_iZg0IlNYQgIaPgdcRmgwbnHjrw7X5Hi4naDEHtIO8"
+            }
+          },
+          {
+            "delegation_id": "node-2",
+            "jwk": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "ozhgG3ZU-jVc0iaISBTGhmAQhMYB_4CjT0jymC734DY"
+            }
+          }
+        ],
+        "trusted_root_keys": {
+          "root-key": {
+            "crv": "Ed25519",
+            "kid": "root-key",
+            "kty": "OKP",
+            "x": "Bdo9ZIdWC1_i3ZvVGohlJnbe7iERmsRhDvDUPkVG0S0"
+          }
+        }
+      },
+      "sha256": "0e8c5bf379d7fc17c40ed22a5e74c24b2198e40cde2fcaa7033eec7d4eddde8e"
+    }
+  ],
+  "generated_at_utc": "2026-12-23T18:40:34Z",
+  "generator": "src/adae_conformance/delegation_chain_v1.py",
+  "generator_commit": "ead4aea5190da8ea0ce29363ff51a5a6428734623da788d59a7f6ce8d5cee4f1",
+  "keys": "Ephemeral Ed25519 test keys made fresh for each vector. Private keys were discarded and are not committed.",
+  "snapshot": "adae.delegation-chain.v1 snapshot",
+  "status": "alpha; not independently reviewed",
+  "suite_id": "adae.delegation-chain.v1",
+  "vector_count": 29
+}
