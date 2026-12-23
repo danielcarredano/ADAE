@@ -162,6 +162,20 @@ def _refresh_parent_digests(
         )
 
 
+def _duplicate_member_text(chain: list[dict[str, Any]]) -> str:
+    """Serialize the chain with max_calls repeated once in the hop 1 payload.
+
+    Both copies carry the signed value. A last-wins or first-wins parser sees
+    the same chain, so the duplicate member is the only fault.
+    """
+    member = '"max_calls": ' + json.dumps(chain[1]["payload"]["max_calls"])
+    parts = [json.dumps(envelope) for envelope in chain]
+    if parts[1].count(member) != 1:
+        raise ValueError("duplicate member fixture expects one max_calls member")
+    parts[1] = parts[1].replace(member, member + ", " + member, 1)
+    return "[" + ", ".join(parts) + "]"
+
+
 def build_delegation_chain_probes() -> list[Probe]:
     """Build fresh, isolated multi-hop delegation attack/control probes."""
     now = datetime.now(UTC).replace(microsecond=0)
@@ -240,18 +254,34 @@ def build_delegation_chain_probes() -> list[Probe]:
             chain[0] = _resign(chain[0], keys["root"], actions=["payment:read", "payment:read"])
         elif mutation == "chain_depth_exceeded":
             max_chain_length = 2
+        elif mutation == "forbidden_redelegation":
+            # The child keeps max_hops equal to its own hop, so it may not
+            # redelegate. The grandchild keeps the same ceiling and does not
+            # widen it. Only the forbidden redelegation fails.
+            chain[1] = _resign(chain[1], keys["agent_a"], max_hops=1)
+            chain[2] = _resign(
+                chain[2],
+                keys["agent_b"],
+                max_hops=1,
+                parent_digest=delegation_digest(chain[1]),
+            )
+        elif mutation == "duplicate_json_member":
+            pass  # The chain stays valid. The duplicate is added to the raw text below.
         elif mutation not in {"valid_root", "valid_three_hop"}:
             raise ValueError(f"unknown delegation conformance mutation: {mutation}")
 
         _refresh_parent_digests(chain, original, keys)
 
         selected_chain = chain[:1] if mutation == "valid_root" else chain
+        chain_input: dict[str, Any] = {"chain": selected_chain}
+        if mutation == "duplicate_json_member":
+            chain_input = {"chain_json": _duplicate_member_text(selected_chain)}
         request = {
             "protocol": "adae-conformance/delegation-chain/1",
             "case_id": spec["id"],
             "operation": "verify_delegation_chain",
             "input": {
-                "chain": selected_chain,
+                **chain_input,
                 "trusted_root_keys": {"root-key": root_jwk},
                 "expected_root_issuer": "org:acme",
                 "expected_audience": expected_audience,

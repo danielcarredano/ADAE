@@ -1,8 +1,8 @@
 {
   "suite_id": "adae.delegation-chain.v1",
-  "expectations_version": "0.1.0-draft",
+  "expectations_version": "0.2.0-draft",
   "status": "draft",
-  "description": "Per-check outcome expectations for the 29 delegation-chain vectors. Additive and non-normative. The corpus and the accept or reject decision are unchanged.",
+  "description": "Per-check outcome expectations for the 31 delegation-chain vectors. Additive and non-normative. DEL-001 and DEL-002 are valid when a ledger charges the call and spend ceilings. A stateless verifier reads them unproved at ceiling_enforcement (NEG-13 in draft-ezell-wimse-delegation-interop-profile-01).",
   "outcomes": {
     "proved": "The check ran and its condition holds.",
     "false": "The check ran on complete input and its condition does not hold.",
@@ -43,6 +43,10 @@
     {
       "name": "scope_containment",
       "condition": "Each child narrows or keeps every authority ceiling of its parent."
+    },
+    {
+      "name": "ceiling_enforcement",
+      "condition": "A stateful ledger charges the max_calls and max_spend_minor ceilings of every hop for this request. A stateless verifier cannot establish this."
     }
   ],
   "cases": [
@@ -56,8 +60,10 @@
         "chain_graph": "proved",
         "validity_window": "proved",
         "request_coverage": "proved",
-        "scope_containment": "proved"
-      }
+        "scope_containment": "proved",
+        "ceiling_enforcement": "proved"
+      },
+      "note": "The reference target charges the ceilings in a fresh in-memory ledger. A stateless verifier reads ceiling_enforcement unproved with reason code unenforceable_constraint and must reject."
     },
     {
       "id": "DEL-002",
@@ -69,8 +75,10 @@
         "chain_graph": "proved",
         "validity_window": "proved",
         "request_coverage": "proved",
-        "scope_containment": "proved"
-      }
+        "scope_containment": "proved",
+        "ceiling_enforcement": "proved"
+      },
+      "note": "The reference target charges the ceilings in a fresh in-memory ledger. A stateless verifier reads ceiling_enforcement unproved with reason code unenforceable_constraint and must reject."
     },
     {
       "id": "DEL-003",
@@ -234,6 +242,20 @@
       "valid": false,
       "first_blocking_check": "chain_graph",
       "outcome": "false"
+    },
+    {
+      "id": "DEL-030",
+      "valid": false,
+      "first_blocking_check": "request_coverage",
+      "outcome": "false",
+      "note": "ADAE has no allow_redelegation flag. A parent forbids redelegation by setting max_hops to its own hop. The verifier reports the grandchild as a hop it does not authorize. The draft code is redelegation_disallowed."
+    },
+    {
+      "id": "DEL-031",
+      "valid": false,
+      "first_blocking_check": "envelope_schema",
+      "outcome": "false",
+      "note": "The strict parser rejects the repeated member before any signature check. The draft code is invalid_delegation_chain."
     }
   ],
   "proposed": [
