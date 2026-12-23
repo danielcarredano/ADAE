@@ -211,7 +211,7 @@ A successful §6 result is **necessary but not sufficient** to act. Before perfo
 
 ## 8. Error codes
 
-The profile defines the following error codes. The reference implementation currently raises `DelegationChainError` (a `ValueError`) with a human-readable message; the mapping below is normative for this profile and machine-readable codes are planned for the reference implementation. Verifiers SHOULD NOT reveal to an unauthenticated caller which check failed beyond a generic "delegation rejected".
+The profile defines the following error codes. The reference implementation currently raises `DelegationChainError` (a `ValueError`) with a human-readable message; the mapping below is normative for this profile. The reference implementation also sets `DelegationChainError.category` to the code below and `DelegationChainError.code` to a finer machine-readable code that refines it. The message text is unchanged. See [`interop/wimse-ezell-01-mapping.md`](interop/wimse-ezell-01-mapping.md) for the fine codes and an informative mapping to draft-ezell-wimse-delegation-interop-profile-01. Verifiers SHOULD NOT reveal to an unauthenticated caller which check failed beyond a generic "delegation rejected".
 
 | Code | Meaning | Reference message (substring) |
 |---|---|---|
