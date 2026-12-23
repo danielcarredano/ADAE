@@ -1,0 +1,342 @@
+{
+  "suite_id": "adae.interop.wimse-ezell-01-author-questions.v1",
+  "status": "informative",
+  "created_for_test_only": true,
+  "draft": {
+    "name": "draft-ezell-wimse-delegation-interop-profile-01",
+    "url": "https://www.ietf.org/archive/id/draft-ezell-wimse-delegation-interop-profile-01.txt"
+  },
+  "author_clarification": {
+    "source": "Author correspondence 2026-12-22 (Theo Ezell). The -01 text is unchanged.",
+    "status": "author clarified, pending -02"
+  },
+  "case_group": "a",
+  "title": "Status data: revocation_stale vs status_unknown",
+  "current_time": 1800000000,
+  "notes": [
+    "The WIMSE status list follows the Token Status List shape (status_list.bits and status_list.lst). Signatures are omitted. Each status list is shown as a verified claim set.",
+    "ADAE has no status-list artifact. Its freshness input is a database-derived consumer watermark with a checked_at time. Each adae.input is the nearest ADAE analog and not the same artifact.",
+    "Mapping used for the analog: status list iat to checked_at. max_status_age_secs to max_cache_age_seconds. clock_skew_secs to clock_skew_seconds."
+  ],
+  "vectors": [
+    {
+      "id": "WEZ01-A-01",
+      "title": "Stale status list: age 301 s against max_status_age 300 s",
+      "wimse_input": {
+        "pep_config": {
+          "max_status_age_secs": 300,
+          "clock_skew_secs": 30
+        },
+        "token_status_claim": {
+          "status_list": {
+            "idx": 0,
+            "uri": "https://status.example.test/lists/1"
+          }
+        },
+        "status_list_token_claims": {
+          "exp": 1800003600,
+          "iat": 1799999699,
+          "status_list": {
+            "bits": 1,
+            "lst": "eJxjAAAAAQAB"
+          },
+          "sub": "https://status.example.test/lists/1"
+        },
+        "status_endpoint_reachable": true,
+        "signature": "omitted: the status list is shown as a verified claim set"
+      },
+      "draft_01_expected": {
+        "http_status": 503,
+        "reason_code": "revocation_stale",
+        "outcome_class": "availability",
+        "basis": "Section 3.5 half-open interval and NEG-12a"
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": true,
+        "analog": "checked_at 301 s before now with max_cache_age_seconds 300",
+        "input": {
+          "code_path": "ada_ledger.revocation_delivery.RevocationFreshnessStatus.assert_fresh",
+          "status": {
+            "tenant_id": "tenant-1",
+            "consumer_id": "consumer-a",
+            "current_epoch": 7,
+            "acknowledged_epoch": 7,
+            "latest_event_digest": "9f2e6d33a3717ee826353a404ba4618d1aeeb6879ad7936bce8ed5f46814924d",
+            "checked_at": "2027-01-15T07:54:59+00:00",
+            "history_integrity_ok": true,
+            "pending_epoch": null,
+            "last_ack_received_at": "2027-01-15T07:59:59+00:00"
+          },
+          "max_cache_age_seconds": 300,
+          "clock_skew_seconds": 30,
+          "now": "2027-01-15T08:00:00+00:00"
+        },
+        "result": {
+          "decision": "reject",
+          "exception": "RevocationFreshnessError",
+          "message": "revocation status cache age 301s exceeds 300s"
+        },
+        "note": "Same class as FRESH-010. ADAE raises one RevocationFreshnessError class for every freshness failure. It emits no reason code that separates revocation_stale from status_unknown."
+      }
+    },
+    {
+      "id": "WEZ01-A-02",
+      "title": "Stale at the boundary: age equals max_status_age (300 s)",
+      "wimse_input": {
+        "pep_config": {
+          "max_status_age_secs": 300,
+          "clock_skew_secs": 30
+        },
+        "token_status_claim": {
+          "status_list": {
+            "idx": 0,
+            "uri": "https://status.example.test/lists/1"
+          }
+        },
+        "status_list_token_claims": {
+          "exp": 1800003600,
+          "iat": 1799999700,
+          "status_list": {
+            "bits": 1,
+            "lst": "eJxjAAAAAQAB"
+          },
+          "sub": "https://status.example.test/lists/1"
+        },
+        "status_endpoint_reachable": true,
+        "signature": "omitted: the status list is shown as a verified claim set"
+      },
+      "draft_01_expected": {
+        "http_status": 503,
+        "reason_code": "revocation_stale",
+        "outcome_class": "availability",
+        "basis": "Section 3.5 half-open interval and NEG-12a"
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": true,
+        "analog": "checked_at exactly 300 s before now with max_cache_age_seconds 300",
+        "input": {
+          "code_path": "ada_ledger.revocation_delivery.RevocationFreshnessStatus.assert_fresh",
+          "status": {
+            "tenant_id": "tenant-1",
+            "consumer_id": "consumer-a",
+            "current_epoch": 7,
+            "acknowledged_epoch": 7,
+            "latest_event_digest": "9f2e6d33a3717ee826353a404ba4618d1aeeb6879ad7936bce8ed5f46814924d",
+            "checked_at": "2027-01-15T07:55:00+00:00",
+            "history_integrity_ok": true,
+            "pending_epoch": null,
+            "last_ack_received_at": "2027-01-15T07:59:59+00:00"
+          },
+          "max_cache_age_seconds": 300,
+          "clock_skew_seconds": 30,
+          "now": "2027-01-15T08:00:00+00:00"
+        },
+        "result": {
+          "decision": "accept"
+        },
+        "note": "Known divergence. ADAE treats age == max as fresh (age > max rejects). The draft interval is half-open."
+      }
+    },
+    {
+      "id": "WEZ01-A-03",
+      "title": "Malformed status list: lst is not base64url",
+      "wimse_input": {
+        "pep_config": {
+          "max_status_age_secs": 300,
+          "clock_skew_secs": 30
+        },
+        "token_status_claim": {
+          "status_list": {
+            "idx": 0,
+            "uri": "https://status.example.test/lists/1"
+          }
+        },
+        "status_list_token_claims": {
+          "exp": 1800003600,
+          "iat": 1799999990,
+          "status_list": {
+            "bits": 1,
+            "lst": "%%not-base64url%%"
+          },
+          "sub": "https://status.example.test/lists/1"
+        },
+        "status_endpoint_reachable": true,
+        "signature": "omitted: the status list is shown as a verified claim set"
+      },
+      "draft_01_expected": {
+        "http_status": 503,
+        "reason_code": null,
+        "outcome_class": "availability",
+        "basis": "Section 3.5 gives status_unknown. NEG-12a lists stale or malformed list as revocation_stale.",
+        "candidate_reason_codes": [
+          "status_unknown",
+          "revocation_stale"
+        ]
+      },
+      "author_clarified_02_expected": {
+        "http_status": 503,
+        "reason_code": "status_unknown",
+        "outcome_class": "availability",
+        "basis": "Section 3.5 is normative. NEG-12a means stale only."
+      },
+      "adae": {
+        "applicable": true,
+        "analog": "durable head digest is not a lowercase SHA-256 hex digest (FRESH-009 class)",
+        "input": {
+          "code_path": "ada_ledger.revocation_delivery.RevocationFreshnessStatus.assert_fresh",
+          "status": {
+            "tenant_id": "tenant-1",
+            "consumer_id": "consumer-a",
+            "current_epoch": 7,
+            "acknowledged_epoch": 7,
+            "latest_event_digest": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+            "checked_at": "2027-01-15T07:59:59+00:00",
+            "history_integrity_ok": true,
+            "pending_epoch": null,
+            "last_ack_received_at": "2027-01-15T07:59:59+00:00"
+          },
+          "max_cache_age_seconds": 300,
+          "clock_skew_seconds": 30,
+          "now": "2027-01-15T08:00:00+00:00"
+        },
+        "result": {
+          "decision": "reject",
+          "exception": "RevocationFreshnessError",
+          "message": "durable revocation head digest is invalid"
+        },
+        "note": "Nearest ADAE malformed-status input. ADAE raises one RevocationFreshnessError class for every freshness failure. It emits no reason code that separates revocation_stale from status_unknown."
+      }
+    },
+    {
+      "id": "WEZ01-A-04",
+      "title": "Missing status data: status list has no iat",
+      "wimse_input": {
+        "pep_config": {
+          "max_status_age_secs": 300,
+          "clock_skew_secs": 30
+        },
+        "token_status_claim": {
+          "status_list": {
+            "idx": 0,
+            "uri": "https://status.example.test/lists/1"
+          }
+        },
+        "status_list_token_claims": {
+          "exp": 1800003600,
+          "status_list": {
+            "bits": 1,
+            "lst": "eJxjAAAAAQAB"
+          },
+          "sub": "https://status.example.test/lists/1"
+        },
+        "status_endpoint_reachable": true,
+        "signature": "omitted: the status list is shown as a verified claim set"
+      },
+      "draft_01_expected": {
+        "http_status": 503,
+        "reason_code": "status_unknown",
+        "outcome_class": "availability",
+        "basis": "Section 3.5 names missing iat. NEG-12a does not name missing data."
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": true,
+        "analog": "durable head digest missing while the epoch is non-zero",
+        "input": {
+          "code_path": "ada_ledger.revocation_delivery.RevocationFreshnessStatus.assert_fresh",
+          "status": {
+            "tenant_id": "tenant-1",
+            "consumer_id": "consumer-a",
+            "current_epoch": 7,
+            "acknowledged_epoch": 7,
+            "latest_event_digest": null,
+            "checked_at": "2027-01-15T07:59:59+00:00",
+            "history_integrity_ok": true,
+            "pending_epoch": null,
+            "last_ack_received_at": "2027-01-15T07:59:59+00:00"
+          },
+          "max_cache_age_seconds": 300,
+          "clock_skew_seconds": 30,
+          "now": "2027-01-15T08:00:00+00:00"
+        },
+        "result": {
+          "decision": "reject",
+          "exception": "RevocationFreshnessError",
+          "message": "durable revocation head digest is invalid"
+        },
+        "note": "ADAE checked_at is a required field of the status object and cannot be absent. The nearest missing-data input is a missing head digest. ADAE raises one RevocationFreshnessError class for every freshness failure. It emits no reason code that separates revocation_stale from status_unknown."
+      }
+    },
+    {
+      "id": "WEZ01-A-05",
+      "title": "Future-dated status list: iat 60 s ahead with clock skew 30 s",
+      "wimse_input": {
+        "pep_config": {
+          "max_status_age_secs": 300,
+          "clock_skew_secs": 30
+        },
+        "token_status_claim": {
+          "status_list": {
+            "idx": 0,
+            "uri": "https://status.example.test/lists/1"
+          }
+        },
+        "status_list_token_claims": {
+          "exp": 1800003600,
+          "iat": 1800000060,
+          "status_list": {
+            "bits": 1,
+            "lst": "eJxjAAAAAQAB"
+          },
+          "sub": "https://status.example.test/lists/1"
+        },
+        "status_endpoint_reachable": true,
+        "signature": "omitted: the status list is shown as a verified claim set"
+      },
+      "draft_01_expected": {
+        "http_status": 503,
+        "reason_code": "status_unknown",
+        "outcome_class": "availability",
+        "basis": "Section 3.5 future iat beyond clock_skew_secs"
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": true,
+        "analog": "checked_at 60 s after now with clock_skew_seconds 30 (FRESH-011 class)",
+        "input": {
+          "code_path": "ada_ledger.revocation_delivery.RevocationFreshnessStatus.assert_fresh",
+          "status": {
+            "tenant_id": "tenant-1",
+            "consumer_id": "consumer-a",
+            "current_epoch": 7,
+            "acknowledged_epoch": 7,
+            "latest_event_digest": "9f2e6d33a3717ee826353a404ba4618d1aeeb6879ad7936bce8ed5f46814924d",
+            "checked_at": "2027-01-15T08:01:00+00:00",
+            "history_integrity_ok": true,
+            "pending_epoch": null,
+            "last_ack_received_at": "2027-01-15T07:59:59+00:00"
+          },
+          "max_cache_age_seconds": 300,
+          "clock_skew_seconds": 30,
+          "now": "2027-01-15T08:00:00+00:00"
+        },
+        "result": {
+          "decision": "reject",
+          "exception": "RevocationFreshnessError",
+          "message": "ledger freshness check is unexpectedly future-dated"
+        },
+        "note": "ADAE raises one RevocationFreshnessError class for every freshness failure. It emits no reason code that separates revocation_stale from status_unknown."
+      }
+    }
+  ]
+}
