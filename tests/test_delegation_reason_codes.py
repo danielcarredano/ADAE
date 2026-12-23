@@ -154,6 +154,24 @@ def test_categories_are_the_section_8_codes():
         assert ROWS[code]["adae_category"] == category, code
 
 
+# Retry values the draft author clarified for -02 (author correspondence
+# 2026-12-22). Table 3 of -01 still says Re-auth.
+AUTHOR_CLARIFIED_RETRY = {"invalid_issuer": "New chain"}
+
+
+def test_author_clarifications_are_recorded():
+    block = MAPPING["author_clarifications"]
+    assert block["status"] == "author clarified, pending -02"
+    assert "2026-12-22" in block["source"]
+    topics = {item["topic"] for item in block["items"]}
+    assert topics == {
+        "sub mismatch across hops",
+        "unrecognized constraint key",
+        "status_unknown vs revocation_stale",
+        "invalid_issuer retry",
+    }
+
+
 def test_mapping_rows_agree_with_draft_table_3():
     assert set(MAPPING["mapping_values"]) == {"clean", "partial", "none"}
     for code, row in ROWS.items():
@@ -169,7 +187,13 @@ def test_mapping_rows_agree_with_draft_table_3():
         status, outcome_class, retry = DRAFT_TABLE_3[draft]
         assert row["http_status"] == status, code
         assert row["outcome_class"] == outcome_class, code
-        assert row["retry"] == retry, code
+        if draft in AUTHOR_CLARIFIED_RETRY:
+            # Author correspondence 2026-12-22: stated intent for -02.
+            assert row["draft_01_retry"] == retry, code
+            assert row["retry"] == AUTHOR_CLARIFIED_RETRY[draft], code
+        else:
+            assert "draft_01_retry" not in row, code
+            assert row["retry"] == retry, code
         assert row["error_urn"] == "urn:ietf:params:wimse:error:" + draft.replace("_", "-"), code
 
 

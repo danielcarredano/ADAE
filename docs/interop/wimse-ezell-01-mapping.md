@@ -31,7 +31,7 @@ The split codes are evaluated in the order listed inside each former check. For 
 
 ## Mapping file
 
-`wimse-ezell-01-mapping.json` has one row per fine code. Each row gives the draft reason code, HTTP status, error URN, outcome class and retry policy from Table 3. The `mapping` field says how well the row fits.
+`wimse-ezell-01-mapping.json` has one row per fine code. Each row gives the draft reason code, HTTP status, error URN, outcome class and retry policy from Table 3. The `invalid_issuer` rows differ on retry as described below. The `mapping` field says how well the row fits.
 
 - `clean`: the ADAE condition is the draft condition for that code.
 - `partial`: the draft code is the nearest one. Scope, encoding or boundary differ. The row note says how.
@@ -40,6 +40,15 @@ The split codes are evaluated in the order listed inside each former check. For 
 Summary: 15 clean rows, 18 partial rows and 2 rows with no draft code.
 
 A test checks that every code the verifier can emit has a row. It also checks that each row agrees with Table 3.
+
+## Author clarifications pending -02
+
+The draft author answered questions about -01 in correspondence on 2026-12-22. The -01 text is unchanged. The `author_clarifications` block in the JSON file records each answer as "author clarified, pending -02".
+
+- `invalid_issuer`: Table 3 says retry Re-auth. Re-authentication does not repair a broken issuer binding. A new validly issued chain is required. Every `invalid_issuer` row now uses retry `New chain`. The -01 value is kept in `draft_01_retry`.
+- Unknown constraint key: 400 `unsupported_constraint` applies in translation mode and to a key the PEP does not implement at all. 403 `scope_widened` applies when a native child adds a constraint the parent did not authorize.
+- Status data: Section 3.5 is normative. Malformed or missing or future-dated status data gives 503 `status_unknown`. NEG-12a means stale only and gives 503 `revocation_stale`.
+- `sub` mismatch across hops: this is a chain-integrity fault and not a grant replay. -02 may add a dedicated 403 code. ADAE has no per-hop `sub`. It pins the root principal with `expected_root_issuer`.
 
 ## Precedence difference
 

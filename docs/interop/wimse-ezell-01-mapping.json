@@ -15,6 +15,36 @@
     "none": "The draft defines no code for this condition. Adapters choose their own fail-closed response."
   },
   "precedence_differs": "True when the draft would report a different code for some multi-fault inputs because ADAE evaluates this check at a different point. See the companion markdown.",
+  "author_clarifications": {
+    "source": "Author correspondence 2026-12-22 (Theo Ezell). The draft text of -01 is unchanged. These are the author's stated intent for -02.",
+    "status": "author clarified, pending -02",
+    "items": [
+      {
+        "topic": "sub mismatch across hops",
+        "draft_01": "403 grant_replayed (Section 2.2)",
+        "clarified": "A sub mismatch across hops is a chain-integrity fault, not a grant replay. -02 may add a dedicated code such as invalid_subject or principal_mismatch at 403.",
+        "adae": "Different by design. ADAE carries no per-hop sub. The root principal is pinned out of band with expected_root_issuer (root_issuer_mismatch). No row in this file maps to grant_replayed."
+      },
+      {
+        "topic": "unrecognized constraint key",
+        "draft_01": "400 unsupported_constraint (Section 2.2) and 403 scope_widened (Section 3.2) for the same condition",
+        "clarified": "400 unsupported_constraint applies in compatibility or translation mode and to a key the PEP does not implement at all. 403 scope_widened applies in native attenuation when a child adds a constraint the parent did not authorize.",
+        "adae": "ADAE rejects an unknown payload member as envelope_malformed. See the envelope_malformed row."
+      },
+      {
+        "topic": "status_unknown vs revocation_stale",
+        "draft_01": "Section 3.5 gives 503 status_unknown for malformed status. NEG-12a lists stale or malformed list as 503 revocation_stale.",
+        "clarified": "Section 3.5 is normative. Malformed or missing or future-dated status data gives 503 status_unknown. NEG-12a means stale only and gives 503 revocation_stale.",
+        "adae": "Revocation and freshness codes are not mapped in this file. ADAE raises one RevocationFreshnessError class for both cases."
+      },
+      {
+        "topic": "invalid_issuer retry",
+        "draft_01": "Re-auth (Table 3)",
+        "clarified": "Re-authentication does not repair the fault. A new validly issued chain is required.",
+        "adae": "Every invalid_issuer row uses retry New chain. Each row keeps the -01 value in draft_01_retry."
+      }
+    ]
+  },
   "rows": [
     {
       "adae_code": "chain_malformed",
@@ -50,7 +80,7 @@
       "retry": "No",
       "mapping": "partial",
       "precedence_differs": true,
-      "note": "Covers a wrong envelope shape and a missing or unknown payload member. The draft gives a missing del_depth 403 depth_exceeded and an unknown constraint key 400 unsupported_constraint or 403 scope_widened."
+      "note": "Covers a wrong envelope shape and a missing or unknown payload member. The draft gives a missing del_depth 403 depth_exceeded. For an unknown constraint key -01 gives both 400 unsupported_constraint and 403 scope_widened. Author clarified, pending -02: 400 unsupported_constraint applies in translation mode and to a key the PEP does not implement at all. 403 scope_widened applies when a native child adds a constraint the parent did not authorize."
     },
     {
       "adae_code": "unsupported_version",
@@ -155,10 +185,11 @@
       "http_status": 401,
       "error_urn": "urn:ietf:params:wimse:error:invalid-issuer",
       "outcome_class": "policy",
-      "retry": "Re-auth",
+      "retry": "New chain",
+      "draft_01_retry": "Re-auth",
       "mapping": "clean",
       "precedence_differs": false,
-      "note": "Root issuer differs from the out-of-band trusted root principal."
+      "note": "Root issuer differs from the out-of-band trusted root principal. Retry is New chain and not the -01 value Re-auth. This follows the author's stated intent for -02 (author correspondence 2026-12-22)."
     },
     {
       "adae_code": "root_key_untrusted",
@@ -167,10 +198,11 @@
       "http_status": 401,
       "error_urn": "urn:ietf:params:wimse:error:invalid-issuer",
       "outcome_class": "policy",
-      "retry": "Re-auth",
+      "retry": "New chain",
+      "draft_01_retry": "Re-auth",
       "mapping": "clean",
       "precedence_differs": false,
-      "note": "Root key id is not in the trust bundle or its JWK kid differs."
+      "note": "Root key id is not in the trust bundle or its JWK kid differs. Retry is New chain and not the -01 value Re-auth. This follows the author's stated intent for -02 (author correspondence 2026-12-22)."
     },
     {
       "adae_code": "issuer_not_parent_delegatee",
@@ -179,10 +211,11 @@
       "http_status": 401,
       "error_urn": "urn:ietf:params:wimse:error:invalid-issuer",
       "outcome_class": "policy",
-      "retry": "Re-auth",
+      "retry": "New chain",
+      "draft_01_retry": "Re-auth",
       "mapping": "clean",
       "precedence_differs": false,
-      "note": "Child issuer is not the parent delegatee."
+      "note": "Child issuer is not the parent delegatee. Retry is New chain and not the -01 value Re-auth. This follows the author's stated intent for -02 (author correspondence 2026-12-22)."
     },
     {
       "adae_code": "signer_not_delegated_key",
@@ -191,10 +224,11 @@
       "http_status": 401,
       "error_urn": "urn:ietf:params:wimse:error:invalid-issuer",
       "outcome_class": "policy",
-      "retry": "Re-auth",
+      "retry": "New chain",
+      "draft_01_retry": "Re-auth",
       "mapping": "clean",
       "precedence_differs": false,
-      "note": "Child key id is not the key the parent delegated."
+      "note": "Child key id is not the key the parent delegated. Retry is New chain and not the -01 value Re-auth. This follows the author's stated intent for -02 (author correspondence 2026-12-22)."
     },
     {
       "adae_code": "key_invalid",
@@ -227,10 +261,11 @@
       "http_status": 401,
       "error_urn": "urn:ietf:params:wimse:error:invalid-issuer",
       "outcome_class": "policy",
-      "retry": "Re-auth",
+      "retry": "New chain",
+      "draft_01_retry": "Re-auth",
       "mapping": "clean",
       "precedence_differs": false,
-      "note": "Ed25519 verification under the root trust key or the parent-delegated key failed."
+      "note": "Ed25519 verification under the root trust key or the parent-delegated key failed. Retry is New chain and not the -01 value Re-auth. This follows the author's stated intent for -02 (author correspondence 2026-12-22)."
     },
     {
       "adae_code": "duplicate_id",
