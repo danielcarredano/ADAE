@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ada_ledger.binding import CrossLayerBindingError, verify_cross_layer_binding
-from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
+from ada_ledger.canonical_json import CanonicalizationError, parse_json_strict
+from ada_ledger.delegation import (
+    DelegationChainError,
+    UnenforceableConstraintError,
+    verify_delegation_chain,
+)
 from ada_ledger.interop import (
     InteropCredentialError,
     VerifiedSpiffeJwtSvid,
@@ -74,8 +79,18 @@ class ReferenceDelegationTarget:
             if not isinstance(now_value, str):
                 raise TypeError("now must be an ISO-8601 timestamp")
             now = datetime.fromisoformat(now_value)
+            if "chain_json" in values:
+                # Raw JSON text lets a probe carry a duplicate member. A parsed
+                # mapping cannot hold one, so the strict parser must see the text.
+                if "chain" in values or not isinstance(values["chain_json"], str):
+                    raise TypeError("chain_json must be the only chain input and must be text")
+                chain = parse_json_strict(values["chain_json"])
+            else:
+                chain = values["chain"]
+            # This target has no ledger. It cannot charge max_calls or
+            # max_spend_minor, so an otherwise valid chain reads unproved.
             verify_delegation_chain(
-                values["chain"],
+                chain,
                 trusted_root_keys=values["trusted_root_keys"],
                 expected_root_issuer=values["expected_root_issuer"],
                 expected_audience=values["expected_audience"],
@@ -83,8 +98,11 @@ class ReferenceDelegationTarget:
                 required_resource=values["required_resource"],
                 now=now,
                 max_chain_length=values["max_chain_length"],
+                stateless=True,
             )
-        except (DelegationChainError, KeyError, OverflowError, TypeError, ValueError):
+        except UnenforceableConstraintError:
+            return {"decision": "reject", "reason_code": "unenforceable_constraint"}
+        except (CanonicalizationError, DelegationChainError, KeyError, OverflowError, TypeError, ValueError):
             return {"decision": "reject", "reason_code": "delegation_rejected"}
         return {"decision": "accept"}
 

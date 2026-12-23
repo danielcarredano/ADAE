@@ -17,7 +17,7 @@ async def test_reference_delegation_verifier_matches_every_published_vector():
     assert report["suite_id"] == "adae.delegation-chain.v1"
     assert report["summary"]["fail"] == 0
     assert report["summary"]["error"] == 0
-    assert report["summary"]["pass"] == report["summary"]["total"] == 29
+    assert report["summary"]["pass"] == report["summary"]["total"] == 31
 
 
 def test_delegation_manifest_and_probe_ids_match():
@@ -50,4 +50,7 @@ async def test_delegation_conformance_report_does_not_disclose_probe_material():
     assert "conformance-private-key-fixture" not in rendered
     assert "private_key" not in rendered
     assert "org:acme" not in rendered
-    assert report["summary"]["fail"] == 2  # both positive controls are intentionally rejected
+    # The reference target is stateless. It cannot charge call or spend
+    # ceilings, so no vector expects accept and a reject-all target passes.
+    # The ledger-backed accept path is covered in test_delegation_check_expectations.
+    assert report["summary"]["fail"] == 0

@@ -1,6 +1,6 @@
 {
   "suite_id": "adae.runtime-enforcement.v0",
-  "expectations_version": "0.1.0-draft",
+  "expectations_version": "0.2.0-draft",
   "status": "draft",
   "description": "Per-check outcome expectations for runtime enforcement at the execution gateway. Separate from the static delegation-chain profile. Additive and non-normative.",
   "outcomes": {
@@ -13,10 +13,15 @@
     "valid is a boolean and is true only when every check is proved.",
     "A reject vector names exactly one first_blocking_check and its outcome.",
     "Checks before the first blocking check are proved. Checks after it are not_evaluated.",
+    "executed is false for a reject vector, except when the first blocking check is effect and its outcome is unproved. Then executed is null because the gateway cannot know whether the effect happened.",
     "A check with no recorded outcome is a harness error and never a pass.",
-    "A harness exit code or an agent summary is not evidence of any outcome. The outcome comes from the gateway's recorded reason code."
+    "A harness exit code or an agent summary is not evidence of any outcome. The outcome comes from the gateway's recorded reason code or the ledger's claim refusal."
   ],
   "checks": [
+    {
+      "name": "one_time_claim",
+      "condition": "The ledger grants the single execution attempt for this receipt and returns its receipt context. A receipt that already has an attempt is refused with the existing replay code."
+    },
     {
       "name": "receipt_verification",
       "condition": "The gateway re-reads the signed receipt context and it verifies for this principal and action."
@@ -27,7 +32,7 @@
     },
     {
       "name": "effect",
-      "condition": "The adapter runs exactly once under the claimed attempt."
+      "condition": "The adapter runs exactly once under the claimed attempt and acknowledges the outcome."
     }
   ],
   "cases": [
@@ -42,6 +47,7 @@
       "missing_input": "claim decision from the replay coordinator",
       "reason_code": "replay_coordinator_unavailable",
       "checks": {
+        "one_time_claim": "proved",
         "receipt_verification": "proved",
         "runtime_enforcement": "unproved",
         "effect": "not_evaluated"
@@ -56,6 +62,7 @@
       "outcome": "false",
       "reason_code": "distributed_replay_claim_rejected",
       "checks": {
+        "one_time_claim": "proved",
         "receipt_verification": "proved",
         "runtime_enforcement": "false",
         "effect": "not_evaluated"
@@ -68,10 +75,74 @@
       "executed": true,
       "reason_code": null,
       "checks": {
+        "one_time_claim": "proved",
         "receipt_verification": "proved",
         "runtime_enforcement": "proved",
         "effect": "proved"
       }
+    },
+    {
+      "id": "RT-004",
+      "title": "Retry while the original claim is in flight",
+      "valid": false,
+      "executed": false,
+      "first_blocking_check": "one_time_claim",
+      "outcome": "false",
+      "reason_code": "replay",
+      "recorded_status": "claimed",
+      "checks": {
+        "one_time_claim": "false",
+        "receipt_verification": "not_evaluated",
+        "runtime_enforcement": "not_evaluated",
+        "effect": "not_evaluated"
+      },
+      "draft_expectation": "409 operation_in_flight with the record kept IN_FLIGHT (Table 2 and NEG-10b)",
+      "note": "The reading is for the retry. The original attempt stays claimed and later runs its effect once. ADAE cannot tell an in-flight retry from a replay after success. Both read replay."
+    },
+    {
+      "id": "RT-005",
+      "title": "Adapter timeout with reconciliation unavailable",
+      "valid": false,
+      "executed": null,
+      "first_blocking_check": "effect",
+      "outcome": "unproved",
+      "missing_input": "adapter acknowledgement of the downstream outcome",
+      "reason_code": "executor_outcome_unknown",
+      "recorded_status": "indeterminate",
+      "checks": {
+        "one_time_claim": "proved",
+        "receipt_verification": "proved",
+        "runtime_enforcement": "proved",
+        "effect": "unproved"
+      },
+      "retry_reason_code": "replay",
+      "draft_expectation": "503 with Retry-After while the record stays IN_FLIGHT. AMBIGUOUS is not persisted (Table 2)",
+      "note": "The gateway fails closed. It persists the terminal indeterminate state and refuses a later claim on the same receipt with replay. An operator reconciles with the stored idempotency key. The reading is the same whether the timeout came before or after the downstream effect."
+    },
+    {
+      "id": "RT-006",
+      "title": "Replay after success",
+      "valid": false,
+      "executed": false,
+      "first_blocking_check": "one_time_claim",
+      "outcome": "false",
+      "reason_code": "replay",
+      "recorded_status": "succeeded",
+      "checks": {
+        "one_time_claim": "false",
+        "receipt_verification": "not_evaluated",
+        "runtime_enforcement": "not_evaluated",
+        "effect": "not_evaluated"
+      },
+      "draft_expectation": "403 grant_replayed (Table 2 and NEG-10a)",
+      "note": "The reading is for the replay. The original effect ran once and stays recorded as succeeded. ADAE returns no cached receipt for the replay."
+    }
+  ],
+  "open_design_decisions": [
+    {
+      "id": "RT-001",
+      "topic": "Retryable outage before dispatch",
+      "note": "draft-ezell-wimse-delegation-interop-profile-01 expects a retryable 503 when the outcome service is unavailable. ADAE records RT-001 as failed and burns the receipt. A new receipt is needed. RT-001 behavior is unchanged here. Whether to keep the receipt claimable is open."
     }
   ]
 }

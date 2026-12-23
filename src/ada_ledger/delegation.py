@@ -13,6 +13,15 @@ class DelegationChainError(ValueError):
     """A signed delegation chain is invalid or exceeds delegated authority."""
 
 
+class UnenforceableConstraintError(DelegationChainError):
+    """A stateless verifier cannot enforce the call or spend ceiling.
+
+    The chain is otherwise valid. The verifier still fails closed. The reading
+    is unproved rather than valid because no stateful ledger charged the
+    ceiling for this request.
+    """
+
+
 def _decode(value: Any, length: int) -> bytes:
     if not isinstance(value, str) or not value:
         raise DelegationChainError("expected a non-empty base64url value")
@@ -91,13 +100,22 @@ def verify_delegation_chain(
     required_resource: str,
     now: datetime | None = None,
     max_chain_length: int = 16,
+    stateless: bool = False,
 ) -> tuple[str, ...]:
     """Verify parent-authorized, attenuated Ed25519 delegation hops.
 
     Root trust and root issuer are supplied out-of-band. Every child must be
     signed by the exact public key its parent delegated to that child.
     Revocation and live policy checks remain separate mandatory verifier steps.
+
+    max_calls and max_spend_minor are cumulative ceilings. Only a stateful
+    ledger can charge them. Callers that hand the verified chain to that ledger
+    keep the default. A stateless caller passes ``stateless=True``. It then
+    gets UnenforceableConstraintError for an otherwise valid chain instead of
+    an accept it cannot back.
     """
+    if not isinstance(stateless, bool):
+        raise TypeError("stateless must be a boolean")
     if not isinstance(chain, Sequence) or isinstance(chain, (str, bytes)) or not chain:
         raise DelegationChainError("chain must be a non-empty sequence")
     if not isinstance(trusted_root_keys, Mapping) or not trusted_root_keys:
@@ -213,5 +231,9 @@ def verify_delegation_chain(
         parent_hash = delegation_digest(envelope)
         parent, parent_child_key = payload, child_key
 
+    if stateless:
+        raise UnenforceableConstraintError(
+            "call or spend ceiling cannot be enforced by a stateless verifier"
+        )
     return tuple(verified_ids)
 

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from ada_ledger.canonical_json import CanonicalizationError, parse_json_strict
 from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
 from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
 
@@ -57,6 +58,8 @@ REASONS = [
     ("child validity exceeds parent validity", "scope_containment", "false"),
     ("child increases parent", "scope_containment", "false"),
     ("child changes parent budget currency", "scope_containment", "false"),
+    ("duplicate JSON property", "envelope_schema", "false"),
+    ("call or spend ceiling cannot be enforced", "ceiling_enforcement", "unproved"),
 ]
 
 
@@ -67,12 +70,14 @@ def _classify(reason: str) -> tuple[str, str]:
     raise AssertionError(f"unmapped verifier reason: {reason}")
 
 
-def _verify(request_input: dict) -> str | None:
+def _verify(request_input: dict, *, stateless: bool = True) -> str | None:
+    """Run the reference verifier as a stateless verifier unless told otherwise."""
     data = dict(request_input)
     data["now"] = datetime.fromisoformat(data["now"])
     try:
-        verify_delegation_chain(data.pop("chain"), **data)
-    except DelegationChainError as exc:
+        chain = parse_json_strict(data.pop("chain_json")) if "chain_json" in data else data.pop("chain")
+        verify_delegation_chain(chain, stateless=stateless, **data)
+    except (CanonicalizationError, DelegationChainError) as exc:
         return str(exc)
     return None
 
@@ -99,6 +104,11 @@ def test_shape_of_each_expectation():
                 assert case["first_blocking_check"] in CHECKS, case["id"]
             if case["outcome"] == "unproved":
                 assert case.get("missing_input"), case["id"]
+            if "checks" in case:
+                assert set(case["checks"]) == set(CHECKS), case["id"]
+                assert case["checks"][case["first_blocking_check"]] == case["outcome"], case["id"]
+                others = [v for k, v in case["checks"].items() if k != case["first_blocking_check"]]
+                assert set(others) <= {"proved", "not_evaluated"}, case["id"]
 
 
 @pytest.mark.parametrize("probe", build_delegation_chain_probes(), ids=lambda probe: probe.case_id)
@@ -124,3 +134,19 @@ def test_proposed_untrusted_signer_reads_as_unproved_authority_path():
     proposed = {case["id"]: case for case in EXPECTATIONS["proposed"]}["DEL-P02"]
     assert _classify(_verify(request_input)) == (proposed["first_blocking_check"], proposed["outcome"])
 
+
+
+@pytest.mark.parametrize("case_id", ["DEL-001", "DEL-002"])
+def test_unenforceable_ceiling_is_the_only_gap_in_the_former_controls(case_id):
+    """NEG-13. The same chain verifies when a ledger charges the ceilings."""
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == case_id)
+    assert _verify(probe.request["input"], stateless=False) is None
+    reason = _verify(probe.request["input"])
+    assert _classify(reason) == ("ceiling_enforcement", "unproved")
+
+
+def test_duplicate_member_is_the_only_fault_in_del_031():
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-031")
+    request_input = dict(probe.request["input"])
+    request_input["chain"] = json.loads(request_input.pop("chain_json"))
+    assert _verify(request_input, stateless=False) is None

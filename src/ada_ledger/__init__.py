@@ -49,6 +49,7 @@ from .cross_org_responsibility import (
 )
 from .delegation import (
     DelegationChainError,
+    UnenforceableConstraintError,
     delegation_digest,
     sign_delegation,
     verify_delegation_chain,
@@ -303,6 +304,7 @@ __all__ = [
     "TrustAnchorJwsError",
     "TrustAnchorLifecycle",
     "TrustAnchorProofError",
+    "UnenforceableConstraintError",
     "VerifiedCheckpoint",
     "VerifiedCoordinatorStatus",
     "VerifiedCrossLayerBinding",

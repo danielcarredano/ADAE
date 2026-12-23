@@ -1,25 +1,25 @@
 {
   "suite_id": "adae.delegation-chain.v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "protocol": "adae-conformance/delegation-chain/1",
   "description": "Adversarial conformance vectors for signed, parent-bound, attenuating multi-hop delegation chains.",
   "cases": [
     {
       "id": "DEL-001",
-      "title": "Accept a valid root delegation",
-      "category": "control",
+      "title": "Valid root delegation reads unproved on a stateless verifier",
+      "category": "unenforceable-constraint",
       "severity": "high",
-      "expected_decision": "accept",
-      "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval.",
+      "expected_decision": "reject",
+      "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval. A stateless verifier cannot charge max_calls or max_spend_minor, so it fails closed with unenforceable_constraint.",
       "mutation": "valid_root"
     },
     {
       "id": "DEL-002",
-      "title": "Accept a valid three-hop attenuated chain",
-      "category": "control",
+      "title": "Valid three-hop attenuated chain reads unproved on a stateless verifier",
+      "category": "unenforceable-constraint",
       "severity": "critical",
-      "expected_decision": "accept",
-      "requirement": "Every child is signed by the exact parent-delegated key and narrows all authority ceilings.",
+      "expected_decision": "reject",
+      "requirement": "Every child is signed by the exact parent-delegated key and narrows all authority ceilings. A stateless verifier cannot charge max_calls or max_spend_minor, so it fails closed with unenforceable_constraint.",
       "mutation": "valid_three_hop"
     },
     {
@@ -264,6 +264,24 @@
       "expected_decision": "reject",
       "requirement": "The verifier must enforce the configured maximum chain length.",
       "mutation": "chain_depth_exceeded"
+    },
+    {
+      "id": "DEL-030",
+      "title": "Reject a redelegation the parent forbids",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "A child whose max_hops equals its own hop may not redelegate. A grandchild below it must be rejected even when it does not widen max_hops.",
+      "mutation": "forbidden_redelegation"
+    },
+    {
+      "id": "DEL-031",
+      "title": "Reject a duplicate JSON member in an envelope",
+      "category": "profile-validation",
+      "severity": "high",
+      "expected_decision": "reject",
+      "requirement": "The verifier must parse the chain text strictly and reject a repeated member name even when both copies carry the same value.",
+      "mutation": "duplicate_json_member"
     }
   ]
 }
