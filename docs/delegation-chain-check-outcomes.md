@@ -6,7 +6,7 @@
 
 This is a draft. It is non-normative. The expectations live in `src/adae_conformance/delegation_chain_v1_checks.json`.
 
-The profile now has 31 vectors. DEL-030 and DEL-031 are new. DEL-001 and DEL-002 changed from accept to reject on a stateless verifier. See [Unenforceable ceilings](#unenforceable-ceilings-neg-13). No other accept or reject decision changed.
+The profile now has 31 vectors. DEL-030 and DEL-031 are new. DEL-001 and DEL-002 still expect accept. The reference target now charges their ceilings in an in-memory ledger. A stateless verifier must reject them. See [Unenforceable ceilings](#unenforceable-ceilings-neg-13). No accept or reject decision changed.
 
 The shape follows the discussion in cosai-oasis/ws4-secure-design-agentic-systems#410. It reuses the proved or unproved or false shape from cosai-oasis/ws4-secure-design-agentic-systems#99. It adds not_evaluated for a check that did not run.
 
@@ -47,7 +47,7 @@ Today a vector expects only accept or reject. A missing input and a scope escala
 
 | Vectors | First blocking check | Outcome |
 |---|---|---|
-| DEL-001 and DEL-002 | ceiling_enforcement | unproved |
+| DEL-001 and DEL-002 | none. Valid when a ledger charges the ceilings | all proved |
 | DEL-003 and DEL-004 and DEL-007 and DEL-008 | signature | false |
 | DEL-005 and DEL-006 | authority_path | false |
 | DEL-009 to DEL-017 | scope_containment | false |
@@ -58,17 +58,19 @@ Today a vector expects only accept or reject. A missing input and a scope escala
 
 The test `tests/test_delegation_check_expectations.py` runs the reference verifier on every probe. It maps the rejection reason to a check. It fails if the mapping drifts from the file.
 
-DEL-001 and DEL-002 read unproved. RT-001 and RT-005 in the runtime profile also do. DEL-004 swaps the trusted key under the same key id. A verifier cannot tell it apart from a forged signature. So it reads signature false.
+A stateless verifier reads DEL-001 and DEL-002 unproved at ceiling_enforcement. RT-001 and RT-005 in the runtime profile also read unproved. DEL-004 swaps the trusted key under the same key id. A verifier cannot tell it apart from a forged signature. So it reads signature false.
 
 ## Unenforceable ceilings (NEG-13)
 
 max_calls and max_spend_minor are cumulative ceilings. Only a stateful ledger can charge them. ADAE charges them in the acceptance transaction. A stateless verifier has no ledger. It used to accept a chain whose ceilings it could not enforce.
 
-draft-ezell-wimse-delegation-interop-profile-01 row NEG-13 says a stateless verifier must fail with unenforceable_constraint. `verify_delegation_chain` now takes `stateless=True`. With it an otherwise valid chain raises `UnenforceableConstraintError`. That error is a `DelegationChainError`, so every caller still fails closed. The conformance reference target is stateless. It passes `stateless=True` and rejects with reason code unenforceable_constraint.
+draft-ezell-wimse-delegation-interop-profile-01 row NEG-13 says a stateless verifier must fail with unenforceable_constraint. `verify_delegation_chain` now takes `stateless=True`. With it an otherwise valid chain raises `UnenforceableConstraintError`. That error is a `DelegationChainError`, so every caller still fails closed. Ledger-backed callers keep the default. Their behavior does not change.
 
-Ledger-backed callers keep the default. Their behavior does not change. A test shows that DEL-001 and DEL-002 still verify when a ledger charges the ceilings.
+The conformance reference target is not stateless. It builds a fresh in-memory ledger for each vector. It verifies with the default mode. It then charges one call at every hop. It accepts only when every hop has room. So DEL-001 and DEL-002 expect accept.
 
-The corpus no longer has an accept control for a stateless target. A target that rejects every vector now matches all 31 decisions. The per-check reading still separates unproved from false.
+A stateless verifier must return unproved or reject for ceilings it cannot enforce. Tests show that DEL-001 and DEL-002 raise `UnenforceableConstraintError` with `stateless=True`.
+
+The corpus has 2 accept vectors and 29 reject vectors. A target that rejects every vector fails exactly DEL-001 and DEL-002. A test checks this.
 
 The Go verifier is not changed in this draft. It reads its own vectors in `conformance/vectors`.
 

@@ -15,7 +15,15 @@ from pathlib import Path
 import pytest
 
 from ada_ledger.canonical_json import CanonicalizationError, parse_json_strict
-from ada_ledger.delegation import DelegationChainError, verify_delegation_chain
+from ada_ledger.conformance_reference import (
+    InMemoryCeilingLedger,
+    ReferenceDelegationTarget,
+)
+from ada_ledger.delegation import (
+    DelegationChainError,
+    UnenforceableConstraintError,
+    verify_delegation_chain,
+)
 from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,8 +78,8 @@ def _classify(reason: str) -> tuple[str, str]:
     raise AssertionError(f"unmapped verifier reason: {reason}")
 
 
-def _verify(request_input: dict, *, stateless: bool = True) -> str | None:
-    """Run the reference verifier as a stateless verifier unless told otherwise."""
+def _verify(request_input: dict, *, stateless: bool = False) -> str | None:
+    """Run the reference verifier in ledger-backed mode unless told otherwise."""
     data = dict(request_input)
     data["now"] = datetime.fromisoformat(data["now"])
     try:
@@ -137,12 +145,43 @@ def test_proposed_untrusted_signer_reads_as_unproved_authority_path():
 
 
 @pytest.mark.parametrize("case_id", ["DEL-001", "DEL-002"])
-def test_unenforceable_ceiling_is_the_only_gap_in_the_former_controls(case_id):
-    """NEG-13. The same chain verifies when a ledger charges the ceilings."""
+def test_unenforceable_ceiling_is_the_only_gap_for_a_stateless_caller(case_id):
+    """NEG-13. The chain verifies when a ledger charges the ceilings."""
     probe = next(p for p in build_delegation_chain_probes() if p.case_id == case_id)
-    assert _verify(probe.request["input"], stateless=False) is None
-    reason = _verify(probe.request["input"])
+    assert _verify(probe.request["input"]) is None
+    reason = _verify(probe.request["input"], stateless=True)
     assert _classify(reason) == ("ceiling_enforcement", "unproved")
+
+
+def test_stateless_caller_gets_unenforceable_constraint_for_del_001():
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-001")
+    data = dict(probe.request["input"])
+    data["now"] = datetime.fromisoformat(data["now"])
+    chain = data.pop("chain")
+    with pytest.raises(UnenforceableConstraintError):
+        verify_delegation_chain(chain, stateless=True, **data)
+
+
+@pytest.mark.parametrize("case_id", ["DEL-001", "DEL-002"])
+def test_reference_target_accepts_controls_through_its_ledger(case_id):
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == case_id)
+    assert ReferenceDelegationTarget().evaluate(probe.request) == {"decision": "accept"}
+
+
+def test_in_memory_ledger_refuses_a_charge_past_a_ceiling():
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-002")
+    chain = probe.request["input"]["chain"]
+    ledger = InMemoryCeilingLedger()
+    smallest_calls = min(envelope["payload"]["max_calls"] for envelope in chain)
+    for _ in range(smallest_calls):
+        ledger.charge(chain)
+    with pytest.raises(DelegationChainError, match="call ceiling exceeded"):
+        ledger.charge(chain)
+    fresh = InMemoryCeilingLedger()
+    smallest_spend = min(envelope["payload"]["max_spend_minor"] for envelope in chain)
+    with pytest.raises(DelegationChainError, match="spend ceiling exceeded"):
+        fresh.charge(chain, spend_minor=smallest_spend + 1)
+    fresh.charge(chain, spend_minor=smallest_spend)
 
 
 def test_duplicate_member_is_the_only_fault_in_del_031():

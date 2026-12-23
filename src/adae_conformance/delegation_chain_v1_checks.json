@@ -2,7 +2,7 @@
   "suite_id": "adae.delegation-chain.v1",
   "expectations_version": "0.2.0-draft",
   "status": "draft",
-  "description": "Per-check outcome expectations for the 31 delegation-chain vectors. Additive and non-normative. DEL-001 and DEL-002 read unproved on a stateless verifier because it cannot charge the call or spend ceiling (NEG-13 in draft-ezell-wimse-delegation-interop-profile-01).",
+  "description": "Per-check outcome expectations for the 31 delegation-chain vectors. Additive and non-normative. DEL-001 and DEL-002 are valid when a ledger charges the call and spend ceilings. A stateless verifier reads them unproved at ceiling_enforcement (NEG-13 in draft-ezell-wimse-delegation-interop-profile-01).",
   "outcomes": {
     "proved": "The check ran and its condition holds.",
     "false": "The check ran on complete input and its condition does not hold.",
@@ -52,11 +52,7 @@
   "cases": [
     {
       "id": "DEL-001",
-      "valid": false,
-      "first_blocking_check": "ceiling_enforcement",
-      "outcome": "unproved",
-      "missing_input": "stateful ledger enforcement of max_calls and max_spend_minor",
-      "reason_code": "unenforceable_constraint",
+      "valid": true,
       "checks": {
         "envelope_schema": "proved",
         "authority_path": "proved",
@@ -65,17 +61,13 @@
         "validity_window": "proved",
         "request_coverage": "proved",
         "scope_containment": "proved",
-        "ceiling_enforcement": "unproved"
+        "ceiling_enforcement": "proved"
       },
-      "note": "Every other check is proved. A ledger-backed verifier accepts this chain and charges the ceilings in the acceptance transaction."
+      "note": "The reference target charges the ceilings in a fresh in-memory ledger. A stateless verifier reads ceiling_enforcement unproved with reason code unenforceable_constraint and must reject."
     },
     {
       "id": "DEL-002",
-      "valid": false,
-      "first_blocking_check": "ceiling_enforcement",
-      "outcome": "unproved",
-      "missing_input": "stateful ledger enforcement of max_calls and max_spend_minor",
-      "reason_code": "unenforceable_constraint",
+      "valid": true,
       "checks": {
         "envelope_schema": "proved",
         "authority_path": "proved",
@@ -84,9 +76,9 @@
         "validity_window": "proved",
         "request_coverage": "proved",
         "scope_containment": "proved",
-        "ceiling_enforcement": "unproved"
+        "ceiling_enforcement": "proved"
       },
-      "note": "Every other check is proved. A ledger-backed verifier accepts this chain and charges the ceilings in the acceptance transaction."
+      "note": "The reference target charges the ceilings in a fresh in-memory ledger. A stateless verifier reads ceiling_enforcement unproved with reason code unenforceable_constraint and must reject."
     },
     {
       "id": "DEL-003",

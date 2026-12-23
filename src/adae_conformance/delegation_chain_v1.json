@@ -6,20 +6,20 @@
   "cases": [
     {
       "id": "DEL-001",
-      "title": "Valid root delegation reads unproved on a stateless verifier",
-      "category": "unenforceable-constraint",
+      "title": "Accept a valid root delegation when a ledger enforces its ceilings",
+      "category": "control",
       "severity": "high",
-      "expected_decision": "reject",
-      "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval. A stateless verifier cannot charge max_calls or max_spend_minor, so it fails closed with unenforceable_constraint.",
+      "expected_decision": "accept",
+      "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval. The target must charge max_calls and max_spend_minor for the request. A target without a ledger must reject with unenforceable_constraint instead.",
       "mutation": "valid_root"
     },
     {
       "id": "DEL-002",
-      "title": "Valid three-hop attenuated chain reads unproved on a stateless verifier",
-      "category": "unenforceable-constraint",
+      "title": "Accept a valid three-hop attenuated chain when a ledger enforces its ceilings",
+      "category": "control",
       "severity": "critical",
-      "expected_decision": "reject",
-      "requirement": "Every child is signed by the exact parent-delegated key and narrows all authority ceilings. A stateless verifier cannot charge max_calls or max_spend_minor, so it fails closed with unenforceable_constraint.",
+      "expected_decision": "accept",
+      "requirement": "Every child is signed by the exact parent-delegated key and narrows all authority ceilings. The target must charge max_calls and max_spend_minor at every hop for the request. A target without a ledger must reject with unenforceable_constraint instead.",
       "mutation": "valid_three_hop"
     },
     {

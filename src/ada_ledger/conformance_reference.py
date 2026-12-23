@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """ADAE's optional local reference adapters for the open conformance runner."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -11,6 +11,7 @@ from ada_ledger.canonical_json import CanonicalizationError, parse_json_strict
 from ada_ledger.delegation import (
     DelegationChainError,
     UnenforceableConstraintError,
+    delegation_digest,
     verify_delegation_chain,
 )
 from ada_ledger.interop import (
@@ -63,8 +64,55 @@ class ReferenceSpiffeTarget:
         }
 
 
+class InMemoryCeilingLedger:
+    """A per-request ledger that charges every hop's call and spend ceiling.
+
+    The conformance reference target builds a fresh ledger for each vector.
+    It charges one call and the requested spend against every hop. A hop
+    whose ceiling would be exceeded fails closed. Nothing is charged unless
+    every hop has room. This keeps the target from accepting a chain whose
+    ceilings nothing enforces.
+    """
+
+    def __init__(self) -> None:
+        self._calls: dict[str, int] = {}
+        self._spend: dict[str, int] = {}
+
+    def charge(
+        self,
+        chain: Sequence[Mapping[str, Any]],
+        *,
+        calls: int = 1,
+        spend_minor: int = 0,
+    ) -> None:
+        if isinstance(calls, bool) or not isinstance(calls, int) or calls < 1:
+            raise ValueError("calls must be a positive integer")
+        if isinstance(spend_minor, bool) or not isinstance(spend_minor, int) or spend_minor < 0:
+            raise ValueError("spend_minor must be a non-negative integer")
+        pending: list[tuple[str, int, int]] = []
+        for envelope in chain:
+            payload = envelope["payload"]
+            digest = delegation_digest(envelope)
+            used_calls = self._calls.get(digest, 0) + calls
+            used_spend = self._spend.get(digest, 0) + spend_minor
+            if used_calls > payload["max_calls"]:
+                raise DelegationChainError("call ceiling exceeded")
+            if used_spend > payload["max_spend_minor"]:
+                raise DelegationChainError("spend ceiling exceeded")
+            pending.append((digest, used_calls, used_spend))
+        for digest, used_calls, used_spend in pending:
+            self._calls[digest] = used_calls
+            self._spend[digest] = used_spend
+
+
 class ReferenceDelegationTarget:
-    """ADAE's in-process signed delegation-chain verifier."""
+    """ADAE's in-process signed delegation-chain verifier.
+
+    The target enforces call and spend ceilings with a fresh in-memory ledger
+    per vector. It therefore verifies with the default ledger-backed mode. A
+    stateless verifier without a ledger must pass ``stateless=True`` and
+    reject with unenforceable_constraint instead.
+    """
 
     name = "ADAE local delegation-chain verifier"
 
@@ -74,6 +122,7 @@ class ReferenceDelegationTarget:
         values = request.get("input")
         if not isinstance(values, Mapping):
             return {"decision": "error", "reason_code": "invalid_probe"}
+        ledger = InMemoryCeilingLedger()
         try:
             now_value = values["now"]
             if not isinstance(now_value, str):
@@ -87,8 +136,6 @@ class ReferenceDelegationTarget:
                 chain = parse_json_strict(values["chain_json"])
             else:
                 chain = values["chain"]
-            # This target has no ledger. It cannot charge max_calls or
-            # max_spend_minor, so an otherwise valid chain reads unproved.
             verify_delegation_chain(
                 chain,
                 trusted_root_keys=values["trusted_root_keys"],
@@ -98,8 +145,10 @@ class ReferenceDelegationTarget:
                 required_resource=values["required_resource"],
                 now=now,
                 max_chain_length=values["max_chain_length"],
-                stateless=True,
             )
+            # The chain is verified. The ledger now charges this request
+            # against every hop. A ceiling it cannot meet fails closed.
+            ledger.charge(chain)
         except UnenforceableConstraintError:
             return {"decision": "reject", "reason_code": "unenforceable_constraint"}
         except (CanonicalizationError, DelegationChainError, KeyError, OverflowError, TypeError, ValueError):

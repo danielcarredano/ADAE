@@ -14,7 +14,7 @@ ADAE publishes seven stable, independently versioned adversarial conformance pro
 - **Corpus:** `src/adae_conformance/delegation_chain_v1.json`
 - **Builder:** `src/adae_conformance/delegation_chain_v1.py`
 - **Specification:** [delegation-chain profile v1](docs/delegation-chain-conformance-v1.md)
-- **Coverage:** 31 adversarial vectors for parent-bound Ed25519 chains, signer/key binding, action/resource/audience attenuation, validity windows, hop/call/spend ceilings, currency, cycle prevention, strict schema validation, duplicate JSON members, forbidden redelegation, ceilings a stateless verifier cannot enforce, and configured depth limits.
+- **Coverage:** 31 vectors (2 accept controls and 29 adversarial rejects) for parent-bound Ed25519 chains, signer/key binding, action/resource/audience attenuation, validity windows, hop/call/spend ceilings, currency, cycle prevention, strict schema validation, duplicate JSON members, forbidden redelegation, ceiling enforcement through a ledger (the reference target uses an in-memory ledger per vector and a stateless verifier must reject), and configured depth limits.
 
 ## Profile 3: Cross-layer identity binding
 
