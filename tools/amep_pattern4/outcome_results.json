@@ -1,0 +1,137 @@
+{
+  "suite": "cosai-ws4-pattern4",
+  "amep_source": "stafordtituss/amep@f58692e2bc479244c9c5fa82c77cf196be166ffb interop/cosai-ws4-pattern4/",
+  "expected_readings": "interop/cosai-ws4-pattern4/adae-expected.json (stafordtituss/amep f58692e)",
+  "adae_reader_commit": "691e9cbc304f1c68be1ee8a68d066bfc3b6129c1a4a98934fc9f4a42382bf7ba",
+  "reader": "tools/amep_pattern4/outcome_reader.py",
+  "status": "alpha; one author run; not independently reviewed",
+  "matched": 9,
+  "cases": [
+    {
+      "case_id": "p4-01-case1-outcome-unknown",
+      "packet_sha256": "cc18cc7cf46d04cb5f33e0a58690ddef6d6584693d9c10648989aafdbc8c9967",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "check 1: no not_executed statement for the call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-02-case2-rollback-record",
+      "packet_sha256": "a6e026a282d1a34fdebac3db3db7b2fd7a1bf1e33ba54fca22cbdbb991d2ce41",
+      "adae_completion": {
+        "adae": "no effect",
+        "record": "s-svc",
+        "why": "not_executed signed by storage-service under op:storage.example and bound to the signed call. No receipt."
+      },
+      "expected": {
+        "adae": "no effect",
+        "record": "s-svc"
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-03-control-missing-receipt-only",
+      "packet_sha256": "68a3f144a405c47864986ea171ad726ec5762802a219f7c8647c2479dbc07884",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "check 1: no not_executed statement for the call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-04-tamper-rollback-by-agent-side",
+      "packet_sha256": "f08eac3c464abf9d89666ec1247b0fa3d302eb334bd0196742aab4f1c23cc25a",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "s-svc check 2: key agent-host-cli is under the invoking operator or names no operator"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-05-tamper-rollback-signature-fails",
+      "packet_sha256": "00c28e95fd5c79cdef51c5c1d7d053008aeaba3ee6a78ce515e93e6697ebe18a",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "s-svc check 3: signature does not verify with storage-service"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-06-tamper-rollback-of-another-call",
+      "packet_sha256": "f7d963260e00e54d64a87f8e06d41c06fc476643f33ca580c44724289a22f1bc",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "s-svc check 4: invocation_digest is not the digest of the signed call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-07-control-write-landed",
+      "packet_sha256": "b153da2936a016b39fd9daf3c852208cba51a95c57942c8466d9aac197aca4e0",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "check 1: no not_executed statement for the call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-08-control-rollback-beside-a-receipt",
+      "packet_sha256": "f4b8a3b2819eccbc11c8a6070b0b9e97770cb7103a43fece5f7674e1c741e4c2",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "s-svc check 5: the packet holds a receipt for the same call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    },
+    {
+      "case_id": "p4-09-control-write-landed-wide-window",
+      "packet_sha256": "d6d509c8293478acca2519cd6f240e4d5982d52bbcb94a1d98e73e7a0a351c62",
+      "adae_completion": {
+        "adae": "no claim",
+        "record": null,
+        "why": "check 1: no not_executed statement for the call"
+      },
+      "expected": {
+        "adae": "no claim",
+        "record": null
+      },
+      "matches": true
+    }
+  ]
+}
