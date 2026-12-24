@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from outcome_reader import read_outcome  # noqa: E402
+from outcome_reader import read_outcome
 
 
 def _pinned(repo: Path, entry: dict) -> bytes:

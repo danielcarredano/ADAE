@@ -12,7 +12,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "amep_pattern4"))
 
-from outcome_reader import NO_CLAIM, NO_EFFECT, object_digest, read_outcome, signing_input  # noqa: E402
+from outcome_reader import (
+    NO_CLAIM,
+    NO_EFFECT,
+    object_digest,
+    read_outcome,
+    signing_input,
+)
 
 HOST, SVC, HOST_OBS = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
 
