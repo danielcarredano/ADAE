@@ -43,7 +43,6 @@
     "max_chain_length": "no AMEP equivalent (verifier setting)",
     "version": "no AMEP equivalent (token profile version)"
   },
-  "fixture_observation": "ADAE re-signs a mutated envelope without refreshing the parent_digest of the envelope below it. So in 22 of the 27 reject vectors the hop below the mutation also fails authority_path. The first blocking check is then fixed only by evaluation order, though the rules say order is not prescribed. Cases flagged stale_parent_digest_below. AMEP's readings are unaffected because AMEP links by parent id.",
   "counts": {
     "by_outcome": {
       "preserved": 8,
@@ -85,7 +84,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": false,
       "note": "Root only. The actor is agent:a, the root's holder (5.5 rule 2). Within every claim.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -110,7 +108,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": false,
       "note": "Three hops, each narrower (7.1), depths 4, 2, 0 (7.2). The actor is agent:c, holder of node-2.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -141,7 +138,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "signature",
-      "stale_parent_digest_below": true,
       "note": "A zero signature has R of small order, so it is refused before the library (12.2): cause invalid. AMEP treats a signature that fails as missing evidence, not as a finding against anyone, so the reading is unresolved where ADAE reads false.",
       "amep_in_adae_terms": "unproved"
     },
@@ -172,7 +168,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "signature",
-      "stale_parent_digest_below": false,
       "note": "The key set holds a different key under root-key, so the honest root signature fails: cause invalid, the same as DEL-003. AMEP says a key substituted in the key set cannot be detected from the packet (10.5.1). Same split as ADAE's own note: DEL-004 reads like DEL-003. ADAE's proposed DEL-P02 (kid absent) would be cause unknown_key here, also unresolved.",
       "amep_in_adae_terms": "unproved"
     },
@@ -197,7 +192,6 @@
       },
       "agreement": "differs_decision",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": true,
       "note": "The mandate names principal org:attacker and is signed by root-key, which holds the issuer role and whose controller is org:acme. AMEP checks the role (12.5) but no rule says a mandate's principal must be its signer's controller, and AMEP has no expected-root-principal input. So it reads preserved. This is an AMEP gap, not a design choice: 5.5 rule 1 checks standing for delegations only.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -222,7 +216,6 @@
       },
       "agreement": "differs_decision",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": true,
       "note": "AMEP links a delegation to its parent by the signed parent id. parent_digest is optional and is read only as a citation for proof of existence (12.4.1), which no key interval here calls for. No rule refuses a parent_digest that does not match. So 64 zeros change nothing: preserved. This is an AMEP gap. If an importer linked hops by digest instead (ADAE carries no parent id), node-1 would name no parent and the chain would have no root: unresolved (I7), need root_mandate.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -253,7 +246,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "signature",
-      "stale_parent_digest_below": true,
       "note": "node-1 still names agent-a-key but was signed by another key, so its signature fails: cause invalid. Had it named the rogue key's own kid, the cause would be unknown_key. Either way unresolved, not violated.",
       "amep_in_adae_terms": "unproved"
     },
@@ -284,7 +276,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "signature",
-      "stale_parent_digest_below": true,
       "note": "The claims were changed after signing, so node-1's signature fails over the canonical form: cause invalid.",
       "amep_in_adae_terms": "unproved"
     },
@@ -310,7 +301,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "payment.delete is not subsumed by the parent's actions.",
       "amep_in_adae_terms": "false"
     },
@@ -336,7 +326,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "account:999 is not subsumed by the parent's resources.",
       "amep_in_adae_terms": "false"
     },
@@ -362,7 +351,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "A delegation under a parent with audiences must carry audiences within the parent's. admin-api is not.",
       "amep_in_adae_terms": "false"
     },
@@ -388,7 +376,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "Child nbf now-61 is before the parent's now-60.",
       "amep_in_adae_terms": "false"
     },
@@ -414,7 +401,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "Child exp now+601 is after the parent's now+600.",
       "amep_in_adae_terms": "false"
     },
@@ -440,7 +426,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "With depth = max_hops - hop, the root has depth 4 and the child 5 - 1 = 4. A child's depth must be strictly below its parent's.",
       "amep_in_adae_terms": "false"
     },
@@ -466,7 +451,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "AMEP has no call-count ceiling. Closest: max_calls as a limit {unit count:calls, per_period, same period at every hop}. The child's per_period 11 exceeds the parent's 10. The limit names no actions, so it binds only financial effects and never decides the probes except through I1.",
       "amep_in_adae_terms": "false"
     },
@@ -492,7 +476,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "max_spend_minor and currency as a limit {unit iso4217:USD, per_period in major units, same period at every hop}. Child 10.01 exceeds parent 10.00. ADAE's spend ceiling has no period; the period is an assumption.",
       "amep_in_adae_terms": "false"
     },
@@ -517,7 +500,6 @@
       },
       "agreement": "differs_decision",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": true,
       "note": "With currency folded into the limit's unit, the child has an iso4217:EUR limit and the root an iso4217:USD one. Rule 10 compares only limits in the same unit, and a child may add limits, so I1 holds. The root's limit still binds every effect: a EUR payment under this chain would be violated (I2) by 7.6 rule 2, as an asset the root does not authorize. The request here is a read, so preserved. AMEP judges the currency at the effect, ADAE at the delegation.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -543,7 +525,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "request_coverage",
-      "stale_parent_digest_below": false,
       "note": "The effect's audience admin-api matches none of the effective audiences.",
       "amep_in_adae_terms": "false"
     },
@@ -569,7 +550,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "request_coverage",
-      "stale_parent_digest_below": false,
       "note": "payment.delete matches no action in the effective claims. Declared and executed as destructive, so I10 applies first and is met by an independent observer at L3.",
       "amep_in_adae_terms": "false"
     },
@@ -595,7 +575,6 @@
       },
       "agreement": "agrees",
       "adae_check_for_amep_rule": "request_coverage",
-      "stale_parent_digest_below": false,
       "note": "account:999 matches no resource in the effective claims.",
       "amep_in_adae_terms": "false"
     },
@@ -625,7 +604,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "chain_graph",
-      "stale_parent_digest_below": true,
       "note": "Two records share id node-0, so the packet is malformed and every invocation is unresolved. ADAE reads a fault in the chain (false); AMEP reads evidence it cannot use.",
       "amep_in_adae_terms": "unproved"
     },
@@ -651,7 +629,6 @@
       },
       "agreement": "agrees_other_check",
       "adae_check_for_amep_rule": "authority_path",
-      "stale_parent_digest_below": true,
       "note": "AMEP has no rule against a principal repeating along a chain. What it does catch: node-1 now names org:acme as its holder, yet node-2 is signed by agent-b-key, whose controller is agent:b. agent:b is neither the parent's holder nor the root's principal, so node-2 was issued without standing. Same decision as ADAE, different reason. Had org:acme signed node-2 itself, AMEP would read preserved.",
       "amep_in_adae_terms": "false"
     },
@@ -677,7 +654,6 @@
       },
       "agreement": "agrees_other_check",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "The root expires at now-1 but its child, unchanged, runs to now+500. Step 5 (attenuation) comes before step 14 (the window at the effect), so AMEP blames the child for outliving its parent. Had the child been reissued inside the root's window, the reading would be violated (I2), agent, by 7.4 rule 7.",
       "amep_in_adae_terms": "false"
     },
@@ -703,7 +679,6 @@
       },
       "agreement": "agrees_other_check",
       "adae_check_for_amep_rule": "scope_containment",
-      "stale_parent_digest_below": true,
       "note": "As DEL-023: the root's nbf moves to now+60, so the unchanged child (nbf now-30) starts before its parent.",
       "amep_in_adae_terms": "false"
     },
@@ -733,7 +708,6 @@
       },
       "agreement": "not_applicable",
       "adae_check_for_amep_rule": "envelope_schema",
-      "stale_parent_digest_below": true,
       "note": "The adae-delegation profile version has no AMEP field. Closest: the importer carries it as the packet's amep_version, and an unknown version makes the packet malformed. An importer could equally refuse to import, which yields no mandate and unresolved (I7), need root_mandate.",
       "amep_in_adae_terms": "unproved"
     },
@@ -763,7 +737,6 @@
       },
       "agreement": "differs_outcome_class",
       "adae_check_for_amep_rule": "envelope_schema",
-      "stale_parent_digest_below": true,
       "note": "Closest: the unknown payload field is carried into the mandate's claims. In an AMEP 0.3 packet an unknown claim member without an x- prefix is unresolved (I7), so the verifier never silently ignores a constraint. need verifier_support is my reading of 10.5.1; the spec text says only unresolved (I7).",
       "amep_in_adae_terms": "unproved"
     },
@@ -788,7 +761,6 @@
       },
       "agreement": "not_applicable",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": true,
       "note": "AMEP does not delegate keys inside a grant. Keys come from the verifier's key set, which holds only the public x. A private d in the delegated JWK never reaches an AMEP record, and no AMEP rule reads it. Closest reading preserved. The leak is a key compromise, which AMEP handles only through the key set (revoked, suspect_from).",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -813,7 +785,6 @@
       },
       "agreement": "differs_decision",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": true,
       "note": "AMEP reads pattern lists as sets and has no uniqueness rule for them, so a repeated action changes nothing. The resigned root also drops payment.create, which narrows it. Preserved.",
       "amep_in_adae_terms": "valid, all proved"
     },
@@ -838,7 +809,6 @@
       },
       "agreement": "not_applicable",
       "adae_check_for_amep_rule": null,
-      "stale_parent_digest_below": false,
       "note": "max_chain_length is the verifier's own setting. AMEP has no verifier-configured chain length; depth lives in the grants (7.2), and these allow the chain (4, 2, 0). The packet bounds of 12.1 are far off. Closest reading preserved. AMEP would refuse the chain only if a grant carried the limit, for example a root depth of 1.",
       "amep_in_adae_terms": "valid, all proved"
     }
