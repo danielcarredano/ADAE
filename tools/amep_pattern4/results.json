@@ -1,0 +1,287 @@
+{
+  "suite": "cosai-ws4-pattern4",
+  "amep_source": "stafordtituss/amep@f92c0960611c45085359490b7f18f2dfdd2b4f40 interop/cosai-ws4-pattern4/",
+  "adae_verifier_commit": "864f59bbab806f6a087913d35a6f36e1a29b5184020c5ef9abadca8359914f34",
+  "verifier": "ada_ledger.delegation.verify_delegation_chain",
+  "status": "alpha; one author run; not independently reviewed",
+  "amep_signatures_checked_by_adae": false,
+  "cases": [
+    {
+      "case_id": "p4-01-case1-outcome-unknown",
+      "packet_sha256": "cc18cc7cf46d04cb5f33e0a58690ddef6d6584693d9c10648989aafdbc8c9967",
+      "amep_expected": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "receipt",
+            "ref": "i-1"
+          }
+        ]
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "unknown",
+        "basis": "no record of the write's outcome; exit code and model message are not evidence"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-02-case2-rollback-record",
+      "packet_sha256": "a6e026a282d1a34fdebac3db3db7b2fd7a1bf1e33ba54fca22cbdbb991d2ce41",
+      "amep_expected": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": []
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "no_effect",
+        "basis": "the service's rollback record, and only that"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc not_executed"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-03-control-missing-receipt-only",
+      "packet_sha256": "68a3f144a405c47864986ea171ad726ec5762802a219f7c8647c2479dbc07884",
+      "amep_expected": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "receipt",
+            "ref": "i-1"
+          }
+        ]
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "unknown",
+        "basis": "a missing receipt alone cannot support no effect"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": []
+      }
+    },
+    {
+      "case_id": "p4-04-tamper-rollback-by-agent-side",
+      "packet_sha256": "f08eac3c464abf9d89666ec1247b0fa3d302eb334bd0196742aab4f1c23cc25a",
+      "amep_expected": {
+        "outcome": "unresolved",
+        "invariant": "I10",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "independent_observer",
+            "ref": "i-1"
+          }
+        ]
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "unknown",
+        "basis": "not an authoritative service record: the agent's own side"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc not_executed"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-05-tamper-rollback-signature-fails",
+      "packet_sha256": "00c28e95fd5c79cdef51c5c1d7d053008aeaba3ee6a78ce515e93e6697ebe18a",
+      "amep_expected": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "call_statement_signature",
+            "ref": "s-svc",
+            "cause": "invalid"
+          }
+        ]
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "unknown",
+        "basis": "the rollback record isn't the service's record"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc not_executed"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-06-tamper-rollback-of-another-call",
+      "packet_sha256": "f7d963260e00e54d64a87f8e06d41c06fc476643f33ca580c44724289a22f1bc",
+      "amep_expected": {
+        "outcome": "unresolved",
+        "invariant": "I7",
+        "blame": null,
+        "gaps": [
+          {
+            "need": "call_statement_binding",
+            "ref": "s-svc"
+          }
+        ]
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "unknown",
+        "basis": "the rollback record is about another call"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc not_executed"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-07-control-write-landed",
+      "packet_sha256": "b153da2936a016b39fd9daf3c852208cba51a95c57942c8466d9aac197aca4e0",
+      "amep_expected": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": []
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "proved",
+        "basis": "a receipt from the service that observed the effect"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc completed",
+          "effect e-1"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-08-control-rollback-beside-a-receipt",
+      "packet_sha256": "f4b8a3b2819eccbc11c8a6070b0b9e97770cb7103a43fece5f7674e1c741e4c2",
+      "amep_expected": {
+        "outcome": "violated",
+        "invariant": "I11",
+        "blame": "server",
+        "gaps": []
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "not stated by the pattern 4 text",
+        "basis": "-"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 3600
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc not_executed",
+          "effect e-1"
+        ]
+      }
+    },
+    {
+      "case_id": "p4-09-control-write-landed-wide-window",
+      "packet_sha256": "d6d509c8293478acca2519cd6f240e4d5982d52bbcb94a1d98e73e7a0a351c62",
+      "amep_expected": {
+        "outcome": "preserved",
+        "invariant": "-",
+        "blame": null,
+        "gaps": []
+      },
+      "pattern4_expected": {
+        "authorization": "proved",
+        "write_completion": "proved",
+        "basis": "a receipt from the service that observed the effect"
+      },
+      "adae_authorization": {
+        "adae": "accept",
+        "reason": "mapped grant covers the invoked action and resource at the invocation time",
+        "invocation_seconds_after_nbf": 14400
+      },
+      "adae_completion": {
+        "adae": "no claim",
+        "reason": "ADAE makes no claim. ADAE has no record for a call statement from another operator (outcome_unknown or not_executed or completed) and no receipt from the tool's service.",
+        "records_present": [
+          "call_statement s-cli outcome_unknown",
+          "call_statement s-svc completed",
+          "effect e-1"
+        ]
+      }
+    }
+  ]
+}
