@@ -183,6 +183,11 @@ def verify_http_message(
         raise HttpSignatureError("verified HTTP signature tag mismatch")
     if expires <= created or expires - created > max_age_seconds:
         raise HttpSignatureError("verified HTTP signature has an invalid lifetime")
+    # The RFC 9421 library allows a few seconds of clock skew past expires.
+    # ADAE treats expires as a hard limit so this helper is strict on its own
+    # and does not rely on the ledger's nonce expiry to reject a stale request.
+    if int(datetime.now(UTC).timestamp()) >= expires:
+        raise HttpSignatureError("verified HTTP signature has expired")
     if result.body != body:
         raise HttpSignatureError("verified body bytes do not match the supplied request body")
     return HttpSignatureResult(

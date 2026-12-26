@@ -134,3 +134,34 @@ def test_http_signature_requires_short_lived_nonce():
             created=now, expires=now + timedelta(minutes=1),
         )
 
+
+
+def _sign_with_window(created: datetime, expires: datetime):
+    body = b'{"action":"transfer","amount_minor":"2500"}'
+    request = make_request(body)
+    signer = LocalEd25519Signer("spiffe://example.org/agent-a")
+    sign_http_message(
+        request,
+        body=body,
+        signer=signer,
+        nonce="a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+        created=created,
+        expires=expires,
+    )
+    return request, body, {signer.key_id: signer.public}
+
+
+@pytest.mark.parametrize("seconds_past", [0, 1, 4])
+def test_http_signature_rejects_expired_signature_inside_library_clock_skew(seconds_past):
+    now = datetime.now(UTC).replace(microsecond=0)
+    expires = now - timedelta(seconds=seconds_past)
+    signed, body, keys = _sign_with_window(expires - timedelta(seconds=60), expires)
+    with pytest.raises(HttpSignatureError, match="expired"):
+        verify_http_message(signed, body=body, public_keys=keys)
+
+
+def test_http_signature_accepts_signature_before_expiry():
+    now = datetime.now(UTC).replace(microsecond=0)
+    signed, body, keys = _sign_with_window(now, now + timedelta(seconds=60))
+    result = verify_http_message(signed, body=body, public_keys=keys)
+    assert result.expires == int((now + timedelta(seconds=60)).timestamp())
