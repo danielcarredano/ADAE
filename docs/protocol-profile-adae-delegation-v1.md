@@ -209,6 +209,8 @@ A successful §6 result is **necessary but not sufficient** to act. Before perfo
 5. **Apply live policy** (tenant policy, principal capability policy) that may be stricter than the chain.
 6. **Record evidence**: keep the exact chain bytes, the verification result, and the acceptance receipt as append-only evidence.
 
+A ceiling counts accepted actions. It does not count completed ones. The reference implementation counts an action against `max_calls` when it accepts the action. This happens before any execution. An accepted action may still fail or end indeterminate. A count of accepted actions is therefore not a count of completed transactions.
+
 ## 8. Error codes
 
 The profile defines the following error codes. The reference implementation currently raises `DelegationChainError` (a `ValueError`) with a human-readable message; the mapping below is normative for this profile and machine-readable codes are planned for the reference implementation. Verifiers SHOULD NOT reveal to an unauthenticated caller which check failed beyond a generic "delegation rejected".
