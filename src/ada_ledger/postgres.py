@@ -3,9 +3,10 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -30,6 +31,8 @@ from .request_path import (
     AcceptanceRequest,
     RequestDenied,
     RevocationEpochClaim,
+    check_count_holder,
+    normalize_count_scope,
     reason_from_database_error,
     validate_amount,
     verify_chain_for_request,
@@ -47,6 +50,8 @@ from .revocation_subjects import (
     principal_subject_digest,
 )
 from .trust import ed25519_public_key_from_jwk, jwk_thumbprint
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class LedgerConflict(RuntimeError):
@@ -96,8 +101,18 @@ class PostgresLedger:
         password_provider: Callable[[], Any] | None = None,
         receipt_signer: Any | None = None,
         log_origin_prefix: str = "adae.local/tlog",
+        count_scope: Collection[str] | None = None,
     ) -> None:
         self.receipt_signer = receipt_signer
+        # Audience values whose call and spend counts this ledger alone holds.
+        # None: only single-audience roots are accepted (see check_count_holder).
+        self._count_scope = normalize_count_scope(count_scope)
+        if self._count_scope is None:
+            _LOGGER.warning(
+                "ADAE count_scope is not configured: only single-audience roots are accepted. "
+                "Each audience value must map to exactly one ledger and one tenant, or call and "
+                "spend ceilings can be counted more than once."
+            )
         if not isinstance(log_origin_prefix, str) or not log_origin_prefix or "\n" in log_origin_prefix:
             raise ValueError("log_origin_prefix must be a single-line string")
         self.log_origin_prefix = log_origin_prefix
@@ -143,6 +158,11 @@ class PostgresLedger:
             kwargs=pool_kwargs,
             open=False,
         )
+
+    @property
+    def count_scope(self) -> frozenset[str] | None:
+        """Audience values whose call and spend counts this ledger alone holds (read-only)."""
+        return self._count_scope
 
     async def open(self) -> None:
         await self._pool.open()
@@ -1468,6 +1488,7 @@ class PostgresLedger:
             resource=action["resource"],
             audience=action["audience"],
             now=now,
+            check_count=False,
         )
         extra = tuple(extra_subjects)
         revoked = await self.get_effective_revoked_subjects(
@@ -1491,6 +1512,8 @@ class PostgresLedger:
                 else "a dependency of this request is revoked",
                 reason="revoked",
             )
+        # After revocation, so a revoked chain cannot probe the count scope.
+        check_count_holder(verified.envelopes[0]["payload"]["audience"], self._count_scope)
         liability = await self._verify_cross_org_responsibility(
             verified, liability_statements, now=int((now or datetime.now(UTC)).timestamp()))
         return await self._accept_verified(AcceptanceRequest(

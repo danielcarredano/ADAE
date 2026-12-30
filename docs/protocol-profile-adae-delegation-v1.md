@@ -205,11 +205,26 @@ A successful §6 result is **necessary but not sufficient** to act. Before perfo
 1. **Authenticate the caller and bind it to the final delegatee.** The authenticated transport peer and/or bearer of the request MUST be bound to the final `delegatee` (and SHOULD prove possession of the final `delegatee_signing_key`, for example with an RFC 9421 signature, RFC 9449 DPoP, or an RFC 8705 certificate-bound token). Presenting a chain proves nothing about who is presenting it: chains are not secret.
 2. **Check revocation** for every envelope digest in the chain, and for every key and principal it depends on, against an authenticated, fresh revocation state, in the same atomic step that accepts the action (fail closed when freshness is unknown).
 3. **Prevent replay** of the request with a one-time nonce or JTI and a bounded lifetime.
-4. **Enforce ceilings atomically**: count the action against every delegation in the chain under a lock or serializable transaction, and recompute delegation digests and ceilings from the verified envelopes rather than accepting them as separate request fields.
+4. **Enforce ceilings atomically**: count the action against every delegation in the chain under a lock or serializable transaction, and recompute delegation digests and ceilings from the verified envelopes rather than accepting them as separate request fields. The count MUST be the one total for each delegation (§7.1).
 5. **Apply live policy** (tenant policy, principal capability policy) that may be stricter than the chain.
 6. **Record evidence**: keep the exact chain bytes, the verification result, and the acceptance receipt as append-only evidence.
 
 A ceiling counts accepted actions. It does not count completed ones. The reference implementation counts an action against `max_calls` when it accepts the action. This happens before any execution. An accepted action may still fail or end indeterminate. A count of accepted actions is therefore not a count of completed transactions.
+
+### 7.1 One total per delegation
+
+A call or spend ceiling is one total for that delegation. It is not a total for each relying party. If two relying parties keep separate counters for the same delegation, each counts from zero, and a ceiling of 3 calls admits 3 calls at each of them.
+
+1. A relying party MUST NOT accept an action unless it holds the authoritative count for every delegation on the chain, or it has debited that count at its one holder before any side effect. A remote debit cannot share a local transaction with acceptance. It MUST therefore complete, and be confirmed by the holder, before execution starts. A crash after the debit burns the call. It does not refund it.
+2. A relying party that cannot establish rule 1 MUST deny. The reference implementation reports `count_holder_not_established`. This denial is permanent for the configuration that produced it, and a caller SHOULD NOT retry it unchanged.
+3. Every delegation on the chain is charged, the root included. Audiences only narrow, so the root `audience` lists every service that could charge any delegation on the chain. Narrowed children of one root therefore still share the root count. To give two services separate budgets, issue a separate root for each.
+4. Each audience value MUST map to exactly one count holder: one ledger and one tenant. A relying party cannot verify this mapping from the chain alone. Operators are responsible for it, including across regions, tenants, replicas and blue/green cutovers.
+
+**What the reference ledger checks.** It has no remote debit, so it relies on rule 1's first branch. It is configured with `count_scope`, the set of audience values whose counts it alone holds. When `count_scope` is configured, it denies any chain whose root `audience` is not inside `count_scope`. When `count_scope` is not configured, it denies any root whose `audience` names more than one service, and logs a warning at startup. The check runs after signature, trust, validity, scope and revocation checks, and before any durable write.
+
+**What it does not check.** It cannot detect a second ledger, region or tenant that counts the same audience value. It therefore does not prove rule 4. Two tenants in one database that both accept the same root still keep separate counts. A signed field naming the count holder could close this gap only if it is bound to a key that exists at a single primary ledger. A name alone can be copied into a cloned deployment. Such a field needs a new envelope profile version and is not part of `adae-delegation/1`.
+
+`count_holder_not_established` is a relying-party denial. It is not a chain verification error and so is not listed in §8.
 
 ## 8. Error codes
 
