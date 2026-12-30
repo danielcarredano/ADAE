@@ -49,7 +49,7 @@ def _run(verifier, vector) -> bool:
 
 def test_there_is_a_reacquisition_vector_for_each_narrowable_limit():
     fields = {v["description"].split()[3] for v in REACQUISITION}
-    assert fields == {"actions", "resources", "audience", "max_calls", "max_spend_minor", "max_hops", "expires_at"}
+    assert fields == {"actions", "resources", "audience", "max_calls", "max_spend_minor", "max_hops", "expires_at", "not_before"}
 
 
 @pytest.mark.parametrize("vector", REACQUISITION, ids=lambda v: v["id"])
@@ -74,7 +74,7 @@ def test_the_root_only_verifier_still_passes_every_older_attenuation_vector():
 def test_delegation_chain_suite_has_an_action_reacquisition_case():
     from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
 
-    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-030")
+    probe = next(p for p in build_delegation_chain_probes() if p.case_id == "DEL-032")
     data = dict(probe.request["input"])
     data["now"] = datetime.fromisoformat(data["now"])
     chain = data.pop("chain")

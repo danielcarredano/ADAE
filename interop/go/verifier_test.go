@@ -57,8 +57,8 @@ func TestPublishedDelegationAndAttenuationVectors(t *testing.T) {
 			count++
 		}
 	}
-	if count != 32 {
-		t.Fatalf("expected 32 published delegation/attenuation vectors, found %d", count)
+	if count != 33 {
+		t.Fatalf("expected 33 published delegation/attenuation vectors, found %d", count)
 	}
 }
 

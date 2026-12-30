@@ -19,7 +19,7 @@ The 30 vectors are grouped as follows:
 | Positive controls | 2 | Valid root envelope and valid three-hop attenuated chain |
 | Root trust and signer continuity | 5 | Forged signature, untrusted root key, root issuer substitution, incorrect child signer, parent-digest substitution |
 | Envelope integrity/schema | 5 | Payload tampering, unsupported version, unknown fields, private JWK material, duplicate actions |
-| Authority attenuation | 10 | Action, resource, audience, validity start/end, hop, call, spend and currency limits, and one hop that takes back an action an earlier hop gave up (DEL-030) |
+| Authority attenuation | 10 | Action, resource, audience, validity start/end, hop, call, spend and currency limits, and one hop that takes back an action an earlier hop gave up (DEL-032) |
 | Request binding | 3 | Requested audience, action and resource must be covered |
 | Graph and time validity | 4 | Duplicate ID, principal cycle, expired and not-yet-valid delegation |
 | Resource limits | 1 | Configured maximum chain depth |

@@ -164,6 +164,7 @@ def attenuation_vectors() -> list[dict]:
         ("max_spend_minor", {1: {"max_spend_minor": 300}}, "spend-ceiling-reacquisition-hop-2", {}),
         ("max_hops", {1: {"max_hops": 2}, 2: {"max_hops": 3}}, "hop-ceiling-reacquisition-hop-2", {}),
         ("expires_at", {1: {"expires_at": FIXED_NOW + 1800}}, "validity-reacquisition-hop-2", {}),
+        ("not_before", {1: {"not_before": FIXED_NOW - 1800}}, "validity-start-reacquisition-hop-2", {}),
     ):
         v.append(_vector(f"attenuation/invalid/{name}", "attenuation",
                          f"hop 1 narrows {field} and hop 2 takes it back within the root",

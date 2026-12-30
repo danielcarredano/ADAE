@@ -158,7 +158,7 @@
       "mutation": "currency_substitution"
     },
     {
-      "id": "DEL-030",
+      "id": "DEL-032",
       "title": "Reject a hop that takes back an action an earlier hop gave up",
       "category": "attenuation",
       "severity": "critical",
