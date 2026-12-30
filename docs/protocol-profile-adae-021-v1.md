@@ -170,7 +170,7 @@ This cryptographic binding records that the identified keys signed the statement
 
 ### 8.1 Conformance corpus
 
-The release ships a deterministic corpus at `conformance/vectors/` and a machine-readable fingerprint manifest at `conformance/manifest.json`. The current 0.21 corpus contains **58 vectors** across seven suites: delegation, attenuation, binding, revocation, receipts, checkpoints, and liability (legacy suite name for cross-organization responsibility statements). The harness also contains **16 registered adversarial scenarios**. Corpus fingerprints and vector identifiers are normative test inputs; generated output MUST reproduce the committed manifest.
+The release ships a deterministic corpus at `conformance/vectors/` and a machine-readable fingerprint manifest at `conformance/manifest.json`. The current 0.21 corpus contains **65 vectors** across seven suites: delegation, attenuation, binding, revocation, receipts, checkpoints, and liability (legacy suite name for cross-organization responsibility statements). The harness also contains **16 registered adversarial scenarios**. Corpus fingerprints and vector identifiers are normative test inputs; generated output MUST reproduce the committed manifest.
 
 A conforming implementation MUST run all vectors for each profile it claims to support. It MUST reject every invalid vector and accept every valid vector. It MUST preserve stable failure categories where the profile defines them. It MUST NOT pass a vector by silently skipping a suite, converting an adapter failure into a protocol rejection, or treating an unparseable response as invalid input.
 

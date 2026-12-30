@@ -28,7 +28,7 @@ def test_dual_layer_profile_documents_security_boundaries_and_known_limits():
         "five-second",
         "witness quorum",
         "COSE_Sign",
-        "58 vectors",
+        "65 vectors",
         "16 registered adversarial scenarios",
         "not a security certification",
     ):
@@ -46,5 +46,5 @@ def test_published_conformance_manifest_matches_committed_vectors():
     assert completed.returncode == 0, completed.stdout + completed.stderr
     manifest = json.loads((ROOT / "conformance/manifest.json").read_text(encoding="utf-8"))
     assert manifest["profile"] == "adae-conformance-corpus/1"
-    assert manifest["vector_count"] == 58
+    assert manifest["vector_count"] == 65
     assert len(manifest["suite_counts"]) == 7

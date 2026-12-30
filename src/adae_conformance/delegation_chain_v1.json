@@ -158,6 +158,15 @@
       "mutation": "currency_substitution"
     },
     {
+      "id": "DEL-030",
+      "title": "Reject a hop that takes back an action an earlier hop gave up",
+      "category": "attenuation",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Each hop is compared with its parent, not only with the root. Hop 1 gives up payment:create and hop 2 may not take it back.",
+      "mutation": "action_reacquisition"
+    },
+    {
       "id": "DEL-018",
       "title": "Reject a request for an unauthorized audience",
       "category": "request-binding",

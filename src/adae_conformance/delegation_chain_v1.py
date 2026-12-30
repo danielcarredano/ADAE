@@ -212,6 +212,9 @@ def build_delegation_chain_probes() -> list[Probe]:
             chain[1] = _resign(chain[1], keys["agent_a"], max_spend_minor=1001)
         elif mutation == "currency_substitution":
             chain[1] = _resign(chain[1], keys["agent_a"], currency="EUR")
+        elif mutation == "action_reacquisition":
+            # Hop 1 holds payment:read only. Hop 2 takes back payment:create, which the root holds.
+            chain[2] = _resign(chain[2], keys["agent_b"], actions=["payment:read", "payment:create"])
         elif mutation == "wrong_requested_audience":
             expected_audience = "admin-api"
         elif mutation == "wrong_requested_action":

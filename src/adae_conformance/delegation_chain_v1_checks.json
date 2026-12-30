@@ -2,7 +2,7 @@
   "suite_id": "adae.delegation-chain.v1",
   "expectations_version": "0.1.0-draft",
   "status": "draft",
-  "description": "Per-check outcome expectations for the 29 delegation-chain vectors. Additive and non-normative. The corpus and the accept or reject decision are unchanged.",
+  "description": "Per-check outcome expectations for the 30 delegation-chain vectors. Additive and non-normative. The corpus and the accept or reject decision are unchanged.",
   "outcomes": {
     "proved": "The check ran and its condition holds.",
     "false": "The check ran on complete input and its condition does not hold.",
@@ -159,6 +159,12 @@
     },
     {
       "id": "DEL-017",
+      "valid": false,
+      "first_blocking_check": "scope_containment",
+      "outcome": "false"
+    },
+    {
+      "id": "DEL-030",
       "valid": false,
       "first_blocking_check": "scope_containment",
       "outcome": "false"
