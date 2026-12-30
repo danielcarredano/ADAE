@@ -6,8 +6,9 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,12 +28,14 @@ from .receipts import (
     sign_jws,
 )
 from .request_path import (
+    COUNT_HOLDER_DENIED,
     REQUEST_PROFILE,
     AcceptanceRequest,
     RequestDenied,
     RevocationEpochClaim,
     check_count_holder,
     normalize_count_scope,
+    normalize_tenant_count_scopes,
     reason_from_database_error,
     validate_amount,
     verify_chain_for_request,
@@ -102,12 +105,19 @@ class PostgresLedger:
         receipt_signer: Any | None = None,
         log_origin_prefix: str = "adae.local/tlog",
         count_scope: Collection[str] | None = None,
+        tenant_count_scopes: Mapping[str, Collection[str]] | None = None,
     ) -> None:
         self.receipt_signer = receipt_signer
         # Audience values whose call and spend counts this ledger alone holds.
-        # None: only single-audience roots are accepted (see check_count_holder).
+        # count_scope applies to every tenant and suits a single-tenant ledger.
+        # tenant_count_scopes gives each tenant its own disjoint scope and
+        # denies any tenant it does not list. None for both: only
+        # single-audience roots are accepted (see check_count_holder).
+        if count_scope is not None and tenant_count_scopes is not None:
+            raise ValueError("configure count_scope or tenant_count_scopes, not both")
         self._count_scope = normalize_count_scope(count_scope)
-        if self._count_scope is None:
+        self._tenant_count_scopes = normalize_tenant_count_scopes(tenant_count_scopes)
+        if self._count_scope is None and self._tenant_count_scopes is None:
             _LOGGER.warning(
                 "ADAE count_scope is not configured: only single-audience roots are accepted. "
                 "Each audience value must map to exactly one ledger and one tenant, or call and "
@@ -163,6 +173,20 @@ class PostgresLedger:
     def count_scope(self) -> frozenset[str] | None:
         """Audience values whose call and spend counts this ledger alone holds (read-only)."""
         return self._count_scope
+
+    @property
+    def tenant_count_scopes(self) -> Mapping[str, frozenset[str]] | None:
+        """Per-tenant count scopes, or None when not configured (read-only)."""
+        return None if self._tenant_count_scopes is None else MappingProxyType(self._tenant_count_scopes)
+
+    def _check_count_holder(self, tenant_id: str, root_audience: Any) -> None:
+        if self._tenant_count_scopes is None:
+            check_count_holder(root_audience, self._count_scope)
+            return
+        scope = self._tenant_count_scopes.get(tenant_id)
+        if scope is None:
+            raise RequestDenied(COUNT_HOLDER_DENIED, "this tenant has no configured count scope")
+        check_count_holder(root_audience, scope)
 
     async def open(self) -> None:
         await self._pool.open()
@@ -1513,7 +1537,7 @@ class PostgresLedger:
                 reason="revoked",
             )
         # After revocation, so a revoked chain cannot probe the count scope.
-        check_count_holder(verified.envelopes[0]["payload"]["audience"], self._count_scope)
+        self._check_count_holder(tenant_id, verified.envelopes[0]["payload"]["audience"])
         liability = await self._verify_cross_org_responsibility(
             verified, liability_statements, now=int((now or datetime.now(UTC)).timestamp()))
         return await self._accept_verified(AcceptanceRequest(

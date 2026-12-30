@@ -170,6 +170,39 @@ def normalize_count_scope(count_scope: Collection[str] | None) -> frozenset[str]
     return frozenset(items)
 
 
+def normalize_tenant_count_scopes(
+    tenant_count_scopes: Mapping[str, Collection[str]] | None,
+) -> dict[str, frozenset[str]] | None:
+    """Validate per-tenant count scopes for a ledger shared by several tenants.
+
+    Each tenant id maps to the audience values whose counts that tenant alone
+    holds. No audience value may appear under two tenants. Otherwise both
+    tenants could accept the same root and each count it from zero.
+    """
+    if tenant_count_scopes is None:
+        return None
+    if not isinstance(tenant_count_scopes, Mapping):
+        raise TypeError("tenant_count_scopes must map tenant ids to audience lists")
+    if not tenant_count_scopes:
+        raise ValueError("tenant_count_scopes must name at least one tenant")
+    scopes: dict[str, frozenset[str]] = {}
+    owner: dict[str, str] = {}
+    for tenant_id, scope in tenant_count_scopes.items():
+        if not _audience_value(tenant_id):
+            raise ValueError("tenant_count_scopes keys must be non-empty tenant id strings")
+        items = normalize_count_scope(scope)
+        assert items is not None  # normalize_count_scope returns None only for None input
+        for audience in items:
+            if audience in owner:
+                raise ValueError(
+                    f"audience {audience!r} is in the count scope of two tenants; "
+                    "each audience must map to exactly one tenant"
+                )
+            owner[audience] = tenant_id
+        scopes[tenant_id] = items
+    return scopes
+
+
 def check_count_holder(root_audience: Any, count_scope: Collection[str] | None) -> None:
     """Deny unless this ledger is the single holder of the chain's counts.
 
@@ -298,6 +331,7 @@ __all__ = [
     "VerifiedDelegationChain",
     "check_count_holder",
     "normalize_count_scope",
+    "normalize_tenant_count_scopes",
     "reason_from_database_error",
     "validate_amount",
     "verify_chain_for_request",
