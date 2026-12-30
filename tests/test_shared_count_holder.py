@@ -268,7 +268,7 @@ def test_ledger_count_scope_is_validated_and_read_only(caplog):
     with caplog.at_level(logging.WARNING, logger="ada_ledger.postgres"):
         unset = PostgresLedger("postgresql://example.invalid/db", pool_factory=_pool_factory)
     assert unset.count_scope is None
-    assert "count_scope is not configured" in caplog.text
+    assert "tenant_count_scopes are not configured" in caplog.text
     ledger = PostgresLedger("postgresql://example.invalid/db", pool_factory=_pool_factory, count_scope=TWO_SERVICES)
     assert ledger.count_scope == frozenset(TWO_SERVICES)
     with pytest.raises(AttributeError):
@@ -284,15 +284,19 @@ def test_ledger_count_scope_is_validated_and_read_only(caplog):
 
 def test_tenant_count_scopes_must_not_share_an_audience():
     # Two tenants that both hold payments-api would each count the same root.
-    with pytest.raises(ValueError, match="two tenants"):
+    with pytest.raises(ValueError, match="exactly one tenant"):
         normalize_tenant_count_scopes({"tenant-acme": ["payments-api"], "tenant-other": ["payments-api", "x-api"]})
 
 
 @pytest.mark.parametrize(
     ("bad", "error"),
     [(["payments-api"], TypeError), ({}, ValueError), ({"": ["payments-api"]}, ValueError),
-     ({" tenant": ["payments-api"]}, ValueError), ({1: ["payments-api"]}, ValueError),
-     ({"tenant-acme": "payments-api"}, TypeError), ({"tenant-acme": []}, ValueError)],
+     ({" tenant": ["payments-api"]}, ValueError), ({"tenant\n": ["payments-api"]}, ValueError),
+     ({1: ["payments-api"]}, TypeError), ({None: ["payments-api"]}, TypeError),
+     ({"tenant-acme": "payments-api"}, TypeError), ({"tenant-acme": None}, TypeError),
+     ({"tenant-acme": []}, ValueError), ({"tenant-acme": [""]}, ValueError),
+     ({"tenant-acme": [" payments-api"]}, ValueError), ({"tenant-acme": [123]}, ValueError),
+     ({"tenant-acme": [None]}, ValueError)],
 )
 def test_tenant_count_scopes_are_validated(bad, error):
     with pytest.raises(error):
@@ -309,7 +313,7 @@ def test_ledger_tenant_count_scopes_are_read_only(caplog):
     with caplog.at_level(logging.WARNING, logger="ada_ledger.postgres"):
         ledger = PostgresLedger("postgresql://example.invalid/db", pool_factory=_pool_factory,
                                 tenant_count_scopes={"tenant-acme": TWO_SERVICES})
-    assert "count_scope is not configured" not in caplog.text
+    assert "are not configured" not in caplog.text
     assert ledger.tenant_count_scopes == {"tenant-acme": frozenset(TWO_SERVICES)}
     assert ledger.count_scope is None
     with pytest.raises(TypeError):
@@ -357,3 +361,78 @@ async def test_tenant_scope_covering_one_service_denies_a_two_service_root():
     with pytest.raises(RequestDenied) as exc:
         await _accept(ledger, _two_service_chain(root))
     assert exc.value.reason == COUNT_HOLDER_DENIED
+
+
+def test_tenant_count_scopes_none_means_not_configured():
+    assert normalize_tenant_count_scopes(None) is None
+
+
+def test_a_duplicate_audience_within_one_tenant_is_not_a_conflict():
+    scopes = normalize_tenant_count_scopes({"tenant-acme": ["payments-api", "payments-api"]})
+    assert scopes == {"tenant-acme": frozenset({"payments-api"})}
+
+
+def test_overlap_error_names_both_tenants():
+    with pytest.raises(ValueError) as exc:
+        normalize_tenant_count_scopes({"t-1": ["a-api"], "t-2": ["b-api"], "t-3": ["c-api", "a-api"]})
+    assert "'t-1'" in str(exc.value) and "'t-3'" in str(exc.value)
+
+
+def test_later_changes_to_the_input_do_not_change_the_ledger():
+    raw = {"tenant-acme": ["payments-api"]}
+    ledger = PostgresLedger("postgresql://example.invalid/db", pool_factory=_pool_factory, tenant_count_scopes=raw)
+    raw["tenant-other"] = ["payments-api"]
+    raw["tenant-acme"].append("ledger-api")
+    assert ledger.tenant_count_scopes == {"tenant-acme": frozenset({"payments-api"})}
+    with pytest.raises(TypeError):
+        normalize_tenant_count_scopes({"tenant-acme": ["payments-api"]})["tenant-acme"] = frozenset()
+
+
+@pytest.mark.asyncio
+async def test_each_tenant_counts_only_its_own_service_on_a_shared_two_service_root():
+    # One root for both services: neither tenant holds the whole root audience.
+    root = KeySigner("root-key")
+    scopes = {"tenant-acme": ["payments-api"], "tenant-other": ["ledger-api"]}
+    ledger, _ = _ledger(root, tenant_count_scopes=scopes)
+    for tenant, service in (("tenant-acme", "payments-api"), ("tenant-other", "ledger-api")):
+        with pytest.raises(RequestDenied) as exc:
+            await _accept(ledger, _two_service_chain(root, child_audience=(service,)), audience=service,
+                          tenant_id=tenant)
+        assert exc.value.reason == COUNT_HOLDER_DENIED
+
+
+@pytest.mark.asyncio
+async def test_unlisted_tenant_and_out_of_scope_denials_read_the_same():
+    root = KeySigner("root-key")
+    ledger, _ = _ledger(root, tenant_count_scopes={"tenant-other": ["ledger-api"], "tenant-acme": ["x-api"]})
+    chain, _ = build_chain(root_signer=root)
+    messages = []
+    for tenant in ("tenant-unlisted", "tenant-acme"):
+        with pytest.raises(RequestDenied) as exc:
+            await _accept(ledger, chain, tenant_id=tenant)
+        messages.append(str(exc.value))
+    assert messages[0] == messages[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tenant", ["tenant-unlisted", "tenant-acme"])
+async def test_tenant_scopes_report_revocation_before_the_count_scope(tenant):
+    root = KeySigner("root-key")
+    ledger, _ = _ledger(root, revoked=True, tenant_count_scopes={"tenant-acme": ["x-api"]})
+    with pytest.raises(LedgerRejected) as exc:
+        await _accept(ledger, _two_service_chain(root), tenant_id=tenant)
+    assert exc.value.reason == "revoked"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("config", [{}, {"count_scope": ["payments-api"]}])
+async def test_known_limit_shared_scope_does_not_keep_tenants_apart(config):
+    # Documented limitation: count_scope (or no scope) applies to every tenant,
+    # so two tenants on one ledger both pass the check for the same root.
+    # Use tenant_count_scopes on a ledger shared by several tenants.
+    root = KeySigner("root-key")
+    ledger, _ = _ledger(root, **config)
+    chain, _ = build_chain(root_signer=root)
+    for tenant in ("tenant-acme", "tenant-other"):
+        with pytest.raises(_PassedCountCheck):
+            await _accept(ledger, chain, tenant_id=tenant)

@@ -8,7 +8,6 @@ import re
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
-from types import MappingProxyType
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -29,6 +28,7 @@ from .receipts import (
 )
 from .request_path import (
     COUNT_HOLDER_DENIED,
+    COUNT_HOLDER_OUT_OF_SCOPE,
     REQUEST_PROFILE,
     AcceptanceRequest,
     RequestDenied,
@@ -119,9 +119,10 @@ class PostgresLedger:
         self._tenant_count_scopes = normalize_tenant_count_scopes(tenant_count_scopes)
         if self._count_scope is None and self._tenant_count_scopes is None:
             _LOGGER.warning(
-                "ADAE count_scope is not configured: only single-audience roots are accepted. "
-                "Each audience value must map to exactly one ledger and one tenant, or call and "
-                "spend ceilings can be counted more than once."
+                "ADAE count_scope and tenant_count_scopes are not configured: only single-audience "
+                "roots are accepted, and tenants are not kept apart. A ledger shared by several "
+                "tenants should set tenant_count_scopes. Each audience value must map to exactly "
+                "one ledger and one tenant, or call and spend ceilings can be counted more than once."
             )
         if not isinstance(log_origin_prefix, str) or not log_origin_prefix or "\n" in log_origin_prefix:
             raise ValueError("log_origin_prefix must be a single-line string")
@@ -177,7 +178,7 @@ class PostgresLedger:
     @property
     def tenant_count_scopes(self) -> Mapping[str, frozenset[str]] | None:
         """Per-tenant count scopes, or None when not configured (read-only)."""
-        return None if self._tenant_count_scopes is None else MappingProxyType(self._tenant_count_scopes)
+        return self._tenant_count_scopes
 
     def _check_count_holder(self, tenant_id: str, root_audience: Any) -> None:
         if self._tenant_count_scopes is None:
@@ -185,7 +186,9 @@ class PostgresLedger:
             return
         scope = self._tenant_count_scopes.get(tenant_id)
         if scope is None:
-            raise RequestDenied(COUNT_HOLDER_DENIED, "this tenant has no configured count scope")
+            # Same message as an out-of-scope audience, so a denial does not
+            # reveal which tenants are configured.
+            raise RequestDenied(COUNT_HOLDER_DENIED, COUNT_HOLDER_OUT_OF_SCOPE)
         check_count_holder(root_audience, scope)
 
     async def open(self) -> None:

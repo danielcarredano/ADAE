@@ -25,6 +25,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from .canonical_json import canonicalize_json
@@ -144,6 +145,7 @@ def validate_amount(amount_minor: Any, currency: Any, terminal_currency: str) ->
 
 
 COUNT_HOLDER_DENIED = "count_holder_not_established"
+COUNT_HOLDER_OUT_OF_SCOPE = "root audience includes a service whose count this ledger does not hold"
 
 
 def _audience_value(item: Any) -> bool:
@@ -172,12 +174,15 @@ def normalize_count_scope(count_scope: Collection[str] | None) -> frozenset[str]
 
 def normalize_tenant_count_scopes(
     tenant_count_scopes: Mapping[str, Collection[str]] | None,
-) -> dict[str, frozenset[str]] | None:
+) -> Mapping[str, frozenset[str]] | None:
     """Validate per-tenant count scopes for a ledger shared by several tenants.
 
     Each tenant id maps to the audience values whose counts that tenant alone
     holds. No audience value may appear under two tenants. Otherwise both
     tenants could accept the same root and each count it from zero.
+
+    The result is a read-only copy. This check sees only the mapping it is
+    given. Every ledger process on one database must use the same mapping.
     """
     if tenant_count_scopes is None:
         return None
@@ -188,19 +193,24 @@ def normalize_tenant_count_scopes(
     scopes: dict[str, frozenset[str]] = {}
     owner: dict[str, str] = {}
     for tenant_id, scope in tenant_count_scopes.items():
+        if not isinstance(tenant_id, str):
+            raise TypeError("tenant_count_scopes keys must be tenant id strings")
         if not _audience_value(tenant_id):
-            raise ValueError("tenant_count_scopes keys must be non-empty tenant id strings")
+            raise ValueError("tenant_count_scopes keys must be non-empty tenant ids without surrounding space")
+        if scope is None:
+            raise TypeError(f"tenant {tenant_id!r} needs a list or set of audience strings")
         items = normalize_count_scope(scope)
-        assert items is not None  # normalize_count_scope returns None only for None input
+        if items is None:  # pragma: no cover - normalize_count_scope returns None only for None
+            raise TypeError(f"tenant {tenant_id!r} needs a list or set of audience strings")
         for audience in items:
             if audience in owner:
                 raise ValueError(
-                    f"audience {audience!r} is in the count scope of two tenants; "
-                    "each audience must map to exactly one tenant"
+                    f"audience {audience!r} is in the count scope of tenants {owner[audience]!r} "
+                    f"and {tenant_id!r}; each audience must map to exactly one tenant"
                 )
             owner[audience] = tenant_id
         scopes[tenant_id] = items
-    return scopes
+    return MappingProxyType(scopes)
 
 
 def check_count_holder(root_audience: Any, count_scope: Collection[str] | None) -> None:
@@ -238,7 +248,7 @@ def check_count_holder(root_audience: Any, count_scope: Collection[str] | None) 
     if not audience <= scope:
         raise RequestDenied(
             COUNT_HOLDER_DENIED,
-            "root audience includes a service whose count this ledger does not hold",
+            COUNT_HOLDER_OUT_OF_SCOPE,
         )
 
 
@@ -323,6 +333,7 @@ async def verify_chain_for_request(
 
 __all__ = [
     "COUNT_HOLDER_DENIED",
+    "COUNT_HOLDER_OUT_OF_SCOPE",
     "REQUEST_PROFILE",
     "AcceptanceRequest",
     "RequestDenied",
