@@ -1180,6 +1180,171 @@
     "suite": "attenuation"
   },
   {
+    "description": "a four-hop chain where every hop narrows or keeps its parent's limits",
+    "expect": {
+      "valid": true
+    },
+    "id": "attenuation/valid/four-hop-narrowing",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "m6sbC7Ndivs-N1HfaITpiPRTU-7lh2XIXhjg44YUql5-QGqF-Sx53zaf1Y3rzUBFiRf8BPEg4YeU9SNcYi3iDA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "473d55368946181601e5fce21c6cf37835fab9a14f0e26e89203be2ea87f40a0",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "BzjUkJISDlGE8smuYY5QAG1c2P6jwkPzyhGzrfa2Hr7RWn63c7cWLSD6b4bTUUCkIsfRe6r7MFC0SpEh0WNOCA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "8bd0988e82ceab3102a2c534f453e5379c15ec37b0945c011562407afc14447d",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "40Hj4i7vNgWQKkRuH3zmMogsQYyC3M_dcX5JsxXoUzGyUpERQwtbQxlgN7pSgDgOGTp8b8j3WzywuwgU8zXBBw"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
     "description": "hop 1 narrows actions and hop 2 takes it back within the root",
     "expect": {
       "reason_class": "attenuation",
@@ -1293,6 +1458,171 @@
             "version": "adae-delegation/1"
           },
           "signature": "DBQ23L03D0nBjnvTdi8uqIxQpqWEIRUHaa8szyst3L65nThh4SzmCcLdkb1LtBW3iHRH0AZx1Sf4NuJbyauQBA"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
+    "description": "hop 1 narrows actions and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/action-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:read",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "p0ytVG79SdEAW9Ot-SnTDs9NUxn5P2a_JG3LgaVH-9NmiLQ1LqiIHB76alu8fvAf8Y5B8RamxhEXpc9ZfvS5AA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "8025042604094d0fd9b95c13a2598c9d325b371c56d8f53f449f079828561479",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "nrxhyHc5SRtk2lmKd7hIaiZ6jqrvXSQFbmgW9HS7hK5mCaJYv3Vr2bYO7xIkqqPHu852Jg6m9NsSODDgelSeCQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "12ec71d5e65c61733d81b48270fc057b06bc675f229eb59c9afa78474a35f4cf",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2y_aqv3UP5mBotoBOeB8K_YN1tyCr-kYIwrfizt4s6pRyzIf-efwsKIwJogzfXK7z204Mb3wWWhKxRO0Cww4CQ"
         }
       ],
       "expected_root_issuer": "org:acme",
@@ -1443,6 +1773,174 @@
     "suite": "attenuation"
   },
   {
+    "description": "hop 1 narrows resources and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/resource-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123",
+              "account:456"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "AkuWZHKk-5mYyWcSvzF-sfRoxtaACKK_oTU1EoCImOYD0YEJMXxwG08lgwyGgy1mNZ-f-VqyWuxQv-ORMPFrBQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "f29abb3ea2ee8a5138ce4a10d179d50c1f3853f8b8c6d64ce5202d5b167fd15e",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "n7C6vg15Ht7XjY5g6BqMYljDGdGkhIaWbB9At9jTIi4QSOhsv6ZTsx2QzYKlCrvQjhkNxHIVMcjrQfK9Xj5NDg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "6992cb807990fff24e4b23422f371565f58a42cdd1569257adf5d693e407af83",
+            "resources": [
+              "account:123",
+              "account:456"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "v4JD1wavNQtWQ6qYFcU3zK1s0gexLWTuRqUT_ZHSONr8-0m1B_1_m5lly-3_2QV1z5zVb_RhBo7lxe2wTab4CQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "dc3cf01da4bba63adbd7b22c238749cd094747040fbbd9ecdfd15f3cced00240",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "elkanWA5xQ5drQugtT28LIYgd6iWlgflPlRgoeOjfspLUUw_BNwpiuGa1K0O5u3jJMOuBEtkZyEA3CQK2ujSAA"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
     "description": "hop 1 narrows audience and hop 2 takes it back within the root",
     "expect": {
       "reason_class": "attenuation",
@@ -1559,6 +2057,174 @@
             "version": "adae-delegation/1"
           },
           "signature": "6g_9BudsV2Iy17eKCvWDTQE3UsEz8kt58QSkHRPRXnQljTXXSaAeY3OEaEiuP3MHyzSAPQUKaXHoM5Wo6kxXBg"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
+    "description": "hop 1 narrows audience and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/audience-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api",
+              "ledger-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "KXZcPCr7XAXpkjHqghVY4pCzkcXZzDaOkCzbWmIALSIoiHwldtRy37gJyyMPR6lgJlXUrEOguG-eIPgqk60xDQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "e3fed7ef0ac4079452cdf7cd2d491dce1c5d1c65087da4c167403b14dec4f115",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2vn6aSFEPk8b-AH4qCDGelEu0XK6YbYWxTpn6QQghYhUgwow9oxniLm8wDiUvzGlWPnwJSgF8uJaBQklzBZKDw"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api",
+              "ledger-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "c871b64323d6fb0305d18abae7ddb55d47418b5ef7111a4c5d007dd3f2b16e00",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "v7QvDiC2OXvFcjEbSuRAr9WB5TlkldzDsPwTRGao4hyq41DpAZiMBp0n2lhHjowvBl-CBxmb3yKFk238GzIwCw"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "824adfbddc0d2f86584ba9f200f2c716972c57d02dd4d08fd0e7c84ccf97c11b",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "iLGhIlqXgGYSvz0SZWOf5x1teDHu6ULFBbAJghbqhGdq-vJXn0GVNb5r59AtLK6vSAB05u3jTT1zrTrUnMZGCw"
         }
       ],
       "expected_root_issuer": "org:acme",
@@ -1707,6 +2373,172 @@
     "suite": "attenuation"
   },
   {
+    "description": "hop 1 narrows max_calls and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/call-ceiling-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 3,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "LVaAB6Cuhcf5DR1KDYQR376ezweyNrpSFiCYKoh6Y2I8s2e9owFWK642yrCrXy2BOHA8JeYVeHL45D95qxBPDA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "58d1bb3ab938f77b2ed388b51e8261e47acf96d6eb766fcd995567a990f77416",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "lGlnrkd3ckQApSlU5iM6wC9kOw5SrOxWWpJaqOtNvGAiVEWuY0qpxKolOIUsmML1zvIr-4HdPjxOKwrApIPXAQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "0518732431f805c12ecff54f21b6b324bad885290402d0b6e673fc223c71bd79",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "9OI2xD2IKIZsHNubWlnpBprpKD7nJ4yBxAEW2gXRGYTDX-a8K-g5-Nahifg_5xdjQVBCshLpa3pWz3wC8FO4Dw"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
     "description": "hop 1 narrows max_spend_minor and hop 2 takes it back within the root",
     "expect": {
       "reason_class": "attenuation",
@@ -1821,6 +2653,172 @@
             "version": "adae-delegation/1"
           },
           "signature": "I3ycFueX9RZ_TM8AG4WcJt7OVJDBmkgjlqGzwHZcxnDJVhD6X6ZCTCvygDOcBIqEclFQz1Ck5yKNqZ7Z8toxDw"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
+    "description": "hop 1 narrows max_spend_minor and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/spend-ceiling-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 300,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "Dy5Af1ml9EAuspDHzfK5ywGlcqCaXZNQ_XwSskArIJg7jqVg_rndmo35y7rgUFUz3Bp0byragAYFpfqgL9wIBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "641b8689ba016dde1e7a98e081b5b5b2dbab3d3b55d348424ab5fffdab8e370d",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "hNGi0xHW01wj7r-NTQ4yr1DQYq2mO21HSJlgnnWMD2DvXszOzUbb0Ha1dDdqNKIqxsDEEQOZA8lHRF7N2715CA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "15e79e923a93ef85196656bcd38c62fcbfdb14f33a5d68539751208d8b25bf35",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "5JHepcifz1F1pBblDmhFvOqNZpI6akR_pKsKgtfoukmV0QLkZeHatjnu-AhdzDMwucnS64v-2q87BHP3QRQzAQ"
         }
       ],
       "expected_root_issuer": "org:acme",
@@ -1969,6 +2967,172 @@
     "suite": "attenuation"
   },
   {
+    "description": "hop 1 narrows max_hops and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/hop-ceiling-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 2,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "p3y2Mq47jVJ7I6viBRN715iNQhpzNQaM4fOexS4g9Lh0lPvI3KfXNXxM54f7-uGfpyA0KUT-TAuHJnwfjfz_DQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 3,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "76d1e9cc7748126f2ad0ad78b0f9bc5a22f54bcc6d8f51b0f3ced25e813c436f",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "VArih39L5IHumiAE2Jagkk5FZp19OTQzfPZsBwxIH7roCchpGLNPMrpOkvL0HOHx-HVclUdCWNFdiXVDbPtcAw"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "f66a4c99448862b236bba3cf2d4d75e9159a339e1473a6f51a498969893feff5",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "G5RDGdy1vMihK3tqFNSgXy_lgeEDMacLW0Eh7YKpPquzntydL35SFpTmQsrQmZWbI1-fpaHqVGA6_VhNQUOBAw"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
     "description": "hop 1 narrows expires_at and hop 2 takes it back within the root",
     "expect": {
       "reason_class": "attenuation",
@@ -2100,6 +3264,172 @@
     "suite": "attenuation"
   },
   {
+    "description": "hop 1 narrows expires_at and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/validity-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800001800,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "FGv9buNsOVB9vxCdIhpfcKU4gTiAkorj9aXWi8qsFoBIRgZcmvbJ2mpA-02aL-7uLxpipXT68mN86eIqHW7aBQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "7f380523c46061a538a4f1074e6e3732ac28d82d1a5c26474d80f4e1d7d214b7",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "mtuyHEK-2snWHuC7ec8JxXt948Fiqq8GkebUdAJ285daeYWDbPV7I7-2oMUJfz_enwcESVnVhrgyNF-5vXY5CA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "56474dc060ad1fac8c7d96a26a2486b3e838444cd2c94954cb6c360006be1651",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "QEMbv6cs8OLULTPp3LtK_4u0rr3D04EPIZIksrvgAPSvjOAfu1DlWjmoAJhA45vl8WMZb-qgU5COo1Alwu14Bw"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
     "description": "hop 1 narrows not_before and hop 2 takes it back within the root",
     "expect": {
       "reason_class": "attenuation",
@@ -2214,6 +3544,337 @@
             "version": "adae-delegation/1"
           },
           "signature": "hAV9YnDnGZcT9Yoi21hxYmlK0BKuOwEGIP6EM45Y4dC7a904BMxdiaEd8_hfbkRr6OMW8pzSQDre7UWfbadtCA"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
+    "description": "hop 1 narrows not_before and hop 2 takes it back within the root before a valid hop 3",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/validity-start-reacquisition-hop-2-interior",
+    "input": {
+      "action": "payment:create",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799998200,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "S7sLUcDQ3LQ9dTLhpPQfJ_1lPkyeL9TgfpEST-1Er0bodYmdfJ7KhHzX_w63FkzeuPWvXmnzppiZaccKV6l4Ag"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "7317b366d3295776b46bd46cbc879a1fe54e083c3de1ff2ce81b7e157bd29e93",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "vuu0ECSqeuZQFvT6M7BiuUzVAA7EQkf5hhgC65Jnt28rekTHHT-ij5nCZfpg7pXGO3u4xHu03ny9LCs0U1gUBQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "2ec3241a29ee296d3b4e46706993dfec5270231d66335cb217660d3d444cd451",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "OEDWaYpEMe8L7-NkMAehsn-9VuCbNeXZdrtHRNcJWCbLCZf9jMK6zOUjrj1a5QSn_pKTc0yw3drqhi-2Av0sBA"
+        }
+      ],
+      "expected_root_issuer": "org:acme",
+      "resource": "account:123",
+      "trusted_root_keys": {
+        "org:acme-key": {
+          "crv": "Ed25519",
+          "kid": "org:acme-key",
+          "kty": "OKP",
+          "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+        }
+      }
+    },
+    "now": 1800000000,
+    "suite": "attenuation"
+  },
+  {
+    "description": "hop 2 narrows actions and hop 3 takes them back within the root",
+    "expect": {
+      "reason_class": "attenuation",
+      "valid": false
+    },
+    "id": "attenuation/invalid/action-reacquisition-hop-3",
+    "input": {
+      "action": "payment:read",
+      "audience": "payments-api",
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:a-key",
+              "kty": "OKP",
+              "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+            },
+            "expires_at": 1800003600,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "org:acme-key",
+            "max_calls": 10,
+            "max_hops": 6,
+            "max_spend_minor": 1000,
+            "not_before": 1799996400,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "2lBs1a3OuSXQYfKugx_p4xvSCgZdj4bwndtm-uDF0q2vX_a5hHUutZYGojTWCONI7-c85WD4IcNB7fvwmGSuBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:b-key",
+              "kty": "OKP",
+              "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+            },
+            "expires_at": 1800003540,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent:a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1799996400,
+            "parent_digest": "844404ed1062cb49f60d5625bf72480c23697f728c16647d1cf7c5b2b64ec9cd",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "m6sbC7Ndivs-N1HfaITpiPRTU-7lh2XIXhjg44YUql5-QGqF-Sx53zaf1Y3rzUBFiRf8BPEg4YeU9SNcYi3iDA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:c-key",
+              "kty": "OKP",
+              "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+            },
+            "expires_at": 1800003480,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent:b-key",
+            "max_calls": 6,
+            "max_hops": 4,
+            "max_spend_minor": 600,
+            "not_before": 1799996400,
+            "parent_digest": "473d55368946181601e5fce21c6cf37835fab9a14f0e26e89203be2ea87f40a0",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "3Z2mFklbfSnPAMiBHSPSpjw4R46owhg7hG1i237SiOqwcuSHUefdMq24JS7EqlfYKlDukKe8Qzdd8IzNzj2cAQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:create",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:d",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent:d-key",
+              "kty": "OKP",
+              "x": "SvlOowjsaoWlWXHe08ZJQPWUv3MxircnA2nqjFqDBHM"
+            },
+            "expires_at": 1800003420,
+            "hop": 3,
+            "id": "node-3",
+            "issuer": "agent:c",
+            "issuer_key_id": "agent:c-key",
+            "max_calls": 4,
+            "max_hops": 3,
+            "max_spend_minor": 400,
+            "not_before": 1799996400,
+            "parent_digest": "c70981ab9fb5d92312e28c85ebc7398067882e44d1977ee74e990b629f75e58d",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "IrRGyMcEGQ1R-vyYOfd9c-52qWUjnFf_7Z7ysDqXwm06SWHLk1nmSkxjS_HrD9BIh9F16L0tdN0auOX7u-uACQ"
         }
       ],
       "expected_root_issuer": "org:acme",

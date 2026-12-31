@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "conformance/vectors/attenuation.json",
-      "sha256": "3922856ae484092613d57ab38c600b941c8d52636528c0a7e4b5141d88371026",
+      "sha256": "7fe628be8c06ea91a790cadc5a6d5995abcfa84ddc528bfa6627357fe7fb0031",
       "vector_ids": [
         "attenuation/invalid/action-widening-hop-1",
         "attenuation/invalid/resource-widening-hop-2",
@@ -13,14 +13,24 @@
         "attenuation/invalid/validity-extension-hop-2",
         "attenuation/invalid/currency-change-hop-2",
         "attenuation/valid/narrowing",
+        "attenuation/valid/four-hop-narrowing",
         "attenuation/invalid/action-reacquisition-hop-2",
+        "attenuation/invalid/action-reacquisition-hop-2-interior",
         "attenuation/invalid/resource-reacquisition-hop-2",
+        "attenuation/invalid/resource-reacquisition-hop-2-interior",
         "attenuation/invalid/audience-reacquisition-hop-2",
+        "attenuation/invalid/audience-reacquisition-hop-2-interior",
         "attenuation/invalid/call-ceiling-reacquisition-hop-2",
+        "attenuation/invalid/call-ceiling-reacquisition-hop-2-interior",
         "attenuation/invalid/spend-ceiling-reacquisition-hop-2",
+        "attenuation/invalid/spend-ceiling-reacquisition-hop-2-interior",
         "attenuation/invalid/hop-ceiling-reacquisition-hop-2",
+        "attenuation/invalid/hop-ceiling-reacquisition-hop-2-interior",
         "attenuation/invalid/validity-reacquisition-hop-2",
-        "attenuation/invalid/validity-start-reacquisition-hop-2"
+        "attenuation/invalid/validity-reacquisition-hop-2-interior",
+        "attenuation/invalid/validity-start-reacquisition-hop-2",
+        "attenuation/invalid/validity-start-reacquisition-hop-2-interior",
+        "attenuation/invalid/action-reacquisition-hop-3"
       ]
     },
     {
@@ -113,7 +123,7 @@
   "profile": "adae-conformance-corpus/1",
   "protocol_release": "0.21.0",
   "suite_counts": {
-    "attenuation": 17,
+    "attenuation": 27,
     "binding": 6,
     "checkpoints": 9,
     "delegation": 16,
@@ -121,5 +131,5 @@
     "receipts": 5,
     "revocation": 8
   },
-  "vector_count": 66
+  "vector_count": 76
 }

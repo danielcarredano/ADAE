@@ -47,7 +47,7 @@ from ada_ledger.trust import jwk_thumbprint
 from .keys import FIXED_NOW, b64u, fixed_signer
 
 TENANT = "00000000-0000-4000-8000-00000000c0f0"
-PRINCIPALS = ("org:acme", "agent:a", "agent:b", "agent:c")
+PRINCIPALS = ("org:acme", "agent:a", "agent:b", "agent:c", "agent:d")
 SIGNERS = {name: fixed_signer(name, f"{name}-key") for name in PRINCIPALS}
 ROOT_KEY_ID = "org:acme-key"
 
@@ -66,10 +66,13 @@ def _payload(hop: int, parent: dict | None, overrides: dict[str, Any]) -> dict[s
     return payload
 
 
-def chain(overrides: dict[int, dict[str, Any]] | None = None, signer_for: dict[int, Any] | None = None) -> list[dict]:
+def chain(overrides: dict[int, dict[str, Any]] | None = None, signer_for: dict[int, Any] | None = None,
+          hops: int = 3) -> list[dict]:
     result: list[dict] = []
-    for hop in range(3):
-        payload = _payload(hop, result[-1] if result else None, (overrides or {}).get(hop, {}))
+    for hop in range(hops):
+        # max_hops is the highest hop index allowed. A four-hop chain needs room for hop 3.
+        base = {"max_hops": 6 - hop} if hops > 3 else {}
+        payload = _payload(hop, result[-1] if result else None, {**base, **(overrides or {}).get(hop, {})})
         signer = (signer_for or {}).get(hop, SIGNERS[PRINCIPALS[hop]])
         result.append(sign_delegation(payload, signer._private))
     return result
@@ -148,6 +151,8 @@ def attenuation_vectors() -> list[dict]:
                          _delegation_input(chain({hop: {field: value}})), False, "attenuation"))
     v.append(_vector("attenuation/valid/narrowing", "attenuation", "every hop narrows scope and ceilings",
                      _delegation_input(chain({2: {"actions": ["payment:create"], "max_calls": 1}})), True))
+    v.append(_vector("attenuation/valid/four-hop-narrowing", "attenuation", "a four-hop chain where every hop narrows or keeps its parent's limits",
+                     _delegation_input(chain(hops=4)), True))
     # Re-acquisition: hop 1 gives up authority and hop 2 takes it back while
     # staying within the root. A verifier that compares each hop only with the
     # root accepts these chains. Comparing each hop with its parent rejects them.
@@ -169,6 +174,17 @@ def attenuation_vectors() -> list[dict]:
         v.append(_vector(f"attenuation/invalid/{name}", "attenuation",
                          f"hop 1 narrows {field} and hop 2 takes it back within the root",
                          _delegation_input(chain(overrides), **extra), False, "attenuation"))
+        # The same widening on an interior hop. A valid hop 3 follows it, so a
+        # verifier that compares only the last hop with its parent accepts it.
+        v.append(_vector(f"attenuation/invalid/{name}-interior", "attenuation",
+                         f"hop 1 narrows {field} and hop 2 takes it back within the root before a valid hop 3",
+                         _delegation_input(chain(overrides, hops=4), **extra), False, "attenuation"))
+    # Re-acquisition on the last hop of a four-hop chain. With the interior
+    # cases this catches a verifier that skips the parent comparison at any one hop.
+    v.append(_vector("attenuation/invalid/action-reacquisition-hop-3", "attenuation",
+                     "hop 2 narrows actions and hop 3 takes them back within the root",
+                     _delegation_input(chain({2: {"actions": ["payment:read"]}}, hops=4), action="payment:read"),
+                     False, "attenuation"))
     return v
 
 
