@@ -1,6 +1,6 @@
 {
   "suite_id": "adae.revocation-freshness.v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "protocol": "adae-conformance/revocation-freshness/1",
   "description": "Adversarial vectors for Ed25519 consumer acknowledgement JWS verification and database-derived revocation watermark freshness.",
   "cases": [
@@ -289,7 +289,7 @@
       "category": "cache-freshness",
       "severity": "critical",
       "expected_decision": "reject",
-      "requirement": "The database check age must not exceed the configured maximum cache age.",
+      "requirement": "The database check age must be below the configured maximum cache age.",
       "mutation": "stale_check"
     },
     {
@@ -318,6 +318,33 @@
       "expected_decision": "reject",
       "requirement": "The verifier clock supplied to the freshness check must be timezone-aware.",
       "mutation": "naive_now"
+    },
+    {
+      "id": "FRESH-014",
+      "title": "Accept a database check one second below the maximum cache age",
+      "category": "cache-freshness",
+      "severity": "high",
+      "expected_decision": "accept",
+      "requirement": "Freshness is the half-open interval [0, max). An age of max minus one second is fresh.",
+      "mutation": "age_below_max"
+    },
+    {
+      "id": "FRESH-015",
+      "title": "Reject a database check exactly at the maximum cache age",
+      "category": "cache-freshness",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Freshness is the half-open interval [0, max). An age equal to the maximum is stale.",
+      "mutation": "age_at_max"
+    },
+    {
+      "id": "FRESH-016",
+      "title": "Reject a database check one second beyond the maximum cache age",
+      "category": "cache-freshness",
+      "severity": "critical",
+      "expected_decision": "reject",
+      "requirement": "Freshness is the half-open interval [0, max). An age of max plus one second is stale.",
+      "mutation": "age_above_max"
     }
   ]
 }

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
@@ -29,6 +29,7 @@ from .interop import (
 from .mcp_server import create_adae_mcp_server
 from .oidc import OidcJwksTokenVerifier
 from .postgres import PostgresLedger
+from .request_path import normalize_tenant_count_scopes
 from .spiffe_workload_api import SpiffeWorkloadApiClient
 from .spiffe_x509_workload_api import SpiffeX509WorkloadApiClient
 
@@ -202,6 +203,14 @@ class ProductionHostConfig:
     # Appended to preserve the original positional constructor contract.
     # New callers should pass this server-controlled option by keyword.
     require_argument_constraints: bool = False
+    tenant_count_scopes: Mapping[str, Collection[str]] | None = field(default=None, repr=False, hash=False)
+
+    def __post_init__(self) -> None:
+        try:
+            scopes = normalize_tenant_count_scopes(self.tenant_count_scopes)
+        except (TypeError, ValueError) as exc:
+            raise HostIntegrationError("invalid ADAE_TENANT_COUNT_SCOPES ownership map") from exc
+        object.__setattr__(self, "tenant_count_scopes", scopes)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> ProductionHostConfig:
@@ -237,7 +246,16 @@ class ProductionHostConfig:
             except ValueError as exc:
                 raise HostIntegrationError(f"{name} must be an integer") from exc
 
+        scopes = None
+        if "ADAE_TENANT_COUNT_SCOPES" in env:
+            try:
+                scopes = parse_json_strict(env["ADAE_TENANT_COUNT_SCOPES"])
+            except (TypeError, ValueError) as exc:
+                raise HostIntegrationError("invalid ADAE_TENANT_COUNT_SCOPES JSON") from exc
+            if not isinstance(scopes, Mapping):
+                raise HostIntegrationError("ADAE_TENANT_COUNT_SCOPES must be an object")
         cfg = cls(
+            tenant_count_scopes=scopes,
             database_url=env.get("SUPABASE_DB_URL") or env["ADAE_DATABASE_URL"],
             oidc_issuer_url=env["ADAE_OIDC_ISSUER_URL"],
             oidc_jwks_url=env["ADAE_OIDC_JWKS_URL"],
@@ -456,6 +474,7 @@ async def create_production_runtime(
         max_size=config.db_pool_max,
         password_provider=database_password_provider,
         receipt_signer=receipt_signer,
+        **({"tenant_count_scopes": config.tenant_count_scopes} if config.tenant_count_scopes is not None else {}),
     )
     opened = False
     try:

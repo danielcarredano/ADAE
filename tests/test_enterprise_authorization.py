@@ -27,7 +27,7 @@ from ada_ledger.mcp_server import (
     McpRevocationRequest,
 )
 from ada_ledger.postgres import LedgerRejected, ReplayDetected
-from ada_ledger.request_path import RevocationEpochClaim
+from ada_ledger.request_path import COUNT_HOLDER_DENIED, RequestDenied, RevocationEpochClaim
 from ada_ledger.revocation_delivery import RevocationFreshnessStatus
 from ada_ledger.signing import LocalEd25519Signer
 
@@ -521,6 +521,20 @@ async def test_stale_consumer_watermark_fails_closed():
 
     assert decision.allowed is False
     assert decision.revocation_fresh is False
+    assert ledger.consume_calls == []
+
+
+@pytest.mark.asyncio
+async def test_count_scope_denial_is_a_policy_decision_after_a_fresh_check():
+    chain, root = make_chain()
+    ledger = FakeLedger(root)
+    ledger.consume_error = RequestDenied(COUNT_HOLDER_DENIED, "private scope configuration")
+
+    decision = await make_backend(ledger).authorize_action(action_request(chain))
+
+    assert decision.allowed is False
+    assert decision.reason == COUNT_HOLDER_DENIED
+    assert decision.revocation_fresh is True
     assert ledger.consume_calls == []
 
 

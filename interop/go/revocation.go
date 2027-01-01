@@ -253,9 +253,6 @@ type RevocationFreshnessStatus struct {
 // status. The checked_at timestamp must originate from a trusted ledger query.
 func (status RevocationFreshnessStatus) AssertFresh() error {
 	maxCacheAge := status.MaxCacheAgeSeconds
-	if maxCacheAge == 0 {
-		maxCacheAge = defaultStatusMaxAge
-	}
 	clockSkew := status.ClockSkewSeconds
 	if maxCacheAge < 0 || clockSkew < 0 {
 		return errors.New("revocation freshness age/skew policy is invalid")
@@ -292,8 +289,15 @@ func (status RevocationFreshnessStatus) AssertFresh() error {
 	if age < -float64(clockSkew) {
 		return errors.New("ledger freshness check is unexpectedly future-dated")
 	}
-	if age > float64(maxCacheAge) {
-		return errors.New("revocation status cache age exceeds configured maximum")
+	// A timestamp inside the allowed clock skew has effective age zero.
+	// Explicit zero cache age always disables reuse, as in Python.
+	if age < 0 {
+		age = 0
+	}
+	// Freshness is the half-open interval [0, max). An age equal to the
+	// maximum is stale.
+	if age >= float64(maxCacheAge) {
+		return errors.New("revocation status cache age is not below configured maximum")
 	}
 	return nil
 }

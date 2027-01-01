@@ -22,7 +22,9 @@ The worker never manufactures a successful acknowledgement, silently skips an ev
 
 `PostgresLedger.get_revocation_freshness` reads the durable epoch head, event count, previous-digest chain, earliest unacknowledged event, and database check time in one statement. The acknowledged watermark is the contiguous prefix before the earliest missing acknowledgement. An acknowledgement for epoch 2 does not advance the prefix while epoch 1 is unacknowledged.
 
-`RevocationFreshnessStatus.assert_fresh` rejects a consumer watermark below or above the durable head, incomplete or inconsistent epoch/event history, a missing or malformed head digest, a database check timestamp outside allowed clock skew, and a cached result older than the configured maximum age. The normal signed request entrypoint uses a five-second preflight age. This is a fast rejection path, not the final race barrier.
+`RevocationFreshnessStatus.assert_fresh` rejects a consumer watermark below or above the durable head, incomplete or inconsistent epoch/event history, a missing or malformed head digest, a database check timestamp outside allowed clock skew, and a cached result whose age is equal to or greater than the configured maximum age. Freshness is the half-open interval `0 <= age < max`. The normal signed request entrypoint uses a five-second preflight age.
+
+Every freshness failure raises `RevocationFreshnessError`, fails closed and carries `outcome_class = "availability"`. Its `reason_code` is one of three distinct values. `revocation_stale` means the status age reached the maximum or the consumer lags the durable head. `revocation_unreachable` means the status is stale and the caller reported that its refresh source was unreachable (`refresh_reachable=False`). It takes precedence over `revocation_stale`. `status_unknown` means the status is missing, malformed, future-dated or internally inconsistent. The subclasses `RevocationStatusStaleError` and `RevocationStatusUnreachableError` carry the first two codes. The existing decision reasons in the enterprise authorization path are unchanged. This is a fast rejection path, not the final race barrier.
 
 ## Atomic action/revocation linearization
 
@@ -57,3 +59,12 @@ Apply the existing database baseline, then:
 5. `202611300005_revocation_consumer_outbox_v1.sql`
 
 The last two migrations depend on the distributed evidence tables and revocation epoch RPC from migration 002. Rollback is intentionally separate and requires explicit destructive-operation approval.
+
+### Cache age compatibility
+
+A timestamp ahead of the verifier by at most the configured skew has effective
+age zero. Larger future offsets fail validation. A zero maximum permits no cached
+status, including one with effective age zero. Go callers using a zero-valued
+`MaxCacheAgeSeconds` must now pass an explicit positive value to enable reuse.
+The profile adapter supplies five seconds. This boundary concerns status reads,
+not the separate lifetime of a signed acknowledgement.
