@@ -195,7 +195,8 @@ def build_revocation_freshness_probes() -> list[Probe]:
         elif mutation in {
             "acknowledgement_lag", "acknowledgement_ahead", "broken_history",
             "negative_current_epoch", "negative_acknowledged_epoch", "empty_history_digest",
-            "malformed_head_digest", "stale_check", "future_check", "naive_checked_at", "naive_now"
+            "malformed_head_digest", "stale_check", "future_check", "naive_checked_at", "naive_now",
+            "age_below_max", "age_at_max", "age_above_max",
         }:
             operation = "assert_revocation_freshness"
             values = _freshness_fixture(now)
@@ -216,6 +217,12 @@ def build_revocation_freshness_probes() -> list[Probe]:
                 values["latest_event_digest"] = "g" * 64
             elif mutation == "stale_check":
                 values["checked_at"] = (now - timedelta(seconds=10)).isoformat()
+            elif mutation == "age_below_max":
+                values["checked_at"] = (now - timedelta(seconds=4)).isoformat()
+            elif mutation == "age_at_max":
+                values["checked_at"] = (now - timedelta(seconds=5)).isoformat()
+            elif mutation == "age_above_max":
+                values["checked_at"] = (now - timedelta(seconds=6)).isoformat()
             elif mutation == "future_check":
                 values["checked_at"] = (now + timedelta(seconds=60)).isoformat()
             elif mutation == "naive_checked_at":
