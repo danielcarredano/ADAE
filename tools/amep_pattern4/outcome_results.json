@@ -2,7 +2,7 @@
   "suite": "cosai-ws4-pattern4",
   "amep_source": "stafordtituss/amep@f58692e2bc479244c9c5fa82c77cf196be166ffb interop/cosai-ws4-pattern4/",
   "expected_readings": "interop/cosai-ws4-pattern4/adae-expected.json (stafordtituss/amep f58692e)",
-  "adae_reader_commit": "691e9cbc304f1c68be1ee8a68d066bfc3b6129c1a4a98934fc9f4a42382bf7ba",
+  "adae_reader_commit": "1ff0e7398e63676f79d9aa4ddd69dace93c52ac31583c1ea2ef8b83191aa7ca2",
   "reader": "tools/amep_pattern4/outcome_reader.py",
   "status": "alpha; one author run; not independently reviewed",
   "matched": 9,
