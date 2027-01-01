@@ -110,3 +110,11 @@ def test_reason_codes_are_distinct_and_unknown_codes_are_refused():
 def test_refresh_reachable_must_be_boolean():
     with pytest.raises(TypeError):
         _status(age_seconds=1).assert_fresh(now=NOW, refresh_reachable=1)
+
+
+@pytest.mark.parametrize("age", [-30, -1, 0])
+def test_zero_max_disallows_even_clock_skew_adjusted_cache(age):
+    status = _status(age_seconds=age)
+    status.assert_fresh(now=NOW, max_cache_age_seconds=1)
+    with pytest.raises(RevocationStatusStaleError):
+        status.assert_fresh(now=NOW, max_cache_age_seconds=0)

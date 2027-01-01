@@ -121,3 +121,12 @@ scripts/run_live_spire_independent_workloads.sh
 ```
 
 The lab uses a fixed trusted application principal fixture (`agent:c`) in place of the production OAuth middleware. It does not connect to a customer SPIRE deployment, and the current SPIRE test returned zero CRLs and did not perform CA rollover or live revocation. The committed success result is `docs/benchmark-evidence/2026-12-02/live-spire-go-cross-layer-v1.json`.
+
+### Cache age compatibility
+
+A timestamp ahead of the verifier by at most the configured skew has effective
+age zero. Larger future offsets fail validation. A zero maximum permits no cached
+status, including one with effective age zero. Go callers using a zero-valued
+`MaxCacheAgeSeconds` must now pass an explicit positive value to enable reuse.
+The profile adapter supplies five seconds. This boundary concerns status reads,
+not the separate lifetime of a signed acknowledgement.

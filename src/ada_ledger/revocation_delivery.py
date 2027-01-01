@@ -230,6 +230,7 @@ class RevocationFreshnessStatus:
         age = (current.astimezone(UTC) - self.checked_at.astimezone(UTC)).total_seconds()
         if age < -clock_skew_seconds:
             raise RevocationFreshnessError("ledger freshness check is unexpectedly future-dated")
+        age = max(0.0, age)  # Within clock skew, a future reading has age zero.
         if age >= max_cache_age_seconds:
             message = (
                 f"revocation status cache age {int(age)}s is not below {max_cache_age_seconds}s"

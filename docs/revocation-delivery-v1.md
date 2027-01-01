@@ -59,3 +59,12 @@ Apply the existing database baseline, then:
 5. `202611300005_revocation_consumer_outbox_v1.sql`
 
 The last two migrations depend on the distributed evidence tables and revocation epoch RPC from migration 002. Rollback is intentionally separate and requires explicit destructive-operation approval.
+
+### Cache age compatibility
+
+A timestamp ahead of the verifier by at most the configured skew has effective
+age zero. Larger future offsets fail validation. A zero maximum permits no cached
+status, including one with effective age zero. Go callers using a zero-valued
+`MaxCacheAgeSeconds` must now pass an explicit positive value to enable reuse.
+The profile adapter supplies five seconds. This boundary concerns status reads,
+not the separate lifetime of a signed acknowledgement.

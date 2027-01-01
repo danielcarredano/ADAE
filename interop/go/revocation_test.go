@@ -362,3 +362,21 @@ func TestRevocationFreshnessHalfOpenBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestRevocationFreshnessZeroLimit(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	for _, offset := range []int{0, 1, 30} {
+		s := RevocationFreshnessStatus{
+			TenantID: "tenant-1", ConsumerID: "consumer-a",
+			CheckedAt:          now.Add(time.Duration(offset) * time.Second).Format(time.RFC3339Nano),
+			HistoryIntegrityOK: true, Now: now.Format(time.RFC3339Nano), ClockSkewSeconds: 30,
+		}
+		if s.AssertFresh() == nil {
+			t.Fatal("zero maximum must disable cache reuse")
+		}
+		s.MaxCacheAgeSeconds = 1
+		if err := s.AssertFresh(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
