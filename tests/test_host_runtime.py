@@ -217,6 +217,15 @@ def test_environment_config_requires_core_host_settings_and_hides_database_url()
     }
     config = ProductionHostConfig.from_env(env)
     assert config.db_pool_min == 2
+    assert config.tenant_count_scopes is None
+    key = "ADAE_TENANT_COUNT_SCOPES"
+    for invalid in ("", "null", "{}", "[]", '{"a":[]}', '{"a":["svc"],"a":["other"]}',
+                    '{"a":["svc"],"b":["svc"]}', '{"a":"svc"}'):
+        with pytest.raises(HostIntegrationError, match=key):
+            ProductionHostConfig.from_env({**env, key: invalid})
+    scoped = ProductionHostConfig.from_env({**env, key: '{"t1":["payments","ledger"]}'})
+    assert scoped.tenant_count_scopes["t1"] == frozenset({"payments", "ledger"})
+    assert "payments" not in repr(scoped)
     assert config.require_argument_constraints is False
     assert "password" not in repr(config)
     enabled_config = ProductionHostConfig.from_env({**env, "ADAE_REQUIRE_ARGUMENT_CONSTRAINTS": "true"})
@@ -528,3 +537,18 @@ async def test_production_runtime_owns_and_closes_optional_x509_workload_client(
     await runtime.close()
     assert x509_client.closed is True
     assert runtime.ledger.closed is True
+
+
+@pytest.mark.asyncio
+async def test_host_passes_immutable_tenant_scopes_to_ledger():
+    scopes = {"t1": ["payments-api", "ledger-api"]}
+    config = local_config(tenant_count_scopes=scopes)
+    scopes["t1"].append("unassigned")
+    runtime = await create_production_runtime(
+        attestation=FakeAttestation(), config=config, svid_provider=FakeSvidProvider(),
+        adapters=[FakeAdapter()], receipt_signer=make_test_receipt_signer(), ledger_factory=FakeLedger,
+    )
+    try:
+        assert runtime.ledger.init_kwargs["tenant_count_scopes"] == {"t1": {"payments-api", "ledger-api"}}
+    finally:
+        await runtime.close()

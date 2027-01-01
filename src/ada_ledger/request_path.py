@@ -21,6 +21,7 @@ request data model). Database execution lives in ``postgres.py``.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -309,6 +310,9 @@ async def verify_chain_for_request(
         check_count_holder(root_payload.get("audience"), count_scope)
     envelopes = tuple({"payload": dict(item["payload"]), "signature": item["signature"]} for item in chain)
     canonical = tuple(canonicalize_json(item).decode("utf-8") for item in envelopes)
+    # Detach nested values from caller-owned containers before any later await.
+    # Ownership, liability and the database must see the same signed snapshot.
+    envelopes = tuple(json.loads(encoded) for encoded in canonical)
     digests = tuple(delegation_digest(item) for item in envelopes)
     root_key = root_keys[root_payload["issuer_key_id"]]
     subjects = chain_revocation_subjects(envelopes) + (

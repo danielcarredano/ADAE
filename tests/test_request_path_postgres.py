@@ -60,11 +60,11 @@ class Env:
         return build_chain(root_signer=self.root, **kwargs)
 
     async def accept(self, chain, *, amount=0, currency=None, epoch="auto", action="payment:create",
-                     execute_within_seconds=300, nonce=None, jti=None):
+                     execute_within_seconds=300, nonce=None, jti=None, audience="payments-api"):
         claim = await self.epoch() if epoch == "auto" else epoch
         return await self.ledger.accept_request(
             tenant_id=self.tenant, consumer_id=CONSUMER, delegation_chain=chain,
-            action={"action": action, "resource": "account:123", "audience": "payments-api",
+            action={"action": action, "resource": "account:123", "audience": audience,
                     "amount_minor": amount, "currency": currency, "principal_subject": chain[-1]["payload"]["delegatee"],
                     "oauth_client_id": "agent-client", "request_id": uuid.uuid4().hex,
                     **({"jti": jti} if jti else {})},
@@ -628,3 +628,39 @@ def test_trusted_pep_evaluates_over_https_and_executes_through_gateway(tmp_path)
                 server.should_exit = True
                 await asyncio.wait_for(serving, timeout=10)
     run(body, service_role=True)
+
+
+@pytest.mark.parametrize("calls,spend,reason", [
+    (1, 500, "call_ceiling_exceeded"),
+    (6, 100, "spend_ceiling_exceeded"),
+])
+def test_two_audiences_share_one_authoritative_counter(calls, spend, reason):
+    async def body(env: Env):
+        names = ("payments-api", "ledger-api")
+        chain, _ = env.chain(audience=names, ceilings=((calls, spend),))
+        epoch = await env.epoch()
+        with pytest.raises(RequestDenied) as error:
+            await env.accept(chain, epoch=epoch)
+        assert error.value.reason == "count_holder_not_established"
+        pools = [PostgresLedger(DSN, receipt_signer=RECEIPT_SIGNER, min_size=1, max_size=3,
+                                tenant_count_scopes={env.tenant: names}) for _ in names]
+        try:
+            for pool in pools:
+                await pool.open()
+            clients = [Env(pool, env.tenant, env.root, env.ack) for pool in pools]
+            results = await asyncio.gather(*(
+                clients[i % 2].accept(chain, audience=names[i % 2], epoch=epoch, amount=100, currency="USD")
+                for i in range(6)
+            ), return_exceptions=True)
+            assert sum(isinstance(r, dict) for r in results) == 1, results
+            assert sum(isinstance(r, LedgerRejected) and r.reason == reason for r in results) == 5, results
+            with psycopg.connect(DSN) as conn:
+                rows = conn.execute(
+                    "SELECT calls, spend_minor FROM public.ada_delegation_usage WHERE tenant_id=%s",
+                    (env.tenant,),
+                ).fetchall()
+            assert rows == [(1, 100)] * len(chain)
+        finally:
+            for pool in pools:
+                await pool.close()
+    run(body)

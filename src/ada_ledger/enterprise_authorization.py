@@ -28,7 +28,7 @@ from .mcp_server import (
     McpRevocationStatus,
 )
 from .postgres import LedgerRejected, PostgresLedger, ReplayDetected
-from .request_path import RevocationEpochClaim
+from .request_path import COUNT_HOLDER_DENIED, RequestDenied, RevocationEpochClaim
 from .revocation_delivery import RevocationFreshnessError
 from .revocation_subjects import chain_revocation_subjects, principal_subject_digest
 from .trust import trust_anchor_subject_digest
@@ -631,19 +631,31 @@ class PostgresMcpAuthorizationBackend:
             extra_subjects = [principal_subject_digest(self.consumer_id)]
             if request.cross_layer_identity is not None:
                 extra_subjects.append(principal_subject_digest(request.cross_layer_identity.transport_peer_spiffe_id))
-            receipt = await self.ledger.consume_authorized_action(
-                tenant_id=request.principal.tenant_id,
-                nonce="pop:" + pop["jti"],
-                nonce_expires_at=datetime.fromtimestamp(pop["exp"], tz=UTC) + timedelta(seconds=1),
-                action=action_record,
-                delegation_chain=list(request.delegation_chain),
-                consumer_id=self.consumer_id,
-                verification=verification,
-                epoch_claim=epoch_claim,
-                extra_subjects=tuple(set(extra_subjects) | dependencies),
-                now=self.clock(),
-                liability_statements=request.liability_statements,
-            )
+            try:
+                receipt = await self.ledger.consume_authorized_action(
+                    tenant_id=request.principal.tenant_id,
+                    nonce="pop:" + pop["jti"],
+                    nonce_expires_at=datetime.fromtimestamp(pop["exp"], tz=UTC) + timedelta(seconds=1),
+                    action=action_record,
+                    delegation_chain=list(request.delegation_chain),
+                    consumer_id=self.consumer_id,
+                    verification=verification,
+                    epoch_claim=epoch_claim,
+                    extra_subjects=tuple(set(extra_subjects) | dependencies),
+                    now=self.clock(),
+                    liability_statements=request.liability_statements,
+                )
+            except RequestDenied as exc:
+                if exc.reason != COUNT_HOLDER_DENIED:
+                    raise
+                return self._decision(
+                    request,
+                    allowed=False,
+                    reason=COUNT_HOLDER_DENIED,
+                    current_epoch=status.current_epoch,
+                    acknowledged_epoch=status.acknowledged_epoch,
+                    fresh=True,
+                )
             return self._decision(
                 request,
                 allowed=True,

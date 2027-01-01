@@ -256,6 +256,25 @@ async def test_ledger_with_both_services_in_scope_proceeds_to_acceptance(target)
 
 
 @pytest.mark.asyncio
+async def test_count_scope_uses_the_signed_snapshot_across_revocation_lookup():
+    root = KeySigner("root-key")
+    ledger, _ = _ledger(root)
+    chain = _two_service_chain(root)
+    audience = list(TWO_SERVICES)
+    chain[0]["payload"]["audience"] = audience
+
+    async def lookup(**kwargs):
+        audience.pop()
+        return []
+
+    ledger.get_effective_revoked_subjects = lookup
+    with pytest.raises(RequestDenied) as exc:
+        await _accept(ledger, chain)
+    assert audience == ["payments-api"]
+    assert exc.value.reason == COUNT_HOLDER_DENIED
+
+
+@pytest.mark.asyncio
 async def test_ledger_reports_revocation_before_the_count_scope():
     root = KeySigner("root-key")
     ledger, _ = _ledger(root, count_scope=["ledger-api"], revoked=True)
