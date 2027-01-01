@@ -17,3 +17,17 @@ python tools/amep_pattern4/run.py PATH_TO/interop/cosai-ws4-pattern4 AMEP_SHA to
 ```
 
 Alpha. One author run. Not independently reviewed.
+
+## Service outcome reader
+
+`outcome_reader.py` reads the service's signed `not_executed` call statement (AMEP spec 5.14) as ADAE's service outcome record. The plan was agreed on stafordtituss/amep#256. ADAE's expected readings were committed first in stafordtituss/amep `f58692e` (`interop/cosai-ws4-pattern4/adae-expected.json`). This reader was written after them.
+
+ADAE reads no effect only when all five checks hold. The statement is `not_executed` for the call. Its key is an observer key under another operator than the invoking key. `observed_by` is not used. Its Ed25519 signature verifies over the AMEP version-2 signing input. Its `invocation_digest` is the digest of the signed call with its proof. The packet holds no receipt for the call. Otherwise ADAE makes no claim. The statement's `args_digest` is not read.
+
+The reader writes its own RFC 8785 form and signing input. It runs no AMEP code.
+
+`outcome_results.json` records the run. All nine readings match the expected readings: no effect for p4-02 with record s-svc and no claim for the other eight. Each no claim fails at the check the expected readings name.
+
+```
+python tools/amep_pattern4/run_outcome.py PATH_TO_AMEP_REPO AMEP_SHA tools/amep_pattern4/outcome_results.json
+```
