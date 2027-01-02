@@ -1,0 +1,92 @@
+# Cerbos policy tests. Run with: cerbos compile examples/cerbos_delegation/policies
+name: AdaeDelegatedMcpToolCall
+description: The call action is allowed only for a bound caller inside verified and unexpired delegated scope.
+options:
+  now: "2026-12-16T12:00:00Z"
+principals:
+  verified_agent:
+    id: agent:b
+    roles: [adae_delegate]
+    attr:
+      adae_verified: true
+      caller_bound: true
+      delegator: agent:a
+      root_principal: org:example
+      delegated_tools: [create_issue]
+      delegated_resources: ["mcp://github"]
+      delegation_expires_at: "2026-12-16T13:00:00Z"
+  unbound_agent:
+    id: agent:b
+    roles: [adae_delegate]
+    attr:
+      adae_verified: true
+      caller_bound: false
+      delegator: agent:a
+      root_principal: org:example
+      delegated_tools: [create_issue]
+      delegated_resources: ["mcp://github"]
+      delegation_expires_at: "2026-12-16T13:00:00Z"
+  unverified_agent:
+    id: adae:unverified
+    roles: [adae_delegate]
+    attr:
+      adae_verified: false
+      caller_bound: false
+      delegated_tools: []
+  claims_without_verified_flag:
+    id: agent:b
+    roles: [adae_delegate]
+    attr:
+      adae_verified: false
+      caller_bound: true
+      delegated_tools: [create_issue]
+      delegated_resources: ["mcp://github"]
+      delegation_expires_at: "2026-12-16T13:00:00Z"
+  expired_agent:
+    id: agent:b
+    roles: [adae_delegate]
+    attr:
+      adae_verified: true
+      caller_bound: true
+      delegated_tools: [create_issue]
+      delegated_resources: ["mcp://github"]
+      delegation_expires_at: "2026-12-16T11:00:00Z"
+resources:
+  create_issue_github:
+    kind: mcp_tool
+    id: create_issue
+    attr:
+      tool: create_issue
+      server: "mcp://github"
+  create_issue_other_server:
+    kind: mcp_tool
+    id: create_issue
+    attr:
+      tool: create_issue
+      server: "mcp://other"
+  delete_repository_github:
+    kind: mcp_tool
+    id: delete_repository
+    attr:
+      tool: delete_repository
+      server: "mcp://github"
+tests:
+  - name: Only bound verified unexpired in-scope calls are allowed
+    input:
+      principals:
+        - verified_agent
+        - unbound_agent
+        - unverified_agent
+        - claims_without_verified_flag
+        - expired_agent
+      resources:
+        - create_issue_github
+        - create_issue_other_server
+        - delete_repository_github
+      actions:
+        - call
+    expected:
+      - principal: verified_agent
+        resource: create_issue_github
+        actions:
+          call: EFFECT_ALLOW
