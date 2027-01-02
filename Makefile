@@ -42,6 +42,9 @@ lint: ## Ruff + compile check
 
 schema-check: ## Check schemas/delegation-envelope-v1.schema.json against the reference code
 	$(PYTHON) tools/check_delegation_schema.py
+	$(PYTHON) tools/check_commit_record_schema.py
+	$(PYTHON) tools/commit_record/generate.py --check
+	$(PYTHON) tools/commit_record/run.py
 
 test: ## Unit tests (PostgreSQL tests skip without a database)
 	$(PYTHON) -m pytest -q -rs

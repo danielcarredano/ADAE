@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adae:schemas:commit-record-v1",
+  "title": "ADAE Commit Record v1 (adae-commit/1)",
+  "description": "Alpha. Structural schema for one signed adae-commit/1 envelope. Schema validity is necessary but not sufficient. Signature verification, committer trust, chain and invocation binding, and ordering against a revocation are defined only by docs/commit-record-v1.md and src/ada_ledger/commit_record.py.",
+  "$ref": "#/$defs/envelope",
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payload", "signature"],
+      "properties": {
+        "payload": {"$ref": "#/$defs/payload"},
+        "signature": {
+          "description": "Ed25519 signature (64 bytes) by the committing party over the RFC 8785 JCS bytes of payload. base64url without padding. Canonical encoding.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version", "id", "chain_digests", "invocation_digest", "effect_id", "action", "resource",
+        "outcome", "committer", "committer_key_id", "committed_at_ms", "time_precision_ms", "log_id"
+      ],
+      "properties": {
+        "version": {"const": "adae-commit/1"},
+        "id": {"$ref": "#/$defs/nonEmptyString"},
+        "chain_digests": {
+          "description": "Root first. Each item is the lowercase hex SHA-256 of JCS(complete signed delegation envelope) for that hop.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        },
+        "invocation_digest": {"$ref": "#/$defs/sha256"},
+        "effect_id": {"$ref": "#/$defs/nonEmptyString"},
+        "action": {"$ref": "#/$defs/nonEmptyString"},
+        "resource": {"$ref": "#/$defs/nonEmptyString"},
+        "outcome": {"const": "committed"},
+        "committer": {"$ref": "#/$defs/nonEmptyString", "description": "Identity of the committing party. Not the agent."},
+        "committer_key_id": {"$ref": "#/$defs/nonEmptyString"},
+        "committed_at_ms": {"$ref": "#/$defs/uint53", "description": "The committing party's own clock. Unix time in milliseconds."},
+        "time_precision_ms": {
+          "description": "null or the stated precision of committed_at_ms. The true commit time lies within plus or minus this value. With null time decides nothing.",
+          "oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0, "maximum": 3600000}]
+        },
+        "log_id": {
+          "description": "null or the transparency log the signed record is submitted to. The inclusion proof travels beside the envelope.",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/nonEmptyString"}]
+        }
+      }
+    },
+    "nonEmptyString": {"type": "string", "minLength": 1},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "uint53": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+  }
+}
