@@ -1,0 +1,449 @@
+{
+  "suite_id": "adae.interop.wimse-ezell-01-author-questions.v1",
+  "status": "informative",
+  "created_for_test_only": true,
+  "draft": {
+    "name": "draft-ezell-wimse-delegation-interop-profile-01",
+    "url": "https://www.ietf.org/archive/id/draft-ezell-wimse-delegation-interop-profile-01.txt"
+  },
+  "author_clarification": {
+    "source": "Author correspondence 2026-12-22 (Theo Ezell). The -01 text is unchanged.",
+    "status": "author clarified, pending -02"
+  },
+  "case_group": "c",
+  "title": "sub mismatch across hops",
+  "current_time": 1800000000,
+  "notes": [
+    "Each chain is shown as decoded JWT claim sets. Signatures are omitted and par_hash is a placeholder. A harness signs the tokens and computes par_hash before use.",
+    "Every other claim is valid so that the sub check is the only fault.",
+    "ADAE pins the root principal out of band with expected_root_issuer and binds the terminal delegatee to the authenticated principal. That mechanism is not compared here."
+  ],
+  "vectors": [
+    {
+      "id": "WEZ01-C-01",
+      "title": "Control: sub byte-equal at every hop",
+      "wimse_input": {
+        "chain_claims": [
+          {
+            "iss": "https://as.example.test",
+            "sub": "user:alice",
+            "client_id": "agent-a",
+            "aud": "https://payments.example.test",
+            "iat": 1799999400,
+            "exp": 1800003000,
+            "jti": "wez01-c-dt0",
+            "cnf": {
+              "jkt": "pR1zibost2DSMxVCFjF_zuAOIGXj3ELvrP67yKU7bvA"
+            },
+            "del_depth": 0,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ]
+          },
+          {
+            "iss": "https://agents.example.test/agent-a",
+            "sub": "user:alice",
+            "client_id": "agent-b",
+            "aud": "https://payments.example.test",
+            "iat": 1799999460,
+            "exp": 1800002940,
+            "jti": "wez01-c-dt1",
+            "cnf": {
+              "jkt": "mWpTtZLphFMNqdALHMwEKEvznfB5qSz0djfTZkRpirs"
+            },
+            "del_depth": 1,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_0 JWS Signing Input>"
+          },
+          {
+            "iss": "https://agents.example.test/agent-b",
+            "sub": "user:alice",
+            "client_id": "agent-c",
+            "aud": "https://payments.example.test",
+            "iat": 1799999520,
+            "exp": 1800002880,
+            "jti": "wez01-c-dt2",
+            "cnf": {
+              "jkt": "oacwsRFa3V4ovUAYF3QWDhsDI4t9GCVkw8xcdX9m_2I"
+            },
+            "del_depth": 2,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_1 JWS Signing Input>"
+          }
+        ]
+      },
+      "draft_01_expected": {
+        "decision": "no sub fault",
+        "basis": "Section 2.2. Other checks still apply."
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": false,
+        "status": "different by design: root pinned via expected_root_issuer. ADAE carries no per-hop sub. No ADAE result is claimed for this vector."
+      }
+    },
+    {
+      "id": "WEZ01-C-02",
+      "title": "sub differs at hop 1",
+      "wimse_input": {
+        "chain_claims": [
+          {
+            "iss": "https://as.example.test",
+            "sub": "user:alice",
+            "client_id": "agent-a",
+            "aud": "https://payments.example.test",
+            "iat": 1799999400,
+            "exp": 1800003000,
+            "jti": "wez01-c-dt0",
+            "cnf": {
+              "jkt": "pR1zibost2DSMxVCFjF_zuAOIGXj3ELvrP67yKU7bvA"
+            },
+            "del_depth": 0,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ]
+          },
+          {
+            "iss": "https://agents.example.test/agent-a",
+            "sub": "user:mallory",
+            "client_id": "agent-b",
+            "aud": "https://payments.example.test",
+            "iat": 1799999460,
+            "exp": 1800002940,
+            "jti": "wez01-c-dt1",
+            "cnf": {
+              "jkt": "mWpTtZLphFMNqdALHMwEKEvznfB5qSz0djfTZkRpirs"
+            },
+            "del_depth": 1,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_0 JWS Signing Input>"
+          },
+          {
+            "iss": "https://agents.example.test/agent-b",
+            "sub": "user:mallory",
+            "client_id": "agent-c",
+            "aud": "https://payments.example.test",
+            "iat": 1799999520,
+            "exp": 1800002880,
+            "jti": "wez01-c-dt2",
+            "cnf": {
+              "jkt": "oacwsRFa3V4ovUAYF3QWDhsDI4t9GCVkw8xcdX9m_2I"
+            },
+            "del_depth": 2,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_1 JWS Signing Input>"
+          }
+        ]
+      },
+      "draft_01_expected": {
+        "http_status": 403,
+        "reason_code": "grant_replayed",
+        "outcome_class": "policy",
+        "basis": "Section 2.2: any sub mismatch across hops fails closed with 403 grant_replayed"
+      },
+      "author_clarified_02_expected": {
+        "http_status": 403,
+        "reason_code": null,
+        "outcome_class": "policy",
+        "basis": "Author: a sub mismatch across hops is a chain-integrity fault and not a grant replay. -02 may add a dedicated code.",
+        "candidate_reason_codes": [
+          "invalid_subject",
+          "principal_mismatch"
+        ],
+        "not_reason_code": "grant_replayed"
+      },
+      "adae": {
+        "applicable": false,
+        "status": "different by design: root pinned via expected_root_issuer. ADAE carries no per-hop sub. No ADAE result is claimed for this vector."
+      }
+    },
+    {
+      "id": "WEZ01-C-03",
+      "title": "sub differs only at the leaf (hop 2)",
+      "wimse_input": {
+        "chain_claims": [
+          {
+            "iss": "https://as.example.test",
+            "sub": "user:alice",
+            "client_id": "agent-a",
+            "aud": "https://payments.example.test",
+            "iat": 1799999400,
+            "exp": 1800003000,
+            "jti": "wez01-c-dt0",
+            "cnf": {
+              "jkt": "pR1zibost2DSMxVCFjF_zuAOIGXj3ELvrP67yKU7bvA"
+            },
+            "del_depth": 0,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ]
+          },
+          {
+            "iss": "https://agents.example.test/agent-a",
+            "sub": "user:alice",
+            "client_id": "agent-b",
+            "aud": "https://payments.example.test",
+            "iat": 1799999460,
+            "exp": 1800002940,
+            "jti": "wez01-c-dt1",
+            "cnf": {
+              "jkt": "mWpTtZLphFMNqdALHMwEKEvznfB5qSz0djfTZkRpirs"
+            },
+            "del_depth": 1,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_0 JWS Signing Input>"
+          },
+          {
+            "iss": "https://agents.example.test/agent-b",
+            "sub": "user:mallory",
+            "client_id": "agent-c",
+            "aud": "https://payments.example.test",
+            "iat": 1799999520,
+            "exp": 1800002880,
+            "jti": "wez01-c-dt2",
+            "cnf": {
+              "jkt": "oacwsRFa3V4ovUAYF3QWDhsDI4t9GCVkw8xcdX9m_2I"
+            },
+            "del_depth": 2,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_1 JWS Signing Input>"
+          }
+        ]
+      },
+      "draft_01_expected": {
+        "http_status": 403,
+        "reason_code": "grant_replayed",
+        "outcome_class": "policy",
+        "basis": "Section 2.2: any sub mismatch across hops fails closed with 403 grant_replayed"
+      },
+      "author_clarified_02_expected": {
+        "http_status": 403,
+        "reason_code": null,
+        "outcome_class": "policy",
+        "basis": "Author: a sub mismatch across hops is a chain-integrity fault and not a grant replay. -02 may add a dedicated code.",
+        "candidate_reason_codes": [
+          "invalid_subject",
+          "principal_mismatch"
+        ],
+        "not_reason_code": "grant_replayed"
+      },
+      "adae": {
+        "applicable": false,
+        "status": "different by design: root pinned via expected_root_issuer. ADAE carries no per-hop sub. No ADAE result is claimed for this vector."
+      }
+    },
+    {
+      "id": "WEZ01-C-04",
+      "title": "sub differs only by letter case at hop 1 (byte equality)",
+      "wimse_input": {
+        "chain_claims": [
+          {
+            "iss": "https://as.example.test",
+            "sub": "user:alice",
+            "client_id": "agent-a",
+            "aud": "https://payments.example.test",
+            "iat": 1799999400,
+            "exp": 1800003000,
+            "jti": "wez01-c-dt0",
+            "cnf": {
+              "jkt": "pR1zibost2DSMxVCFjF_zuAOIGXj3ELvrP67yKU7bvA"
+            },
+            "del_depth": 0,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ]
+          },
+          {
+            "iss": "https://agents.example.test/agent-a",
+            "sub": "User:alice",
+            "client_id": "agent-b",
+            "aud": "https://payments.example.test",
+            "iat": 1799999460,
+            "exp": 1800002940,
+            "jti": "wez01-c-dt1",
+            "cnf": {
+              "jkt": "mWpTtZLphFMNqdALHMwEKEvznfB5qSz0djfTZkRpirs"
+            },
+            "del_depth": 1,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_0 JWS Signing Input>"
+          },
+          {
+            "iss": "https://agents.example.test/agent-b",
+            "sub": "User:alice",
+            "client_id": "agent-c",
+            "aud": "https://payments.example.test",
+            "iat": 1799999520,
+            "exp": 1800002880,
+            "jti": "wez01-c-dt2",
+            "cnf": {
+              "jkt": "oacwsRFa3V4ovUAYF3QWDhsDI4t9GCVkw8xcdX9m_2I"
+            },
+            "del_depth": 2,
+            "del_max_depth": 3,
+            "allow_redelegation": true,
+            "authorization_details": [
+              {
+                "type": "agent_delegation",
+                "scopes": [
+                  "payment:create"
+                ],
+                "constraints": {
+                  "max_amount": 100
+                }
+              }
+            ],
+            "par_hash": "<b64u SHA-256 of DT_1 JWS Signing Input>"
+          }
+        ]
+      },
+      "draft_01_expected": {
+        "http_status": 403,
+        "reason_code": "grant_replayed",
+        "outcome_class": "policy",
+        "basis": "Section 2.2: any sub mismatch across hops fails closed with 403 grant_replayed"
+      },
+      "author_clarified_02_expected": {
+        "http_status": 403,
+        "reason_code": null,
+        "outcome_class": "policy",
+        "basis": "Author: a sub mismatch across hops is a chain-integrity fault and not a grant replay. -02 may add a dedicated code.",
+        "candidate_reason_codes": [
+          "invalid_subject",
+          "principal_mismatch"
+        ],
+        "not_reason_code": "grant_replayed"
+      },
+      "adae": {
+        "applicable": false,
+        "status": "different by design: root pinned via expected_root_issuer. ADAE carries no per-hop sub. No ADAE result is claimed for this vector."
+      }
+    }
+  ]
+}

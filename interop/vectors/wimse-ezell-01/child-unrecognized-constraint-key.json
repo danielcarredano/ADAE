@@ -1,0 +1,771 @@
+{
+  "suite_id": "adae.interop.wimse-ezell-01-author-questions.v1",
+  "status": "informative",
+  "created_for_test_only": true,
+  "draft": {
+    "name": "draft-ezell-wimse-delegation-interop-profile-01",
+    "url": "https://www.ietf.org/archive/id/draft-ezell-wimse-delegation-interop-profile-01.txt"
+  },
+  "author_clarification": {
+    "source": "Author correspondence 2026-12-22 (Theo Ezell). The -01 text is unchanged.",
+    "status": "author clarified, pending -02"
+  },
+  "case_group": "b",
+  "title": "Child with an unrecognized constraint key",
+  "current_time": 1800000000,
+  "notes": [
+    "pep_implemented_constraint_keys lists the keys the PEP evaluates. x_region and x_unknown_rule are test-only extension keys. They are not defined by the draft.",
+    "The -02 text is not published. The author_clarified_02_expected values restate the author's answer. They are not draft text.",
+    "ADAE has no authorization_details constraints. Each adae case is the nearest ADAE input and not the same artifact."
+  ],
+  "vectors": [
+    {
+      "id": "WEZ01-B-01",
+      "title": "Native attenuation: child adds a constraint key the parent did not authorize",
+      "wimse_input": {
+        "pep_mode": "native",
+        "pep_implemented_constraint_keys": [
+          "path_prefix",
+          "max_amount",
+          "allowed_resources",
+          "x_region"
+        ],
+        "parent_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ]
+            }
+          }
+        ],
+        "child_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ],
+              "x_region": "eu"
+            }
+          }
+        ],
+        "request": {
+          "scope": "payment:create",
+          "amount": 10,
+          "resource": "account:123"
+        },
+        "signature": "omitted: only the authorization_details of each hop are shown"
+      },
+      "draft_01_expected": {
+        "http_status": null,
+        "reason_code": null,
+        "outcome_class": "policy",
+        "basis": "Section 2.2 gives 400 unsupported_constraint for an unrecognized constraint key. Section 3.2 gives 403 scope_widened for an unknown key in the child not authorized by the parent.",
+        "candidate": [
+          {
+            "http_status": 400,
+            "reason_code": "unsupported_constraint"
+          },
+          {
+            "http_status": 403,
+            "reason_code": "scope_widened"
+          }
+        ]
+      },
+      "author_clarified_02_expected": {
+        "http_status": 403,
+        "reason_code": "scope_widened",
+        "outcome_class": "policy",
+        "basis": "Author: 403 scope_widened covers native attenuation where a child adds a constraint the parent did not authorize."
+      },
+      "adae": {
+        "applicable": true,
+        "cases": [
+          {
+            "analog": "Argument-constraint sidecar: the child adds an argument rule (region) that the parent map does not authorize",
+            "input": {
+              "code_path": "ada_ledger.argument_constraints.verify_argument_constraints_chain",
+              "delegation_chain": [
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-0",
+                    "root_id": "root-1",
+                    "parent_digest": null,
+                    "hop": 0,
+                    "issuer": "org:acme",
+                    "issuer_key_id": "org:acme-key",
+                    "delegatee": "agent:a",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003600,
+                    "max_hops": 4,
+                    "max_calls": 10,
+                    "max_spend_minor": 1000,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:a-key",
+                      "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+                    }
+                  },
+                  "signature": "1vwagKCIT4iA7OSetiUaO8XmPnE3gxi2KY5odolwk_iORS4hVeaG_eTZ7FJe4aE4f11PzA8e-FIU3RvucnRUCA"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-1",
+                    "root_id": "root-1",
+                    "parent_digest": "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+                    "hop": 1,
+                    "issuer": "agent:a",
+                    "issuer_key_id": "agent:a-key",
+                    "delegatee": "agent:b",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003540,
+                    "max_hops": 3,
+                    "max_calls": 8,
+                    "max_spend_minor": 800,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:b-key",
+                      "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+                    }
+                  },
+                  "signature": "KwlSDnOmwKXpqdVy0p3CYx3hvPFYJ05cBrGKlueHhdZTTj4IZ57mOEVx2FzNGFfdRw7KF0UpfoS3co-4iE_oCQ"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-2",
+                    "root_id": "root-1",
+                    "parent_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+                    "hop": 2,
+                    "issuer": "agent:b",
+                    "issuer_key_id": "agent:b-key",
+                    "delegatee": "agent:c",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003480,
+                    "max_hops": 2,
+                    "max_calls": 6,
+                    "max_spend_minor": 600,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:c-key",
+                      "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+                    }
+                  },
+                  "signature": "uR8VsogrO8vLmYVD2ZyaQ5E28X00_AYO1nmjZ3_qnJVRiFfw57aIP6hJomvd3a34smwlLrYzHNt7k8M_YjdxDQ"
+                }
+              ],
+              "argument_constraints_chain": [
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-0",
+                    "delegation_digest": "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+                    "parent_digest": null,
+                    "hop": 0,
+                    "issuer": "org:acme",
+                    "issuer_key_id": "org:acme-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "range",
+                          "min": 1,
+                          "max": 1000
+                        }
+                      }
+                    }
+                  },
+                  "signature": "jdDTdml6-jEmsmSO--oNYS9uthZtls05ub_O_qQwJyWzx7lJQXWatByvGBqNfv-PuqobaUb-Oe3JDL32HxeYBQ"
+                },
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-1",
+                    "delegation_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+                    "parent_digest": "437545887ba3c1a5bb31dd78391102748c27a7702ad9ec5a38143ab6873faec4",
+                    "hop": 1,
+                    "issuer": "agent:a",
+                    "issuer_key_id": "agent:a-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "range",
+                          "min": 1,
+                          "max": 500
+                        },
+                        "region": {
+                          "constraint_type": "exact",
+                          "value": "eu"
+                        }
+                      }
+                    }
+                  },
+                  "signature": "NsEjbPUPKOtPz2PNBeBkj44izIevBUyZ_EgRksETwIo53Ah4j1v7ZYnsM_owd-Nws5KgFvbHKh_7Jcjc04pZCA"
+                },
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-2",
+                    "delegation_digest": "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0",
+                    "parent_digest": "836f5897f74f1d7039d36e09d3d7df68b996bece99e183646cd7e3bb65f09f88",
+                    "hop": 2,
+                    "issuer": "agent:b",
+                    "issuer_key_id": "agent:b-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "range",
+                          "min": 1,
+                          "max": 500
+                        },
+                        "region": {
+                          "constraint_type": "exact",
+                          "value": "eu"
+                        }
+                      }
+                    }
+                  },
+                  "signature": "XIRFciYHEaV-zOTQUGFLf_swEWkf3Conzfqvk61OrJHMtmsV8GVolmKePBoxkJB0L7me0OC3rmCsfGbS2yS3Aw"
+                }
+              ],
+              "trusted_root_keys": {
+                "org:acme-key": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "kid": "org:acme-key",
+                  "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+                }
+              },
+              "tool_name": "payment:create",
+              "arguments": {
+                "amount_minor": 10
+              }
+            },
+            "result": {
+              "decision": "reject",
+              "exception": "ArgumentConstraintError",
+              "message": "child adds argument payment:create.region outside parent authority"
+            },
+            "note": "ADAE rejects the child as outside parent authority. It emits a message and no reason code."
+          }
+        ]
+      }
+    },
+    {
+      "id": "WEZ01-B-02",
+      "title": "Native mode: child carries a constraint key the PEP does not implement at all",
+      "wimse_input": {
+        "pep_mode": "native",
+        "pep_implemented_constraint_keys": [
+          "path_prefix",
+          "max_amount",
+          "allowed_resources"
+        ],
+        "parent_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ]
+            }
+          }
+        ],
+        "child_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ],
+              "x_unknown_rule": {
+                "limit": 1
+              }
+            }
+          }
+        ],
+        "request": {
+          "scope": "payment:create",
+          "amount": 10,
+          "resource": "account:123"
+        },
+        "signature": "omitted: only the authorization_details of each hop are shown"
+      },
+      "draft_01_expected": {
+        "http_status": null,
+        "reason_code": null,
+        "outcome_class": "policy",
+        "basis": "Section 2.2 gives 400 unsupported_constraint for an unrecognized constraint key. Section 3.2 gives 403 scope_widened for an unknown key in the child not authorized by the parent.",
+        "candidate": [
+          {
+            "http_status": 400,
+            "reason_code": "unsupported_constraint"
+          },
+          {
+            "http_status": 403,
+            "reason_code": "scope_widened"
+          }
+        ]
+      },
+      "author_clarified_02_expected": {
+        "http_status": 400,
+        "reason_code": "unsupported_constraint",
+        "outcome_class": "policy",
+        "basis": "Author: 400 unsupported_constraint applies to unrecognized keys the PEP does not implement at all."
+      },
+      "adae": {
+        "applicable": true,
+        "cases": [
+          {
+            "analog": "Delegation payload: hop 1 carries an extra payload member named constraints",
+            "input": {
+              "code_path": "ada_ledger.delegation.verify_delegation_chain",
+              "chain": [
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-0",
+                    "root_id": "root-1",
+                    "parent_digest": null,
+                    "hop": 0,
+                    "issuer": "org:acme",
+                    "issuer_key_id": "org:acme-key",
+                    "delegatee": "agent:a",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003600,
+                    "max_hops": 4,
+                    "max_calls": 10,
+                    "max_spend_minor": 1000,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:a-key",
+                      "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+                    }
+                  },
+                  "signature": "1vwagKCIT4iA7OSetiUaO8XmPnE3gxi2KY5odolwk_iORS4hVeaG_eTZ7FJe4aE4f11PzA8e-FIU3RvucnRUCA"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-1",
+                    "root_id": "root-1",
+                    "parent_digest": "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+                    "hop": 1,
+                    "issuer": "agent:a",
+                    "issuer_key_id": "agent:a-key",
+                    "delegatee": "agent:b",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003540,
+                    "max_hops": 3,
+                    "max_calls": 8,
+                    "max_spend_minor": 800,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:b-key",
+                      "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+                    },
+                    "constraints": {
+                      "x_unknown_rule": {
+                        "limit": 1
+                      }
+                    }
+                  },
+                  "signature": "j33UvX1ooWvW93TJMRegc3SlUXUrYJQUgrhJNNkuZ6dn_H5mE8Lfm4vJi596bbSMAkvKs_XGpmFS7bwQYYT7Cw"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-2",
+                    "root_id": "root-1",
+                    "parent_digest": "3cee7d3cb0958057914786e95b3cbc169c1cc8272400de74dde7f5707c319af8",
+                    "hop": 2,
+                    "issuer": "agent:b",
+                    "issuer_key_id": "agent:b-key",
+                    "delegatee": "agent:c",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003480,
+                    "max_hops": 2,
+                    "max_calls": 6,
+                    "max_spend_minor": 600,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:c-key",
+                      "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+                    }
+                  },
+                  "signature": "5p8Pe9FS0DeBj7OJEs2o_I2twyN2tATC6BWOxSKfaMAECwTODKMW0Sr1AZXnksv3-Rw7z3bZp6zGJ9xOr8V4BA"
+                }
+              ],
+              "trusted_root_keys": {
+                "org:acme-key": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "kid": "org:acme-key",
+                  "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+                }
+              },
+              "expected_root_issuer": "org:acme",
+              "audience": "payments-api",
+              "action": "payment:create",
+              "resource": "account:123",
+              "now": 1800000000
+            },
+            "result": {
+              "decision": "reject",
+              "exception": "DelegationChainError",
+              "message": "delegation payload has missing or unknown fields"
+            },
+            "note": "Same class as DEL-026. The closed adae-delegation/1 schema rejects the member as envelope_malformed."
+          },
+          {
+            "analog": "Argument-constraint sidecar: the child uses an unrecognized constraint_type",
+            "input": {
+              "code_path": "ada_ledger.argument_constraints.verify_argument_constraints_chain",
+              "delegation_chain": [
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-0",
+                    "root_id": "root-1",
+                    "parent_digest": null,
+                    "hop": 0,
+                    "issuer": "org:acme",
+                    "issuer_key_id": "org:acme-key",
+                    "delegatee": "agent:a",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003600,
+                    "max_hops": 4,
+                    "max_calls": 10,
+                    "max_spend_minor": 1000,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:a-key",
+                      "x": "XHpjHjSouUtWOW8ZASR0BdJf8XY74R8fPUuONU4NzpU"
+                    }
+                  },
+                  "signature": "1vwagKCIT4iA7OSetiUaO8XmPnE3gxi2KY5odolwk_iORS4hVeaG_eTZ7FJe4aE4f11PzA8e-FIU3RvucnRUCA"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-1",
+                    "root_id": "root-1",
+                    "parent_digest": "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+                    "hop": 1,
+                    "issuer": "agent:a",
+                    "issuer_key_id": "agent:a-key",
+                    "delegatee": "agent:b",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003540,
+                    "max_hops": 3,
+                    "max_calls": 8,
+                    "max_spend_minor": 800,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:b-key",
+                      "x": "oHU6CzdkhWk1W9JTmigFUQeE-1M2rl4vbIhnl48onoA"
+                    }
+                  },
+                  "signature": "KwlSDnOmwKXpqdVy0p3CYx3hvPFYJ05cBrGKlueHhdZTTj4IZ57mOEVx2FzNGFfdRw7KF0UpfoS3co-4iE_oCQ"
+                },
+                {
+                  "payload": {
+                    "version": "adae-delegation/1",
+                    "id": "node-2",
+                    "root_id": "root-1",
+                    "parent_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+                    "hop": 2,
+                    "issuer": "agent:b",
+                    "issuer_key_id": "agent:b-key",
+                    "delegatee": "agent:c",
+                    "audience": [
+                      "payments-api"
+                    ],
+                    "actions": [
+                      "payment:create",
+                      "payment:read"
+                    ],
+                    "resources": [
+                      "account:123"
+                    ],
+                    "not_before": 1799996400,
+                    "expires_at": 1800003480,
+                    "max_hops": 2,
+                    "max_calls": 6,
+                    "max_spend_minor": 600,
+                    "currency": "USD",
+                    "delegatee_signing_key": {
+                      "kty": "OKP",
+                      "crv": "Ed25519",
+                      "kid": "agent:c-key",
+                      "x": "AN5Bi_HMXF8lIaE5Dhokr4Jzd2FBHJo8hTFv5EpaFxw"
+                    }
+                  },
+                  "signature": "uR8VsogrO8vLmYVD2ZyaQ5E28X00_AYO1nmjZ3_qnJVRiFfw57aIP6hJomvd3a34smwlLrYzHNt7k8M_YjdxDQ"
+                }
+              ],
+              "argument_constraints_chain": [
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-0",
+                    "delegation_digest": "7de670b41792e9d10c83919ab388364a674a64bf1c9c117480d1deff00e181ee",
+                    "parent_digest": null,
+                    "hop": 0,
+                    "issuer": "org:acme",
+                    "issuer_key_id": "org:acme-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "range",
+                          "min": 1,
+                          "max": 1000
+                        }
+                      }
+                    }
+                  },
+                  "signature": "jdDTdml6-jEmsmSO--oNYS9uthZtls05ub_O_qQwJyWzx7lJQXWatByvGBqNfv-PuqobaUb-Oe3JDL32HxeYBQ"
+                },
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-1",
+                    "delegation_digest": "c4016958c399be1237e530f5dc2144c9cfb2e3aa4fba7bf2e923ab3b6075a331",
+                    "parent_digest": "437545887ba3c1a5bb31dd78391102748c27a7702ad9ec5a38143ab6873faec4",
+                    "hop": 1,
+                    "issuer": "agent:a",
+                    "issuer_key_id": "agent:a-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "x_unknown_rule",
+                          "limit": 1
+                        }
+                      }
+                    }
+                  },
+                  "signature": "AbZ8OM1m43JJsK6iQodrgjPft4g_xJqXdHBZUWYvwiddv0wEbovF4WXnh1z6vqiKf1o-4mLXVm8pc4PdqxyMAg"
+                },
+                {
+                  "payload": {
+                    "version": "adae-argument-constraints/1",
+                    "delegation_id": "node-2",
+                    "delegation_digest": "573a867cd9641ab1f96764cad30366ed4bdd24dbd3bf06f16588e3760057ffe0",
+                    "parent_digest": "c56437b68a50c3929229af08f8b29dd800e97b609d746ce42c3c6d0f2020fe05",
+                    "hop": 2,
+                    "issuer": "agent:b",
+                    "issuer_key_id": "agent:b-key",
+                    "tools": {
+                      "payment:create": {
+                        "amount_minor": {
+                          "constraint_type": "x_unknown_rule",
+                          "limit": 1
+                        }
+                      }
+                    }
+                  },
+                  "signature": "60p-uWB3E9gyMxh1_wSrcDi89zn5dlHNk8VwS0n_-grzojnkzvobOtW6h6pQOH_Ekc8mtW3BxdkkMNNFRzyoCw"
+                }
+              ],
+              "trusted_root_keys": {
+                "org:acme-key": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "kid": "org:acme-key",
+                  "x": "iR1MPCsVc9-Bb4GD4IpsMuUdfNGLCz8xVR_Sk2Cxsek"
+                }
+              },
+              "tool_name": "payment:create",
+              "arguments": {
+                "amount_minor": 10
+              }
+            },
+            "result": {
+              "decision": "reject",
+              "exception": "ArgumentConstraintError",
+              "message": "unrecognized constraint_type 'x_unknown_rule'"
+            },
+            "note": "ADAE rejects the unknown constraint type. It emits a message and no reason code."
+          }
+        ]
+      }
+    },
+    {
+      "id": "WEZ01-B-03",
+      "title": "Compatibility or translation mode: unrecognized constraint key",
+      "wimse_input": {
+        "pep_mode": "translation",
+        "pep_implemented_constraint_keys": [
+          "path_prefix",
+          "max_amount",
+          "allowed_resources"
+        ],
+        "parent_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ]
+            }
+          }
+        ],
+        "child_authorization_details": [
+          {
+            "type": "agent_delegation",
+            "scopes": [
+              "payment:create"
+            ],
+            "constraints": {
+              "max_amount": 100,
+              "allowed_resources": [
+                "account:123"
+              ],
+              "x_unknown_rule": {
+                "limit": 1
+              }
+            }
+          }
+        ],
+        "request": {
+          "scope": "payment:create",
+          "amount": 10,
+          "resource": "account:123"
+        },
+        "signature": "omitted: only the authorization_details of each hop are shown"
+      },
+      "draft_01_expected": {
+        "http_status": 400,
+        "reason_code": "unsupported_constraint",
+        "outcome_class": "policy",
+        "basis": "Section 2.2 compatibility rules"
+      },
+      "author_clarified_02_expected": {
+        "same_as_draft_01": true
+      },
+      "adae": {
+        "applicable": false,
+        "status": "not applicable: ADAE has no compatibility or translation mode"
+      }
+    }
+  ]
+}
