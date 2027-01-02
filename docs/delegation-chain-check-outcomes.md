@@ -4,7 +4,7 @@
 
 ## Status
 
-This is a draft. It is additive and non-normative. The 29 vectors in `adae.delegation-chain.v1` and their accept or reject decisions do not change. The expectations live in `src/adae_conformance/delegation_chain_v1_checks.json`.
+This is a draft. It is additive and non-normative. The 30 vectors in `adae.delegation-chain.v1` and their accept or reject decisions do not change. The expectations live in `src/adae_conformance/delegation_chain_v1_checks.json`.
 
 The shape follows the discussion in cosai-oasis/ws4-secure-design-agentic-systems#410. It reuses the proved or unproved or false shape from cosai-oasis/ws4-secure-design-agentic-systems#99. It adds not_evaluated for a check that did not run.
 

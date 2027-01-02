@@ -17,7 +17,7 @@ async def test_reference_delegation_verifier_matches_every_published_vector():
     assert report["suite_id"] == "adae.delegation-chain.v1"
     assert report["summary"]["fail"] == 0
     assert report["summary"]["error"] == 0
-    assert report["summary"]["pass"] == report["summary"]["total"] == 29
+    assert report["summary"]["pass"] == report["summary"]["total"] == 30
 
 
 def test_delegation_manifest_and_probe_ids_match():
