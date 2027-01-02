@@ -294,3 +294,26 @@ This mode requires an active tenant mapping for the verified SPIFFE trust domain
 The connection guard is opt-in to preserve existing 0.20 customer-host behavior. The database acceptance and execution RPCs always re-check the delegation and revocation epoch independently; enabling this host middleware does not replace those controls.
 
 See [X.509 CRL validation and anti-rollback](x509-crl-validation-v1.md) for signer checks, Workload API snapshot handling, TLS enforcement, local state-store deployment, and limitations.
+
+## Counter ownership for a shared database
+
+Set `ADAE_TENANT_COUNT_SCOPES` to a JSON object mapping each tenant ID to its
+nonempty array of exact audience names. For example, a single owner of two
+audiences can use the following value.
+
+```json
+{"00000000-0000-0000-0000-000000000001":["payments-api","ledger-api"]}
+```
+
+The host validates the mapping at startup. Empty maps, repeated keys, overlapping
+audiences and malformed settings fail startup. Requests for unlisted tenants or
+roots outside their scope are denied. The omission default permits only a
+single distinct audience and assumes one owner. Use an explicit mapping when
+serving multiple tenants. This setting applies to the Python acceptance path.
+
+All replicas must share the same authoritative database and mapping. This is
+an operator assertion. It cannot discover another deployment with a conflicting
+claim. Before changing owners, stop admissions for affected grants, drain
+in-flight requests, preserve accepted totals and replay state, retire the old
+writer, and check continuity before resuming. Keep admissions closed whenever
+exclusive ownership cannot be established.

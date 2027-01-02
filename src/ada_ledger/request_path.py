@@ -21,10 +21,12 @@ request data model). Database execution lives in ``postgres.py``.
 """
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from .canonical_json import canonicalize_json
@@ -143,6 +145,114 @@ def validate_amount(amount_minor: Any, currency: Any, terminal_currency: str) ->
     return amount_minor, currency or terminal_currency
 
 
+COUNT_HOLDER_DENIED = "count_holder_not_established"
+COUNT_HOLDER_OUT_OF_SCOPE = "root audience includes a service whose count this ledger does not hold"
+
+
+def _audience_value(item: Any) -> bool:
+    return isinstance(item, str) and bool(item) and item == item.strip() and not any(c in item for c in "\r\n")
+
+
+def _is_audience_list(value: Any) -> bool:
+    return isinstance(value, Collection) and not isinstance(value, (str, bytes, bytearray, Mapping))
+
+
+def normalize_count_scope(count_scope: Collection[str] | None) -> frozenset[str] | None:
+    """Validate a configured count scope. ``None`` means not configured.
+
+    An empty scope is refused rather than read as "not configured", so a blank
+    setting cannot silently fall back to the single-audience default.
+    """
+    if count_scope is None:
+        return None
+    if not _is_audience_list(count_scope):
+        raise TypeError("count_scope must be a list or set of audience strings")
+    items = tuple(count_scope)
+    if not items or not all(_audience_value(item) for item in items):
+        raise ValueError("count_scope must hold at least one non-empty audience string without surrounding space")
+    return frozenset(items)
+
+
+def normalize_tenant_count_scopes(
+    tenant_count_scopes: Mapping[str, Collection[str]] | None,
+) -> Mapping[str, frozenset[str]] | None:
+    """Validate per-tenant count scopes for a ledger shared by several tenants.
+
+    Each tenant id maps to the audience values whose counts that tenant alone
+    holds. No audience value may appear under two tenants. Otherwise both
+    tenants could accept the same root and each count it from zero.
+
+    The result is a read-only copy. This check sees only the mapping it is
+    given. Every ledger process on one database must use the same mapping.
+    """
+    if tenant_count_scopes is None:
+        return None
+    if not isinstance(tenant_count_scopes, Mapping):
+        raise TypeError("tenant_count_scopes must map tenant ids to audience lists")
+    if not tenant_count_scopes:
+        raise ValueError("tenant_count_scopes must name at least one tenant")
+    scopes: dict[str, frozenset[str]] = {}
+    owner: dict[str, str] = {}
+    for tenant_id, scope in tenant_count_scopes.items():
+        if not isinstance(tenant_id, str):
+            raise TypeError("tenant_count_scopes keys must be tenant id strings")
+        if not _audience_value(tenant_id):
+            raise ValueError("tenant_count_scopes keys must be non-empty tenant ids without surrounding space")
+        if scope is None:
+            raise TypeError(f"tenant {tenant_id!r} needs a list or set of audience strings")
+        items = normalize_count_scope(scope)
+        if items is None:  # pragma: no cover - normalize_count_scope returns None only for None
+            raise TypeError(f"tenant {tenant_id!r} needs a list or set of audience strings")
+        for audience in items:
+            if audience in owner:
+                raise ValueError(
+                    f"audience {audience!r} is in the count scope of tenants {owner[audience]!r} "
+                    f"and {tenant_id!r}; each audience must map to exactly one tenant"
+                )
+            owner[audience] = tenant_id
+        scopes[tenant_id] = items
+    return MappingProxyType(scopes)
+
+
+def check_count_holder(root_audience: Any, count_scope: Collection[str] | None) -> None:
+    """Deny unless this ledger is the single holder of the chain's counts.
+
+    Every delegation on the chain is charged, the root included. Audiences only
+    narrow, so the root audience lists every service that could accept any
+    delegation on the chain. A counter held here is the whole total only when
+    no other ledger can charge the same delegation.
+
+    * With a configured ``count_scope``, the whole root audience must be inside
+      it.
+    * Without one, the root audience must name exactly one service. A root that
+      names two or more services could be counted from zero at each of them,
+      so it is denied until the operator declares that this ledger holds the
+      count for all of them.
+
+    This check cannot see other deployments. The operator must still map each
+    audience value to exactly one ledger and one tenant.
+    """
+    if not _is_audience_list(root_audience):
+        raise RequestDenied("invalid_delegation_chain", "root audience must be an array")
+    items = tuple(root_audience)
+    if not items or not all(isinstance(item, str) and item for item in items):
+        raise RequestDenied("invalid_delegation_chain", "root audience must hold non-empty strings")
+    audience = frozenset(items)
+    scope = normalize_count_scope(count_scope)
+    if scope is None:
+        if len(audience) != 1:
+            raise RequestDenied(
+                COUNT_HOLDER_DENIED,
+                "root audience names more than one service and no count scope is configured",
+            )
+        return
+    if not audience <= scope:
+        raise RequestDenied(
+            COUNT_HOLDER_DENIED,
+            COUNT_HOLDER_OUT_OF_SCOPE,
+        )
+
+
 async def verify_chain_for_request(
     resolver: RootKeyResolver,
     *,
@@ -152,8 +262,16 @@ async def verify_chain_for_request(
     resource: str,
     audience: str,
     now: datetime | None = None,
+    count_scope: Collection[str] | None = None,
+    check_count: bool = True,
 ) -> VerifiedDelegationChain:
-    """Verify a signed chain against tenant root keys for one exact action."""
+    """Verify a signed chain against tenant root keys for one exact action.
+
+    ``count_scope`` is the set of audience values whose call and spend counts
+    this ledger alone holds. See ``check_count_holder``. A caller that runs
+    revocation first may pass ``check_count=False`` and call
+    ``check_count_holder`` itself afterwards.
+    """
     if not isinstance(tenant_id, str) or not tenant_id:
         raise RequestDenied("tenant_required")
     if isinstance(chain, (str, bytes)) or not isinstance(chain, Sequence) or not 1 <= len(chain) <= MAX_CHAIN_LENGTH:
@@ -188,8 +306,13 @@ async def verify_chain_for_request(
         raise RequestDenied("invalid_delegation_chain", str(exc)) from exc
     except ValueError as exc:
         raise RequestDenied("invalid_delegation_chain", str(exc)) from exc
+    if check_count:
+        check_count_holder(root_payload.get("audience"), count_scope)
     envelopes = tuple({"payload": dict(item["payload"]), "signature": item["signature"]} for item in chain)
     canonical = tuple(canonicalize_json(item).decode("utf-8") for item in envelopes)
+    # Detach nested values from caller-owned containers before any later await.
+    # Ownership, liability and the database must see the same signed snapshot.
+    envelopes = tuple(json.loads(encoded) for encoded in canonical)
     digests = tuple(delegation_digest(item) for item in envelopes)
     root_key = root_keys[root_payload["issuer_key_id"]]
     subjects = chain_revocation_subjects(envelopes) + (
@@ -213,12 +336,17 @@ async def verify_chain_for_request(
 
 
 __all__ = [
+    "COUNT_HOLDER_DENIED",
+    "COUNT_HOLDER_OUT_OF_SCOPE",
     "REQUEST_PROFILE",
     "AcceptanceRequest",
     "RequestDenied",
     "RevocationEpochClaim",
     "RootKeyResolver",
     "VerifiedDelegationChain",
+    "check_count_holder",
+    "normalize_count_scope",
+    "normalize_tenant_count_scopes",
     "reason_from_database_error",
     "validate_amount",
     "verify_chain_for_request",
