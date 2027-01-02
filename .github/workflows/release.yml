@@ -155,6 +155,7 @@ jobs:
     name: Sign with Sigstore and create GitHub release
     needs: [build, attest]
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 15
     permissions:
       contents: write       # create the release and upload assets
