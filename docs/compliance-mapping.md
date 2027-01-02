@@ -59,7 +59,7 @@ ADAE is an authorization and evidence layer for agent tool calls. It does not ev
 | **MEASURE** | Published adversarial conformance vectors and a red-team harness test the authorization layer | Partial: measuring model validity, robustness, bias or other trustworthiness characteristics is not covered |
 | **MANAGE** | Revocation that cascades through the chain and is rechecked before execution; call and spend ceilings; fail-closed denials; offline evidence for incident review | Partial: risk prioritization, response plans and decommissioning decisions are the customer's |
 
-## 4. NIST agent identity design tenets (October 2026, draft)
+## 4. NIST agent identity design tenets (NIST blog proposal, 27 Oct 2026)
 
 Source: NIST Cybersecurity Insights blog, "[Design Tenets for Agent Identity Management Systems](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems)" (Booth, Fisher, Galluzzo, Clancy; October 27, 2026). NIST describes these as an initial, proposed set of tenets, not a standard or requirement.
 

@@ -6,7 +6,7 @@ ADAE is an open source reference implementation for giving a software agent limi
 
 **Status:** Alpha. ADAE has **not** had an independent third-party security audit or protocol review; all test, conformance and CI results in this repository were produced by the project itself. The repository contains a local integration lab and repeatable checks for outside reviewers. It does not establish production readiness for any deployment.
 
-**Start here:** [Protect an MCP server](#protect-an-mcp-server) · [Specification overview](docs/SPEC.md) · [Threat model](docs/threat-model.md) · [Compliance mapping](docs/compliance-mapping.md) (aligned with NIST guidance; not a compliance claim)
+**Start here:** [Protect an MCP server](#protect-an-mcp-server) · [Specification overview](docs/SPEC.md) · [Threat model](docs/threat-model.md) · [Compliance mapping](docs/compliance-mapping.md) (aligned with NIST proposed tenets; not a compliance claim)
 
 ## Quickstart
 
@@ -26,13 +26,13 @@ Open <http://127.0.0.1:8765> for the dashboard. It uses an in-memory ledger, syn
 
 ## Supply chain
 
-- **Release artifacts:** [GitHub Releases](https://github.com/danielcarredano/ADAE/releases) (for example [v0.21.1](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1)) ship the Python wheel and source distribution with a **CycloneDX SBOM** (`sbom.cdx.json`) and a **Sigstore bundle** (`*.sigstore.json`) for each file. The package is not on PyPI.
+- **Release artifacts:** [GitHub Releases](https://github.com/danielcarredano/ADAE/releases) (for example [v0.21.4](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.4)) ship the Python wheel and source distribution with a **CycloneDX SBOM** (`sbom.cdx.json`) and a **Sigstore bundle** (`*.sigstore.json`) for each file. The package is not on PyPI.
 - **Build provenance:** the [release workflow](.github/workflows/release.yml) records a GitHub build-provenance attestation for each artifact. Verify artifacts, signatures and provenance with the [release verification steps](RELEASING.md#verify-a-release) before installing.
 - **CI controls:** every GitHub Action is pinned to a commit SHA; CI runs `pip-audit`, `govulncheck`, dependency review, a Trivy scan of the host image, CodeQL (Python, Go and JavaScript/TypeScript) and [OpenSSF Scorecard](.github/workflows/scorecard.yml), whose results are published to the badge above. [Dependabot](.github/dependabot.yml) opens weekly version-update pull requests for GitHub Actions, Go modules (`interop/go`), npm (`cloudflare/adae-trust-coordinator`) and Docker base images (the root Dockerfiles, `examples/delegation_walkthrough` and `proof`). Python version-update pull requests are off on purpose, because Dependabot cannot regenerate the hash locks. Dependabot security alerts for Python stay on. Python locks are refreshed with `tools/compile-dependency-locks.sh`. The Quickstart `docker-compose.yml` image is pinned by digest, but Dependabot does not update it.
 
 ## For reviewers
 
-Outside review is the most useful contribution right now. Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.1 source tree](https://github.com/danielcarredano/ADAE/tree/v0.21.1) and check out the tag with `git checkout --detach v0.21.1` before running the walkthrough. Include the exact commit in any report.
+Outside review is the most useful contribution right now. Start with the [threat model](docs/threat-model.md) and the [protocol profile](docs/protocol-profile-adae-021-v1.md). To reproduce the published results, use the [v0.21.4 source tree](https://github.com/danielcarredano/ADAE/tree/v0.21.4) and check out the tag with `git checkout --detach v0.21.4` before running the walkthrough. Include the exact commit in any report.
 
 On Linux x86-64 with Docker, Make, Bash, curl and `sha256sum`, run:
 
@@ -50,7 +50,7 @@ Review one action from ingress to evidence. Check which identity and policy inpu
 
 ## Verification status
 
-For [`v0.21.1`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/danielcarredano/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/danielcarredano/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/danielcarredano/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/danielcarredano/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/danielcarredano/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/danielcarredano/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design. Use [Actions](https://github.com/danielcarredano/ADAE/actions?query=branch%3Amain) for newer runs.
+For [`v0.21.4`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.4), see the [release workflow runs](https://github.com/danielcarredano/ADAE/actions/workflows/release.yml) and the CI, conformance, CodeQL and Scorecard runs on the tagged commit in [Actions](https://github.com/danielcarredano/ADAE/actions?query=branch%3Amain). Earlier results: for [`v0.21.1`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) at [`553217b`](https://github.com/danielcarredano/ADAE/commit/553217b047dcac412ea0644f3cad86addd9d89760dc8a377c482287693fc2ff4), [GitHub CI](https://github.com/danielcarredano/ADAE/actions/runs/47246453727), [conformance and red team](https://github.com/danielcarredano/ADAE/actions/runs/47240874197), [CodeQL](https://github.com/danielcarredano/ADAE/actions/runs/47240874128), [OpenSSF Scorecard](https://github.com/danielcarredano/ADAE/actions/runs/47240874145), and the [release workflow](https://github.com/danielcarredano/ADAE/actions/runs/47247463397) passed. The manual CI run passed the dependency audit and skipped the pull request dependency review by design.
 
 | Review area | Reproduce | What to look for |
 | --- | --- | --- |
@@ -61,6 +61,14 @@ For [`v0.21.1`](https://github.com/danielcarredano/ADAE/releases/tag/v0.21.1) at
 | Full local evaluator | [Security engineer evaluation guide](docs/security-engineer-evaluation.md) | Fresh PostgreSQL schema, conformance output and the database-backed assurance checks. |
 
 **Evidence limits:** The failover lab uses synchronous PostgreSQL replication with the old primary stopped before promotion. Payment recovery uses a simulated idempotent provider; production reconciliation is a deployment responsibility. The witnesses and trust anchors in the walkthrough are synthetic. The lab does not establish independently operated witness availability, live workload API publication of certificate revocation lists, safety under split brain, or production performance. Signed responsibility records do not establish legal liability. No independent third-party audit has been performed; see [threat model R8](docs/threat-model.md#7-residual-risks).
+
+## Known limits
+
+These are design limits of the current release, not bugs. Each is described in the [threat model](docs/threat-model.md#7-residual-risks).
+
+- **No intent judgment (R10):** a call inside the grant that is made for the wrong principal is accepted ([#96](https://github.com/danielcarredano/ADAE/issues/96)).
+- **Retries (R11):** a retry signed again with a new `action_jti` looks like a new order and can cause a second side effect; keep `action_jti` stable across retries.
+- **Counts across ledgers or tenants (R12):** call and spend counts are kept per tenant and delegation, so they can be doubled unless the deployment maps each audience to one ledger and tenant.
 
 ## Repository map
 
