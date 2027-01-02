@@ -1,0 +1,135 @@
+{
+  "case_id": "DEL-014",
+  "category": "attenuation",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-014",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "HoZagiCLvPhHRwe-VRgBvDDW0t1aKS5sFk5HmLtk3lg"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "maQKXooeBa3VmuPISeqAA1hlaCHmQnO96a2KX8gDrQ8mJ6EnfKMCCvhke6-l90wJ8-dbXUsMb8QoQfqW-hD4AA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "XWLrTkm1gCkQjRZ45jw5LQPVHWXg9_5ClbFt1oy1_c4"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 5,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "4fddd94806a437359757b07a280951ae3de6c7f5a4998a0a6ac1ac70baf83120",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "Z0WJz6XXN8105AaMaEyJaHX0rKFB65WdbihQmFj-gaGttMCbxpFt9tMHxiTc7Zd6AdgqPQlGDG_ISKxyz11kCA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "tExtfW71D20WmwSMHGph5RYH63vOsX8lHtXXuITi6OY"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "b81b7f65a24c91b44816720b45a6e18ce140591691e8098e019ffffe1d36d0e0",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "ercDGrQ-yJtC5fVysAsJJmSLv6ScdWi38e152WYd7yorlWzH6_UqsiiRqgZumGPTNQoKXxhNhF8fOKdD2uvxCg"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "0824068kbOd6ktuOFieLhvWkNW54nyaVAqceS_qPvNA"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "A child cannot increase the maximum delegation depth.",
+  "severity": "high",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject an increased hop ceiling"
+}

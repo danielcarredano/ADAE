@@ -1,0 +1,135 @@
+{
+  "case_id": "DEL-028",
+  "category": "profile-validation",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-028",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "Pheo1KqVdMuLStswyrW_y_0uxiTaS3b5NNBZBi7CJeM"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "6KnYcORb3HgugIMMjT6oc2tsPKdWhnj9ov1UNmUxDoYcG98eggOWuTybRYvOz3796oc-S3ueAJ6Rh3L9lSrEBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "kGyKHwg2l_JT6z4SgP_H00epS5QzXuNjQYmS-iAhPmU"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 3,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "d4a3cb529213f251089883c4c2e60a039ac82f4f2a4d15d5b486bc5d91e6454e",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "hnoWZ7u41f3Wj0BYFpCViX-plcjUenjbuCs1WmA5gakCvm-VSVHOakYNXgAEB2kNmpGnnRJ5AYgcTDgQnN3SDQ"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "hXHtHkJUXnfS2CpbeBqGIIflvTZnS5I_KpFQkrgbRFE"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "da76ae18f7b35ac2f094e0ff79bf230a1861464d85eed357616b8fba2367de12",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "e_YJcz8wj9EkAmPCjZ26vksH2A28vlB97YTZqQuvgAU5d-XfQzOvaqXEQ_p0tBCpKPzzUAm0-oBvdDp7v_8LBA"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "N7YJgbtR6No8XZa7KorF3FvDd8ZbDd3quBP_NHvIA_I"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "Action arrays must be non-empty and contain unique string values.",
+  "severity": "medium",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject duplicate action entries"
+}

@@ -1,0 +1,67 @@
+{
+  "case_id": "DEL-001",
+  "category": "control",
+  "expected_decision": "accept",
+  "request": {
+    "case_id": "DEL-001",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "fyZgI_1pfQkQULi_qMRt_4zwRXijMG64Qc3A_96JUOw"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "s0eTsp4iF3uxMUz8t2XArf7sa-LJFA9c_a2YkHR6iX9AVNRam9VCiBUQvKX50fR4i8wWnmJsU5Ze6JIS7aKNCw"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "Rn5ImCF3y0ymPwux01uJojWscb7Vag5uQoexsbWTI14"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "A valid root signature, issuer, audience, action, resource, and validity interval.",
+  "severity": "high",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Accept a valid root delegation"
+}

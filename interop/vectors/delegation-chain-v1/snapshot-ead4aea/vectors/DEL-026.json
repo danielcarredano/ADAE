@@ -1,0 +1,136 @@
+{
+  "case_id": "DEL-026",
+  "category": "profile-validation",
+  "expected_decision": "reject",
+  "request": {
+    "case_id": "DEL-026",
+    "input": {
+      "chain": [
+        {
+          "payload": {
+            "actions": [
+              "payment:read",
+              "payment:create"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:a",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-a-key",
+              "kty": "OKP",
+              "x": "cQgaFBfBOosIu7ix51lME8ZJcyJkizGzJXFRS_jgWpA"
+            },
+            "expires_at": 1798051834,
+            "hop": 0,
+            "id": "node-0",
+            "issuer": "org:acme",
+            "issuer_key_id": "root-key",
+            "max_calls": 10,
+            "max_hops": 4,
+            "max_spend_minor": 1000,
+            "not_before": 1798051174,
+            "parent_digest": null,
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "unrecognized_authority": true,
+            "version": "adae-delegation/1"
+          },
+          "signature": "wot988EHYMGi0QiW2p0lOsEw9UhcMGRZp7MCO3Fjui-5LVQko2Ha2IwYgwTJ0aIyHZuVAB9qSuOhxXYNWPR4AA"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:b",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-b-key",
+              "kty": "OKP",
+              "x": "kg8Pz5FBMUhnfAF8D6G8_t8iGKPJVDOiclplmfCGNTA"
+            },
+            "expires_at": 1798051734,
+            "hop": 1,
+            "id": "node-1",
+            "issuer": "agent:a",
+            "issuer_key_id": "agent-a-key",
+            "max_calls": 8,
+            "max_hops": 3,
+            "max_spend_minor": 800,
+            "not_before": 1798051204,
+            "parent_digest": "950a5dfe836044eb554a66cdacb1f05ef063f128753555ee4859a2b5364362a6",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "z-pQ_MAT7BOYbG0iEsUzej4vCYxoGLkEWqX9e63kk02u2i5d6fPKSJT2QB_cwLeueD08bq5BGzWGyARNQNxDBg"
+        },
+        {
+          "payload": {
+            "actions": [
+              "payment:read"
+            ],
+            "audience": [
+              "payments-api"
+            ],
+            "currency": "USD",
+            "delegatee": "agent:c",
+            "delegatee_signing_key": {
+              "crv": "Ed25519",
+              "kid": "agent-c-key",
+              "kty": "OKP",
+              "x": "FN7v6m3NdGOSVLhermyAj2wJmJCDjke5S-qv6pqWq8E"
+            },
+            "expires_at": 1798051634,
+            "hop": 2,
+            "id": "node-2",
+            "issuer": "agent:b",
+            "issuer_key_id": "agent-b-key",
+            "max_calls": 5,
+            "max_hops": 2,
+            "max_spend_minor": 500,
+            "not_before": 1798051224,
+            "parent_digest": "0c956c671b9925374224fa5fa714e8cbac8a6c3b56196d08907f4211604b71da",
+            "resources": [
+              "account:123"
+            ],
+            "root_id": "root-1",
+            "version": "adae-delegation/1"
+          },
+          "signature": "qwICYzuNm4JJnOlZU7DiT2nhunMIEizkBMgZbwjOsjmSBId5QT8NJtucigkmvGWtTKUIoGp6WDKhp2Ez7uR2DA"
+        }
+      ],
+      "expected_audience": "payments-api",
+      "expected_root_issuer": "org:acme",
+      "max_chain_length": 16,
+      "now": "2026-12-23T18:40:34+00:00",
+      "required_action": "payment:read",
+      "required_resource": "account:123",
+      "trusted_root_keys": {
+        "root-key": {
+          "crv": "Ed25519",
+          "kid": "root-key",
+          "kty": "OKP",
+          "x": "wlX3ZD8cQ1w2DwSU1Y0fd0c692n7yvZlHSqAY1Fj4j0"
+        }
+      }
+    },
+    "operation": "verify_delegation_chain",
+    "protocol": "adae-conformance/delegation-chain/1"
+  },
+  "requirement": "Strict payload validation rejects unknown fields rather than silently ignoring them.",
+  "severity": "high",
+  "suite_id": "adae.delegation-chain.v1",
+  "title": "Reject unknown payload fields"
+}
