@@ -7,6 +7,8 @@ blocking check depends on evaluation order.
 """
 from __future__ import annotations
 
+import json
+
 from ada_ledger.delegation import delegation_digest
 from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
 
@@ -16,7 +18,8 @@ SUBSTITUTED = "0" * 64
 def test_every_untouched_hop_links_to_its_parent() -> None:
     stale = []
     for probe in build_delegation_chain_probes():
-        chain = probe.request["input"]["chain"]
+        request_input = probe.request["input"]
+        chain = request_input["chain"] if "chain" in request_input else json.loads(request_input["chain_json"])
         for index in range(1, len(chain)):
             parent_digest = chain[index]["payload"].get("parent_digest")
             if parent_digest == SUBSTITUTED:

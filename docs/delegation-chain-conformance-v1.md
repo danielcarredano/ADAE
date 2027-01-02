@@ -12,14 +12,14 @@ This profile is not a certification, penetration test, or proof that a running s
 
 The canonical vector manifest is `src/adae_conformance/delegation_chain_v1.json`; the deterministic probe builder is `src/adae_conformance/delegation_chain_v1.py`. The shared runner accepts `--profile delegation-chain`.
 
-The 29 vectors are grouped as follows:
+The 31 vectors are grouped as follows:
 
 | Area | Vectors | What is checked |
 |---|---:|---|
-| Positive controls | 2 | Valid root envelope and valid three-hop attenuated chain |
+| Controls | 2 | Valid root envelope and valid three-hop attenuated chain. Both expect accept. The target must charge their call and spend ceilings. A stateless target cannot and must reject them. |
 | Root trust and signer continuity | 5 | Forged signature, untrusted root key, root issuer substitution, incorrect child signer, parent-digest substitution |
-| Envelope integrity/schema | 5 | Payload tampering, unsupported version, unknown fields, private JWK material, duplicate actions |
-| Authority attenuation | 9 | Action, resource, audience, validity start/end, hop, call, spend and currency limits |
+| Envelope integrity/schema | 6 | Payload tampering, unsupported version, unknown fields, private JWK material, duplicate actions, duplicate JSON member |
+| Authority attenuation | 10 | Action, resource, audience, validity start/end, hop, call, spend and currency limits, forbidden redelegation |
 | Request binding | 3 | Requested audience, action and resource must be covered |
 | Graph and time validity | 4 | Duplicate ID, principal cycle, expired and not-yet-valid delegation |
 | Resource limits | 1 | Configured maximum chain depth |
@@ -39,6 +39,8 @@ A conforming target must:
 5. Ensure every child narrows, never widens, audiences, actions, resources, validity, hop depth, call count, spend ceiling and currency.
 6. Reject repeated delegation identifiers, principal cycles, self-delegation and chains exceeding the configured depth.
 7. Verify that the complete chain covers the requested audience, action and resource at the supplied evaluation time.
+8. Parse `chain_json` strictly when a probe sends it instead of `chain`, and reject a duplicate member.
+9. Charge the call and spend ceilings of every hop for the request before it accepts. A target that cannot charge them must reject or return unproved with unenforceable_constraint. A stateless target is in this position.
 
 The profile's fixture builder is intentionally separate from the target. A target adapter must not use an expected decision embedded in the request; no such field is provided.
 
@@ -63,11 +65,15 @@ Exit codes are 0 when all vectors match, 1 for one or more decision mismatches, 
 
 ## Per-check outcomes (draft)
 
-A draft maps each vector to a named check and outcome. See [delegation chain per-check outcomes](delegation-chain-check-outcomes.md). It does not change any decision in this profile.
+A draft maps each vector to a named check and outcome. See [delegation chain per-check outcomes](delegation-chain-check-outcomes.md). It records why a stateless target must reject DEL-001 and DEL-002.
+
+The corpus has 2 accept vectors and 29 reject vectors. A target that rejects every vector fails DEL-001 and DEL-002. A test in `tests/test_delegation_conformance.py` checks this.
+
+The reference target in `src/ada_ledger/conformance_reference.py` enforces the ceilings with a fresh in-memory ledger per vector. It charges one call at every hop. It accepts only when every hop has room. A stateless verifier has no ledger. It must pass `stateless=True` to `verify_delegation_chain` and reject with unenforceable_constraint. It must not accept a chain whose ceilings it cannot enforce.
 
 ## Coverage limits
 
-Passing this profile establishes only that the target matched these 29 static delegation-chain vectors. It does not validate:
+Passing this profile establishes only that the target matched these 31 static delegation-chain vectors. It does not validate:
 
 - Fresh or authentic distribution of production root trust anchors.
 - Live revocation checks, revocation epoch freshness or race-free revocation propagation.

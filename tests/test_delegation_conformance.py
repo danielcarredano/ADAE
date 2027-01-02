@@ -17,7 +17,7 @@ async def test_reference_delegation_verifier_matches_every_published_vector():
     assert report["suite_id"] == "adae.delegation-chain.v1"
     assert report["summary"]["fail"] == 0
     assert report["summary"]["error"] == 0
-    assert report["summary"]["pass"] == report["summary"]["total"] == 29
+    assert report["summary"]["pass"] == report["summary"]["total"] == 31
 
 
 def test_delegation_manifest_and_probe_ids_match():
@@ -50,4 +50,28 @@ async def test_delegation_conformance_report_does_not_disclose_probe_material():
     assert "conformance-private-key-fixture" not in rendered
     assert "private_key" not in rendered
     assert "org:acme" not in rendered
-    assert report["summary"]["fail"] == 2  # both positive controls are intentionally rejected
+    assert report["summary"]["fail"] == len(_accept_ids())  # every accept control is rejected
+
+
+def _accept_ids() -> set[str]:
+    return {probe.case_id for probe in build_delegation_chain_probes() if probe.expected == "accept"}
+
+
+def test_delegation_corpus_has_accept_and_reject_vectors():
+    decisions = [probe.expected for probe in build_delegation_chain_probes()]
+    assert decisions.count("accept") >= 1
+    assert decisions.count("reject") >= 1
+    assert _accept_ids() == {"DEL-001", "DEL-002"}
+
+
+@pytest.mark.asyncio
+async def test_reject_all_verifier_fails_exactly_the_accept_vectors():
+    class RejectAll:
+        def evaluate(self, request):
+            return {"decision": "reject"}
+
+    report = await run_conformance_suite(RejectAll(), build_delegation_chain_probes())
+    assert report["summary"]["error"] == 0
+    assert report["summary"]["fail"] == len(_accept_ids()) >= 1
+    failed = {result["id"] for result in report["results"] if result["outcome"] == "FAIL"}
+    assert failed == _accept_ids()

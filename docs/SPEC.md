@@ -94,7 +94,7 @@ These summaries point to the normative text; where they differ, the linked profi
 | Suite | Cases | Description |
 |---|---|---|
 | `adae.spiffe-jwt-svid.v1` | 22 | [Adversarial JWT-SVID suite](adversarial-conformance-v1.md) |
-| `adae.delegation-chain.v1` | 29 | [Delegation chain](delegation-chain-conformance-v1.md) |
+| `adae.delegation-chain.v1` | 31 | [Delegation chain](delegation-chain-conformance-v1.md) |
 | `adae.cross-layer-binding.v1` | 17 | [Cross-layer binding](cross-layer-binding-conformance-v1.md) |
 | `adae.revocation-freshness.v1` | 35 | [Revocation freshness](revocation-freshness-conformance-v1.md) |
 | `adae.revocation-event.v1` | 33 | [Revocation event](revocation-event-conformance-v1.md) |
