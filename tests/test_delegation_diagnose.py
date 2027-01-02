@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 
 from ada_ledger.delegation import (
+    REASON_CODE_CATEGORIES,
     DelegationChainError,
     delegation_digest,
     sign_delegation,
@@ -14,6 +15,7 @@ from ada_ledger.delegation_diagnose import (
     ATTENUATION,
     REQUEST,
     STRUCTURE,
+    DelegationFinding,
     diagnose_delegation_chain,
 )
 from adae_conformance.delegation_chain_v1 import build_delegation_chain_probes
@@ -146,3 +148,32 @@ def test_ok_matches_verifier_on_every_delegation_conformance_probe():
         except (KeyError, OverflowError, TypeError, ValueError):
             ok = False
         assert ok is verified, probe.case_id
+
+
+def test_finding_codes_come_only_from_the_verifier_registry():
+    with pytest.raises(ValueError, match="unregistered delegation reason code"):
+        DelegationFinding(0, STRUCTURE, "structure_invalid", "not a registered code")
+    finding = DelegationFinding(1, ATTENUATION, "actions_widened", "child actions escalate parent authority")
+    assert finding.category == REASON_CODE_CATEGORIES["actions_widened"] == "attenuation_violation"
+
+
+def test_diagnosis_names_the_verifier_reason_code_on_every_delegation_conformance_probe():
+    for probe in build_delegation_chain_probes():
+        values = probe.request["input"]
+        kwargs = {
+            "trusted_root_keys": values["trusted_root_keys"],
+            "expected_root_issuer": values["expected_root_issuer"],
+            "expected_audience": values["expected_audience"],
+            "required_action": values["required_action"],
+            "required_resource": values["required_resource"],
+            "now": datetime.fromisoformat(values["now"]),
+            "max_chain_length": values["max_chain_length"],
+        }
+        diagnosis = diagnose_delegation_chain(values["chain"], **kwargs)
+        assert all(f.code in REASON_CODE_CATEGORIES for f in diagnosis.findings), probe.case_id
+        try:
+            verify_delegation_chain(values["chain"], **kwargs)
+        except DelegationChainError as exc:
+            assert exc.code in {f.code for f in diagnosis.findings}, probe.case_id
+        else:
+            assert diagnosis.ok, probe.case_id
